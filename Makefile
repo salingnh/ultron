@@ -10,7 +10,7 @@ SHELL := /bin/bash
 
 .PHONY: help dev-up dev-down dev-reset dev-status dev-logs contracts-gate graph-check ci-local \
 	lab-up lab-down lab-status lab-check lab-dnsx lab-subfinder lab-naabu \
-	lab-fingerprintx lab-httpx lab-httpx-proxy lab-build-fingerprintx demo-g16b \
+	lab-fingerprintx lab-httpx lab-httpx-proxy lab-build-fingerprintx lab-build-verify-config demo-g16b \
 	vulnlab-up vulnlab-down vulnlab-status vulnlab-check vulnlab-test intel-kev intel-sync \
 	deps lint test codegen codegen-check verify-pack verify-pack-check migrate ci-python \
 	temporal-live demo-g15a demo-g1 demo-discovery demo-g16c demo-g2d demo-recovery soak-start soak-stop \
@@ -46,6 +46,7 @@ make lab-fingerprintx     only the fingerprintx run (service fingerprint) and co
 make lab-httpx       only the httpx run (web.probe_http) and comparison
 make lab-httpx-proxy     httpx through a SOCKS5 allow-list proxy (the proxyAware evidence)
 make lab-build-fingerprintx  build the pinned fingerprintx image (no upstream image)
+make lab-build-verify-config  build the reviewed E1 config verifier image (G2-B, no upstream image)
 make vulnlab-up      start the CVE test lab (deploy/vulnlab): known-vulnerable HTTP
                      origins on their own internal network + the lab network; auto-stops
                      after VULNLAB_TTL_MINUTES (default 120). Publishing is explicit:
@@ -196,6 +197,14 @@ lab-httpx-proxy:
 lab-build-fingerprintx:
 	@podman build --network host -t localhost/aegis/fingerprintx:v1.1.19 deploy/lab/tools/fingerprintx
 	@podman image inspect localhost/aegis/fingerprintx:v1.1.19 --format 'fingerprintx image: {{.Digest}}'
+
+# The reviewed E1 configuration verifier (G2-B): our own stdlib code on the pinned Python base, no
+# upstream program and no pulled template. A code change is a pin bump (images.env + both manifests
+# + the contract fixtures in the same commit).
+lab-build-verify-config:
+	@podman build --network host -t localhost/aegis/verify-config:v1.0.0 \
+		-f deploy/lab/tools/verify-config/Containerfile .
+	@podman image inspect localhost/aegis/verify-config:v1.0.0 --format 'verify-config image: {{.Digest}}'
 
 # --- CVE test lab (G1.6 slice E) ----------------------------------------------
 # Known-vulnerable HTTP origins for the discovery chain (port -> fingerprint -> CVE candidates).

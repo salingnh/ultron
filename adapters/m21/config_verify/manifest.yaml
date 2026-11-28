@@ -1,0 +1,73 @@
+apiVersion: aegis.io/v2
+kind: CapabilityProvider
+metadata:
+  name: config-verify
+  version: 1.0.0
+  module: M21
+  license: LicenseRef-Aegis-Internal
+  licenseNotes: >-
+    Aegis' own reviewed code (`adapters/m21/config_verify/config.py`, stdlib only) on the pinned
+    Python base image; no upstream program and no pulled template. The image is built for the
+    authorized lab/internet deployments by `make lab-build-verify-config`; CI verifies the adapter
+    against the committed fixture bytes, never by pulling. It probes one endpoint per signed
+    target with GET/handshakes only: no redirects, no proxy, no OAST, no free-form URL.
+spec:
+  capability: verify.check
+  providerVersion: v1.0.0
+  runtime:
+    type: container
+    image: registry.internal/aegis/verify-config
+    imageDigest: sha256:c431184429d0d7447d31507fa773ef216935b943371e4a4c1f769e763b193954
+    argsTemplate:
+    - --check
+    - ${input.check_id}
+    - --targets
+    - /in/targets.txt
+    - --out
+    - /out/result.json
+    targetsFormat: host_port
+    outputPath: /out
+  inputSchemaRef: schema://verify/check/v2
+  outputSchemaRef: schema://common/result-envelope/v2
+  acceptsTargetKinds:
+  - service
+  permissions:
+    scopeRequired: false
+    networkAccess: egress
+    # The verifier dials the signed IP:port directly (no proxy flag): the L3 gateway enforces the
+    # binding on the internet, and the lab network is the enforcement in the lab.
+    egressMode: l3
+    proxyAware: false
+    egressSources: []
+    targetBinding: required
+    targetPorts: from_input
+    rawSocket: false
+  budget:
+    timeoutSeconds: 120
+    maxConcurrency: 4
+    cpu: 0.5
+    memoryMb: 256
+    maxOutputMb: 8
+  handlers:
+  - describe
+  - validate
+  - start
+  - status
+  - cancel
+  - collect
+  - health
+  parser:
+    entrypoint: adapters.m21.config_verify.parser:parse
+    outputFormat: json
+  emits:
+    assetKinds: []
+    predicates: []
+    relationships: []
+    findings: false
+  compatibilityTests:
+  - schema
+  - policy
+  - cancellation
+  - idempotency
+  - fixture-replay
+  - network-isolation

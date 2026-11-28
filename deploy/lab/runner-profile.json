@@ -150,6 +150,25 @@
         "target": "/opt/verify",
         "sha256": "ce06b8b25491ae6263ef1246d1fbe1f8f6f37ed011d2371e30d56d6dfc032687"
       }
+    },
+    {
+      "imageDigest": "sha256:c431184429d0d7447d31507fa773ef216935b943371e4a4c1f769e763b193954",
+      "args": [],
+      "env": {
+        "HOME": "/tmp"
+      },
+      "hosts": {},
+      "mounts": [
+        {
+          "source": "verify",
+          "target": "/opt/verify"
+        }
+      ],
+      "verify": {
+        "pack": "verify",
+        "target": "/opt/verify",
+        "sha256": "ce06b8b25491ae6263ef1246d1fbe1f8f6f37ed011d2371e30d56d6dfc032687"
+      }
     }
   ]
 }

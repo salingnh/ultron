@@ -1,0 +1,11 @@
+{
+  "assets": [],
+  "observations": [],
+  "relationships": [],
+  "findings": [],
+  "coverage_subjects": [
+    "service:10.114.59.20:443/tcp",
+    "service:10.114.59.20:4433/tcp",
+    "service:10.114.59.20:4443/tcp"
+  ]
+}

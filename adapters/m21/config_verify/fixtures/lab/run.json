@@ -1,0 +1,48 @@
+{
+  "provider": "config-verify",
+  "capability": "verify.check",
+  "tool_version": "v1.0.0",
+  "adapter_version": "1.0.0",
+  "image_digest": "sha256:c431184429d0d7447d31507fa773ef216935b943371e4a4c1f769e763b193954",
+  "lab_run": "G2-B feasibility lab (item 87, project g2b-verify): nginx TLS endpoints on the lab network, recorded at 2026-11-28T06:16Z",
+  "lab_run_at": "2026-11-28T06:16:15Z",
+  "lab_network": "g2b-verify-lab",
+  "command": "python3 /opt/aegis_verify/config.py --check config.tls.protocol --targets /in/targets.txt --out /out/result.json",
+  "input": {
+    "check_id": "config.tls.protocol",
+    "check_pack_sha256": "ce06b8b25491ae6263ef1246d1fbe1f8f6f37ed011d2371e30d56d6dfc032687",
+    "expected_seq": 1,
+    "request_cap": 12,
+    "finding_id": "01934f6a-0000-7000-8000-0000000000f2",
+    "targets": [
+      "service:10.114.59.20:443/tcp",
+      "service:10.114.59.20:4443/tcp",
+      "service:10.114.59.20:4433/tcp"
+    ],
+    "ports": [
+      443,
+      4443,
+      4433
+    ],
+    "controls": [
+      {
+        "role": "patched_twin",
+        "target": "service:10.114.59.20:4443/tcp"
+      },
+      {
+        "role": "benign",
+        "target": "service:10.114.59.20:4433/tcp"
+      }
+    ]
+  },
+  "raw": {
+    "file": "result.json",
+    "sha256": "f11c454ce3064d4bc53b65aef0f83525b608f796b74d962102b91b0c4c1fc9c0",
+    "size_bytes": 1954
+  },
+  "expected": "expected.json",
+  "notes": [
+    "result.json is the recorded verifier output for the TLS-version check against the lab's TLS 1.0-only, TLS 1.3-only and TLS 1.2-only endpoints (the feasibility prototype wrote the same observed values; the shape is this provider's raw document).",
+    "The parser emits no graph record: a configuration observation is evidence for M21, not a new asset."
+  ]
+}

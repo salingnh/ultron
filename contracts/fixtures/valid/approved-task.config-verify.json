@@ -1,0 +1,78 @@
+{
+  "task_id": "01934f6a-0000-7000-8000-0000000000c9",
+  "decision_id": "01934f6a-0000-7000-8000-0000000000d9",
+  "campaign_id": "01934f6a-0000-7000-8000-000000000001",
+  "scope_id": "01934f6a-0000-7000-8000-0000000000a1",
+  "policy_version": "roe-1",
+  "network_profile": "lab",
+  "capability": "verify.check",
+  "provider": "config-verify",
+  "provider_version": "v1.0.0",
+  "adapter_version": "1.0.0",
+  "manifest_sha256": "c4bc35ba804be50e45f7e59d55ce9a4178ab6351d59815d1da3dcf573b7dfb31",
+  "image_digest": "sha256:c431184429d0d7447d31507fa773ef216935b943371e4a4c1f769e763b193954",
+  "scan_cycle": "01934f6a-0000-7000-8000-000000000005",
+  "input": {
+    "check_id": "config.tls.protocol",
+    "check_pack_sha256": "ce06b8b25491ae6263ef1246d1fbe1f8f6f37ed011d2371e30d56d6dfc032687",
+    "expected_seq": 1,
+    "request_cap": 12,
+    "finding_id": "01934f6a-0000-7000-8000-0000000000f2",
+    "targets": [
+      "service:10.114.59.20:443/tcp",
+      "service:10.114.59.20:4443/tcp",
+      "service:10.114.59.20:4433/tcp"
+    ],
+    "ports": [
+      443,
+      4443,
+      4433
+    ],
+    "controls": [
+      {
+        "role": "patched_twin",
+        "target": "service:10.114.59.20:4443/tcp"
+      },
+      {
+        "role": "benign",
+        "target": "service:10.114.59.20:4433/tcp"
+      }
+    ]
+  },
+  "targets": [
+    {
+      "canonical_key": "service:10.114.59.20:443/tcp"
+    },
+    {
+      "canonical_key": "service:10.114.59.20:4443/tcp"
+    },
+    {
+      "canonical_key": "service:10.114.59.20:4433/tcp"
+    }
+  ],
+  "idempotency_key": "fixture:config-verify-conformance",
+  "requested_by": {
+    "kind": "operator",
+    "id": "fixture-operator"
+  },
+  "rationale": "Contract fixture: verify.check with the reviewed E1 TLS-protocol verifier against the lab endpoints; no execution",
+  "trace": {
+    "trace_id": "ffffffffffffffffffffffffffffffff"
+  },
+  "signature": "hmac-sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "signature_key_id": "g1-dev-1",
+  "egress_binding": {
+    "mode": "l3",
+    "target_binding": "required",
+    "entries": [
+      "10.114.59.20:443",
+      "10.114.59.20:4433",
+      "10.114.59.20:4443"
+    ],
+    "target_addresses": [
+      "10.114.59.20"
+    ]
+  },
+  "priority": 60,
+  "depends_on": []
+}

@@ -1,0 +1,20 @@
+{
+ "check_id": "config.http.version-header",
+ "endpoint": "10.114.59.21:8080",
+ "expected": {
+  "product": "nginx",
+  "version": "1.18.0"
+ },
+ "started_at": 1795846621.4338522,
+ "requests_sent": 1,
+ "error": null,
+ "observed": {
+  "status": 200,
+  "server": "nginx/1.29.4",
+  "x_powered_by": null,
+  "product": "nginx",
+  "version": "1.29.4"
+ },
+ "matched": false,
+ "finished_at": 1795846621.4495778
+}

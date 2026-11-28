@@ -1,0 +1,20 @@
+{
+ "check_id": "config.http.version-header",
+ "endpoint": "10.114.59.90:8090",
+ "expected": {
+  "product": "nginx",
+  "version": "1.18.0"
+ },
+ "started_at": 1795846788.1240113,
+ "requests_sent": 1,
+ "error": null,
+ "observed": {
+  "status": 200,
+  "server": "BaseHTTP/0.6 Python/3.14.10",
+  "x_powered_by": null,
+  "product": "BaseHTTP",
+  "version": "0.6"
+ },
+ "matched": false,
+ "finished_at": 1795846788.1404223
+}

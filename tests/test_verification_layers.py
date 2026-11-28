@@ -51,6 +51,7 @@ POSITIVE = "service:10.114.60.31:80/tcp"
 TWIN = "service:10.114.60.32:80/tcp"
 BENIGN = "/static/.%2e/.%2e/srv/canary/absent.txt"
 NUCLEI = "sha256:582d5546902e67052097cb2d07296c642d50a1afc5e44623cb038845df9a32eb"
+CONFIG_VERIFY = "sha256:c431184429d0d7447d31507fa773ef216935b943371e4a4c1f769e763b193954"
 
 
 # --- deployment data ---------------------------------------------------------------------------
@@ -65,18 +66,39 @@ def test_the_lab_profile_pins_the_pack_it_mounts() -> None:
     assert (REPO / "deploy/lab" / mount["source"]).resolve() == LAB.resolve()
 
 
-def test_the_internet_profile_has_no_verification_provider() -> None:
+def test_the_internet_profile_carries_only_the_e1_provider() -> None:
     document = json.loads(
         (REPO / "deploy/internet/runner-profile.json").read_text(encoding="utf-8")
     )
+    # The L1 template runner has no internet entry at all; the E1 provider mounts the E1-only pack.
     assert not [item for item in document["jobs"] if item["imageDigest"] == NUCLEI]
-    assert not [item for item in document["jobs"] if "verify" in item]
+    entry = next(item for item in document["jobs"] if item["imageDigest"] == CONFIG_VERIFY)
+    internet_pack = REPO / "deploy/internet/verify"
+    assert entry["verify"]["sha256"] == pack_sha256(internet_pack)
+    assert (REPO / "deploy/internet" / entry["verify"]["pack"]).resolve() == internet_pack.resolve()
+    assert not (internet_pack / "templates").exists()
+
+
+def test_the_lab_profile_carries_the_e1_provider_on_the_lab_pack() -> None:
+    document = json.loads((REPO / "deploy/lab/runner-profile.json").read_text(encoding="utf-8"))
+    entry = next(item for item in document["jobs"] if item["imageDigest"] == CONFIG_VERIFY)
+    assert entry["verify"]["sha256"] == pack_sha256(LAB)
+    assert entry["mounts"] == [{"source": "verify", "target": "/opt/verify"}]
 
 
 def test_only_the_approved_lab_check_is_approved() -> None:
     document = json.loads((REPO / "deploy/lab/verify-approvals.json").read_text())
     assert document == {"lab": [APPROVED], "internet": []}
     assert APPROVED in {check.check_id for check in load_checks(LAB / "templates").lab_only()}
+
+
+def test_every_e1_check_has_a_twin_and_a_benign_endpoint() -> None:
+    mapping = control_map.load_controls(REPO / "deploy/lab/verify-controls.json")
+    for check in load_checks(LAB / "templates").e1():
+        entry = control_map.controls_for(mapping, check.check_id)
+        assert entry is not None, check.check_id
+        assert entry.patched_twin is not None and entry.benign is not None, check.check_id
+        assert entry.patched_twin != entry.benign, check.check_id
 
 
 def test_the_control_map_pairs_the_reviewed_template_and_canary() -> None:

@@ -1,0 +1,62 @@
+{
+  "check_id": "config.http.version-header",
+  "errors": [],
+  "requests_sent": 3,
+  "schema_version": "1.0",
+  "targets": [
+    {
+      "address": "10.114.59.20",
+      "answered": true,
+      "observed": {
+        "product": "nginx",
+        "server": "nginx/1.18.0",
+        "status": 200,
+        "version": "1.18.0",
+        "x_powered_by": null
+      },
+      "port": 8080,
+      "requests": [
+        {
+          "path": "/"
+        }
+      ],
+      "role": "positive"
+    },
+    {
+      "address": "10.114.59.20",
+      "answered": true,
+      "observed": {
+        "product": "nginx",
+        "server": "nginx",
+        "status": 200,
+        "version": null,
+        "x_powered_by": null
+      },
+      "port": 8081,
+      "requests": [
+        {
+          "path": "/"
+        }
+      ],
+      "role": "patched_twin"
+    },
+    {
+      "address": "10.114.59.21",
+      "answered": true,
+      "observed": {
+        "product": "nginx",
+        "server": "nginx/1.29.4",
+        "status": 200,
+        "version": "1.29.4",
+        "x_powered_by": null
+      },
+      "port": 8080,
+      "requests": [
+        {
+          "path": "/"
+        }
+      ],
+      "role": "benign"
+    }
+  ]
+}

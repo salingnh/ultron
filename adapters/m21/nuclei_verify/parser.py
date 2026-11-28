@@ -234,5 +234,5 @@ def parse(output_dir: Path, task: Mapping[str, Any], evidence: Any) -> dict[str,
         "observations": [],
         "relationships": [],
         "findings": [],
-        "coverage_subjects": list(targets),
+        "coverage_subjects": sorted(set(targets)),
     }

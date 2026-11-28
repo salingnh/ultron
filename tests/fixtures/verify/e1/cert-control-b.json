@@ -1,0 +1,38 @@
+{
+ "check_id": "config.tls.certificate",
+ "endpoint": "10.114.59.20:9543",
+ "expected": {
+  "expired": true
+ },
+ "started_at": 1795846609.134974,
+ "requests_sent": 1,
+ "error": null,
+ "observed": {
+  "negotiated_version": "TLSv1.3",
+  "negotiated_cipher": "TLS_AES_256_GCM_SHA384",
+  "subject": [
+   [
+    [
+     "commonName",
+     "web.lab.aegis.test"
+    ]
+   ]
+  ],
+  "issuer": [
+   [
+    [
+     "commonName",
+     "web.lab.aegis.test"
+    ]
+   ]
+  ],
+  "not_before": "Nov 28 05:57:54 2026 GMT",
+  "not_after": "Dec 28 05:57:54 2026 GMT",
+  "not_after_epoch": 1798437474.0,
+  "expired": false,
+  "self_signed": true,
+  "sha256": "4069e8c61b6533019ecd596a2f3a3e23be93af12e6a50ba91e857123ef4a9a99"
+ },
+ "matched": false,
+ "finished_at": 1795846609.226472
+}

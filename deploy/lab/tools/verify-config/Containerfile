@@ -1,0 +1,13 @@
+# The reviewed E1 configuration verifier for the authorized lab (G2-B), built on the pinned Python
+# base image. Unlike fingerprintx there is no upstream program: the code is
+# `adapters/m21/config_verify/config.py` (reviewed with the adapter, stdlib only). The pin is the
+# base image digest and the digest of the built image in `deploy/lab/images.env`; changing the code
+# is a pin bump: `make lab-build-verify-config`, then update images.env, the adapter manifest and
+# `contracts/fixtures/valid/manifest.config-verify.yaml` in the same commit, and re-record the lab
+# fixture.
+FROM docker.io/library/python:3.14.10-slim-trixie@sha256:22eafb370920ad8b429e0aec3fff433e0669968519f5d60469d83729c138b28b
+
+COPY adapters/m21/config_verify/config.py /opt/aegis_verify/config.py
+# The job runs as uid/gid 65534 (M06 sets --user); the runner mounts /in and a writable /out.
+USER 65534:65534
+ENTRYPOINT ["python3", "/opt/aegis_verify/config.py"]

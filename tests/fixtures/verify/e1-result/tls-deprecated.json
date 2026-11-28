@@ -1,0 +1,101 @@
+{
+  "check_id": "config.tls.protocol",
+  "errors": [],
+  "requests_sent": 12,
+  "schema_version": "1.0",
+  "targets": [
+    {
+      "address": "10.114.59.20",
+      "answered": true,
+      "observed": {
+        "accepted_versions": [
+          "TLSv1"
+        ],
+        "attempts": {
+          "TLSv1": "accepted",
+          "TLSv1.1": "refused: SSLError",
+          "TLSv1.2": "refused: SSLError",
+          "TLSv1.3": "refused: SSLError"
+        }
+      },
+      "port": 443,
+      "requests": [
+        {
+          "path": "tls:0"
+        },
+        {
+          "path": "tls:1"
+        },
+        {
+          "path": "tls:2"
+        },
+        {
+          "path": "tls:3"
+        }
+      ],
+      "role": "positive"
+    },
+    {
+      "address": "10.114.59.20",
+      "answered": true,
+      "observed": {
+        "accepted_versions": [
+          "TLSv1.3"
+        ],
+        "attempts": {
+          "TLSv1": "refused: SSLError",
+          "TLSv1.1": "refused: SSLError",
+          "TLSv1.2": "refused: SSLError",
+          "TLSv1.3": "accepted"
+        }
+      },
+      "port": 4443,
+      "requests": [
+        {
+          "path": "tls:0"
+        },
+        {
+          "path": "tls:1"
+        },
+        {
+          "path": "tls:2"
+        },
+        {
+          "path": "tls:3"
+        }
+      ],
+      "role": "patched_twin"
+    },
+    {
+      "address": "10.114.59.20",
+      "answered": true,
+      "observed": {
+        "accepted_versions": [
+          "TLSv1.2"
+        ],
+        "attempts": {
+          "TLSv1": "refused: SSLError",
+          "TLSv1.1": "refused: SSLError",
+          "TLSv1.2": "accepted",
+          "TLSv1.3": "refused: SSLError"
+        }
+      },
+      "port": 4433,
+      "requests": [
+        {
+          "path": "tls:0"
+        },
+        {
+          "path": "tls:1"
+        },
+        {
+          "path": "tls:2"
+        },
+        {
+          "path": "tls:3"
+        }
+      ],
+      "role": "benign"
+    }
+  ]
+}

@@ -220,6 +220,7 @@ MANIFEST_FIXTURES = [
     "valid/manifest.fingerprintx.yaml",
     "valid/manifest.httpx.yaml",
     "valid/manifest.nuclei-verify.yaml",
+    "valid/manifest.config-verify.yaml",
 ]
 manifests = {name: load(ROOT / "fixtures" / name) for name in MANIFEST_FIXTURES}
 for name, manifest in manifests.items():

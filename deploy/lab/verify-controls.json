@@ -17,6 +17,54 @@
           "port": 80
         }
       }
+    },
+    "config.tls.certificate": {
+      "targets": {
+        "patched_twin": {
+          "address": "10.114.53.21",
+          "port": 9443
+        },
+        "benign": {
+          "address": "10.114.53.21",
+          "port": 9743
+        }
+      }
+    },
+    "config.tls.protocol": {
+      "targets": {
+        "patched_twin": {
+          "address": "10.114.53.21",
+          "port": 4443
+        },
+        "benign": {
+          "address": "10.114.53.21",
+          "port": 4433
+        }
+      }
+    },
+    "config.http.version-header": {
+      "targets": {
+        "patched_twin": {
+          "address": "10.114.53.21",
+          "port": 8081
+        },
+        "benign": {
+          "address": "10.114.53.22",
+          "port": 8080
+        }
+      }
+    },
+    "config.http.directory-listing": {
+      "targets": {
+        "patched_twin": {
+          "address": "10.114.53.21",
+          "port": 8001
+        },
+        "benign": {
+          "address": "10.114.53.21",
+          "port": 8002
+        }
+      }
     }
   }
 }

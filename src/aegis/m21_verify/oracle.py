@@ -348,12 +348,100 @@ def _canary_extract(document: ResultDocument, expectation: Expectation) -> Decis
     )
 
 
+def _observed(target: Mapping[str, Any] | None) -> Mapping[str, Any]:
+    if target is None:
+        return {}
+    value = target.get("observed")
+    return value if isinstance(value, Mapping) else {}
+
+
+def _e1_property(expectation: Expectation, positive: Mapping[str, Any] | None) -> str | None:
+    """Which certificate property the positive shows (expired first, then self-signed)."""
+    observed = _observed(positive)
+    if bool(observed.get("expired")):
+        return "expired"
+    if bool(observed.get("self_signed")):
+        return "self_signed"
+    return None
+
+
+def _e1_evaluate(
+    expectation: Expectation,
+    target: Mapping[str, Any] | None,
+    property_name: str | None,
+) -> bool:
+    """Whether one role shows the condition the check is about (server-held expectations only)."""
+    observed = _observed(target)
+    oracle = expectation.check.oracle
+    if oracle == "certificate-property":
+        return property_name is not None and bool(observed.get(property_name))
+    if oracle == "tls-version-list":
+        accepted = observed.get("accepted_versions") or []
+        return any(version in ("TLSv1", "TLSv1.1") for version in accepted)
+    if oracle == "product-version":
+        expected = expectation.finding
+        wanted_product = None if expected is None else expected.product
+        wanted_version = None if expected is None else expected.version
+        if not wanted_product or not wanted_version:
+            raise OracleError(
+                f"{expectation.check.check_id}: the finding names no product/version to compare"
+            )
+        return (
+            observed.get("product") == wanted_product and observed.get("version") == wanted_version
+        )
+    if oracle == "listing-name":
+        expected_sha = expectation.canary_name_sha256
+        if expected_sha is None:
+            raise OracleError(
+                f"{expectation.check.check_id}: the deployment has no canary file name to compare"
+            )
+        return any(
+            isinstance(name, str)
+            and hashlib.sha256(name.encode("utf-8")).hexdigest() == expected_sha
+            for name in observed.get("files") or []
+        )
+    raise OracleError(f"{expectation.check.check_id}: unknown E1 oracle {oracle!r}")
+
+
 def _e1(document: ResultDocument, expectation: Expectation) -> Decision:
-    """Rows 4/5/6 for a configuration check (implemented with the config-verify provider)."""
+    """Rows 2-6 for a configuration check: the same control rules as L1, over `observed` values."""
     check = expectation.check
-    raise OracleError(
-        f"{check.check_id}: the {check.oracle} oracle is not implemented yet "
-        "(it arrives with the config-verify provider)"
+    positive = document.role("positive")
+    twin = document.role("patched_twin")
+    benign = document.role("benign")
+    property_name = (
+        _e1_property(expectation, positive) if check.oracle == "certificate-property" else None
+    )
+    positive_hit = _e1_evaluate(expectation, positive, property_name)
+    twin_hit = twin is not None and _e1_evaluate(expectation, twin, property_name)
+    benign_hit = benign is not None and _e1_evaluate(expectation, benign, property_name)
+    matched = dict(positive=positive_hit, control_a=twin_hit, control_b=benign_hit)
+    if twin_hit:
+        return Decision.inconclusive(
+            "the patched twin reproduced the condition; the twin is not a control", **matched
+        )
+    if benign_hit:
+        return Decision.inconclusive(
+            "the benign control shows the same condition; the observation is not specific",
+            **matched,
+        )
+    if positive_hit:
+        detail = f" ({property_name})" if property_name else ""
+        return Decision(
+            "VERIFIED",
+            f"the positive target shows the condition{detail}; both controls do not",
+            positive=True,
+            control_a=False,
+            control_b=False,
+            discriminating=True,
+        )
+    return Decision(
+        "NOT_REPRODUCED",
+        "the target answered without the condition; that is not a fix",
+        positive=False,
+        control_a=False,
+        control_b=False,
+        discriminating=True,
     )
 
 
@@ -368,9 +456,7 @@ def decide(document: ResultDocument, expectation: Expectation) -> Decision:
     if structural is not None:
         return structural
     oracle = ORACLES.get(expectation.check.oracle)
-    if oracle is None:
-        return _e1(document, expectation)
-    decision = oracle(document, expectation)
+    decision = _e1(document, expectation) if oracle is None else oracle(document, expectation)
     if decision.outcome == "VERIFIED" and not expectation.lab:
         # Row 5: no twin exists outside the lab, so the same observation is OBSERVED only.
         return Decision(

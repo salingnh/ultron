@@ -1,0 +1,38 @@
+{
+ "check_id": "config.tls.certificate",
+ "endpoint": "10.114.59.20:9443",
+ "expected": {
+  "expired": true
+ },
+ "started_at": 1795846607.1502223,
+ "requests_sent": 1,
+ "error": null,
+ "observed": {
+  "negotiated_version": "TLSv1.3",
+  "negotiated_cipher": "TLS_AES_256_GCM_SHA384",
+  "subject": [
+   [
+    [
+     "commonName",
+     "web.lab.aegis.test"
+    ]
+   ]
+  ],
+  "issuer": [
+   [
+    [
+     "commonName",
+     "Aegis G2-B Lab CA"
+    ]
+   ]
+  ],
+  "not_before": "Nov 28 05:57:54 2026 GMT",
+  "not_after": "Dec 28 05:57:54 2026 GMT",
+  "not_after_epoch": 1798437474.0,
+  "expired": false,
+  "self_signed": false,
+  "sha256": "f6afa40a19e8473e9974a84156ddd8fde3d3be71d4c400af185b62856f75252f"
+ },
+ "matched": false,
+ "finished_at": 1795846607.240597
+}

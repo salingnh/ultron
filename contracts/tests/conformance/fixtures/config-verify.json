@@ -1,0 +1,21 @@
+{
+  "provider": "config-verify",
+  "manifest": "fixtures/valid/manifest.config-verify.yaml",
+  "task": "fixtures/valid/approved-task.config-verify.json",
+  "envelope": "fixtures/valid/result-envelope.config-verify.json",
+  "raw": "tests/conformance/fixtures/config-verify/raw",
+  "raw_file": "result.json",
+  "job_id": "01934f6a-0000-7000-8000-00000000d009",
+  "event_id": "01934f6a-0000-7000-8000-00000000e009",
+  "started_at": "2026-11-28T00:00:00Z",
+  "finished_at": "2026-11-28T00:00:05Z",
+  "retry_after_seconds": 5,
+  "coverage_subjects": [
+    "service:10.114.59.20:443/tcp",
+    "service:10.114.59.20:4433/tcp",
+    "service:10.114.59.20:4443/tcp"
+  ],
+  "dependencies": [
+    "image:sha256:c431184429d0d7447d31507fa773ef216935b943371e4a4c1f769e763b193954"
+  ]
+}
