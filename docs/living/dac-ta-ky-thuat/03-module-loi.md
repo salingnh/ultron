@@ -46,6 +46,13 @@ Ca nghiệm thu: giả lập CVE vừa vào KEV hoặc EPSS đổi → tìm pack
 
 M21 dùng tool đã đăng ký để kiểm phiên bản/phản hồi, đối chiếu scanner, chạy mẫu kiểm hoặc kiểm chứng động và credential theo input được khóa. Kết quả phải tách VERIFIED, CORROBORATED và chưa đủ căn cứ; finding mức cao có đối chứng âm phù hợp loại kiểm. Giá trị PoC tham khảo không tự nâng trạng thái finding. Mọi transition ghi nguồn, thời điểm, actor và evidence có checksum.
 
+Thực thi G2-B (kiểm chứng động):
+
+- Kiểm chứng động chạy đúng một tập check đã duyệt trong pack có hash (`contracts/verification/checks.v2.yaml`; `deploy/{lab,internet}/verify` sinh từ tệp này); id check là enum hợp đồng, không phải tham số người vận hành.
+- Ba lớp chặn fail-closed: M05 chỉ ký input do server dựng (danh sách duyệt của deployment + profile đã ký), M06 kiểm lại pack từng file + mount + `labOnly` + ảnh provider trước khi tạo container, profile triển khai (template L1 chỉ ở `deploy/lab`, internet không có entry Nuclei).
+- M21 quyết định theo bảng: positive + cả hai đối chứng âm mới VERIFIED (chỉ lab); twin tái hiện, benign khớp, catch-all/echo là INCONCLUSIVE; internet E1 là OBSERVED; NOT_REPRODUCED không đổi trạng thái. `verification_run` append-only, unique theo job, ghi bởi M21 sau khi job COMPLETED.
+- Không có đầu vào tự do: người vận hành chỉ gửi `check_id` + `expected_seq`; canary/đối chứng là dữ liệu triển khai, giá trị kỳ vọng nằm ở M21.
+
 G4 mở rộng Verifier và đánh giá severity cho finding mã nguồn, secret, cloud, JS và binary của G3; năng lực lõi CVE/dịch vụ/credential và severity vẫn phải đạt ở G2.
 
 ## M19 — metadata tham chiếu
