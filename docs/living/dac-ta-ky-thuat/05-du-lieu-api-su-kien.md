@@ -22,7 +22,13 @@ Job có priority 0–100 và depends_on; dependency cùng campaign, không self/
 
 ## API và MCP
 
-REST `/api/v2`, danh mục operation ở [OpenAPI](../../../contracts/api/openapi.v2.yaml): campaign create/list/detail/pause/resume/cancel/policy/events/flow; capabilities; jobs submit/list/read/cancel; ingestion; assets/list/graph/history; finding/transition/history; report delta. `/campaigns/{campaign_id}/policy` vẫn là tên kỹ thuật của endpoint cập nhật snapshot cấu hình chạy, không có endpoint `/settings` riêng.
+REST `/api/v2`, danh mục operation ở [OpenAPI](../../../contracts/api/openapi.v2.yaml): campaign create/list/detail/pause/resume/cancel/policy/events/flow; capabilities; jobs submit/list/read/cancel; ingestion; assets/list/graph/history; finding/transition/history; report snapshot/delta; verification-checks/verifications (kiểm chứng động G2-B). `/campaigns/{campaign_id}/policy` vẫn là tên kỹ thuật của endpoint cập nhật snapshot cấu hình chạy, không có endpoint `/settings` riêng.
+
+Kiểm chứng động (G2-B):
+
+- `GET /api/v2/findings/{id}/verification-checks` trả giao của registry, danh sách duyệt của deployment và profile đã ký; mỗi mục có lý do không khả dụng.
+- `POST /api/v2/findings/{id}/verifications` (body `verification-request.v2` + `Idempotency-Key`) trả 202 kèm job `verify.check` (200 khi replay); 403 khi check chưa duyệt / lab-only trên internet / target ngoài scope / campaign đã kết thúc; 409 khi `expected_seq` lệch.
+- `GET /api/v2/findings/{id}/verifications` trả `verification-run.v2` keyset `(created_at, verification_id)` giảm dần; outcome là quyết định của M21 (VERIFIED/OBSERVED/NOT_REPRODUCED/INCONCLUSIVE), không phải trạng thái job; một job FAILED/CANCELLED không có hàng.
 
 Agent dùng MCP capability/query schema, không dùng SQL/Cypher tự do. Ngữ cảnh campaign/session phải được server đối chiếu với lời gọi; ID người dùng gửi không tự tạo quyền truy cập.
 
