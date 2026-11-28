@@ -309,7 +309,7 @@ def _seed_run(database: dict[str, Any]) -> str:
                     {
                         "asset_id": database["ids"]["positive"],
                         "canonical_key": POSITIVE,
-                        "address": "10.114.60.31",
+                        "address": "10.114.53.31",
                         "port": 80,
                     }
                 ),
@@ -317,7 +317,7 @@ def _seed_run(database: dict[str, Any]) -> str:
                     [
                         {
                             "role": "patched_twin",
-                            "address": "10.114.60.32",
+                            "address": "10.114.53.32",
                             "port": 80,
                             "asset_id": None,
                         }

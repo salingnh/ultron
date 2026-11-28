@@ -13,7 +13,7 @@ SHELL := /bin/bash
 	lab-fingerprintx lab-httpx lab-httpx-proxy lab-build-fingerprintx lab-build-verify-config demo-g16b \
 	vulnlab-up vulnlab-down vulnlab-status vulnlab-check vulnlab-test intel-kev intel-sync \
 	deps lint test codegen codegen-check verify-pack verify-pack-check migrate ci-python \
-	temporal-live demo-g15a demo-g1 demo-discovery demo-g16c demo-g2d demo-recovery soak-start soak-stop \
+	temporal-live demo-g15a demo-g1 demo-discovery demo-g16c demo-g2d demo-verify verify-pair-up verify-pair-down demo-recovery soak-start soak-stop \
 	run-local stop-local seed-demo llm-smoke broker-image internet-smoke intel-schedule \
 	llm-gateway-up llm-gateway-down llm-gateway-status llm-gateway-reload llm-gateway-test \
 	lab-artifact-db
@@ -47,6 +47,11 @@ make lab-httpx       only the httpx run (web.probe_http) and comparison
 make lab-httpx-proxy     httpx through a SOCKS5 allow-list proxy (the proxyAware evidence)
 make lab-build-fingerprintx  build the pinned fingerprintx image (no upstream image)
 make lab-build-verify-config  build the reviewed E1 config verifier image (G2-B, no upstream image)
+make verify-pair-up   start the G2-B verification pair (httpd 2.4.49 + its 2.4.51 twin,
+                     deployment canary) on the lab network; own compose project
+make verify-pair-down remove only the aegis-verify-pair project (containers + volume)
+make demo-verify     G2-B acceptance: request one approved check through the API, M02/M06 run
+                     it on the pair, M21 decides; needs make run-local and the pair
 make vulnlab-up      start the CVE test lab (deploy/vulnlab): known-vulnerable HTTP
                      origins on their own internal network + the lab network; auto-stops
                      after VULNLAB_TTL_MINUTES (default 120). Publishing is explicit:
@@ -314,6 +319,17 @@ demo-g16c:
 demo-g2d:
 	@set -a; [ -f .local/run-local.env ] && . .local/run-local.env; set +a; \
 		uv run --frozen python scripts/demo/demo-g2d.py
+
+# G2-B acceptance: one approved check against the httpd pair; M21 decides from the evidence.
+verify-pair-up:
+	@scripts/lab/verify-pair-up.sh up
+
+verify-pair-down:
+	@scripts/lab/verify-pair-up.sh down
+
+demo-verify:
+	@set -a; [ -f .local/run-local.env ] && . .local/run-local.env; set +a; \
+		uv run --frozen python scripts/demo/demo-verify.py
 
 lab-artifact-db:
 	@scripts/artifact/trivy-db.sh
