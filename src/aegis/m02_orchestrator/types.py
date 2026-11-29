@@ -178,6 +178,11 @@ class FinalCampaign:
     matches: int = 0
     retractions: int = 0
     matching_error: str | None = None
+    #: Finding rows the producer created this finalize (item 102), and why it failed. A non-null
+    #: `findings_error` turns an `objective_met` proposal into `findings_failed`: the campaign never
+    #: claims its objective while candidates were matched but no finding was written.
+    findings: int = 0
+    findings_error: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

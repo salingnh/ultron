@@ -10,6 +10,7 @@ entry point (`python -m aegis.m02_orchestrator.worker`), or read from `AEGIS_PG_
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import uuid
@@ -105,22 +106,46 @@ async def finish_campaign(campaign_id: str, action: str, reason: str) -> bool:
 
 @activity.defn(name="finalize_campaign")
 async def finalize_campaign(campaign_id: str, proposed: str) -> FinalCampaign:
-    """The chain's last step: match the campaign's products, then verify its coverage.
+    """The chain's last step: match the campaign's products, raise their findings, verify coverage.
 
     Runs on one M20 connection (`dict_row`, autocommit, `search_path`), which is what the matcher
-    needs; a matching failure is returned, not raised, so the campaign still finishes - with
-    `matching_failed` instead of a false `objective_met`.
+    and the finding producers need; a matching or finding-production failure is returned, not
+    raised, so the campaign still finishes - with `matching_failed`/`findings_failed` instead of a
+    false `objective_met`. The whole activity retries idempotently (unique fingerprints, keyed
+    rows, dedup events), so a replay or Continue-As-New adds nothing. Severity is assessed with the
+    deployment's model (`model_from_env`); a scripted deployment has none and records UNRATED.
+
+    The matcher and the finding producers are blocking (synchronous psycopg, and the severity
+    assessor uses `asyncio.run`), so the work runs in a worker thread via `asyncio.to_thread` - the
+    same pattern as `run_intel_sync`. Calling `asyncio.run` directly on the activity's event loop
+    would raise `asyncio.run() cannot be called from a running event loop` and the campaign would
+    end `findings_failed` with every finding unwritten.
     """
+    from aegis.m20_vuln import severity
     from aegis.m20_vuln.matching import connect as matcher_connect
 
     # A verify job that finished just before the campaign ends is decided first, so the final
     # verdict sees the VERIFIED transition it wrote (and a stale request is still INCONCLUSIVE).
     decide_verifications(campaign_id)
-    connection = matcher_connect(_dsn_or_env())
-    try:
-        return finalize(connection, campaign_id, proposed)
-    finally:
-        connection.close()
+    dsn = _dsn_or_env()
+
+    def _finalize() -> FinalCampaign:
+        client = severity.model_from_env(dsn)
+        model, provider, model_name = (None, None, None) if client is None else client
+        connection = matcher_connect(dsn)
+        try:
+            return finalize(
+                connection,
+                campaign_id,
+                proposed,
+                model=model,
+                provider=provider,
+                model_name=model_name,
+            )
+        finally:
+            connection.close()
+
+    return await asyncio.to_thread(_finalize)
 
 
 def decide_verifications(campaign_id: str) -> list[dict[str, Any]]:

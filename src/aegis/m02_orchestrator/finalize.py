@@ -1,11 +1,15 @@
-"""Finishing a campaign: run the CVE matcher, then decide whether the objective may be claimed.
+"""Finishing a campaign: match, raise the findings, then decide whether the objective is claimed.
 
-Two questions are answered here, both about the campaign as a whole and neither about the model:
+Four questions are answered here, all about the campaign as a whole and none about the model:
 
-1. **Did the matcher run?** A campaign that found a versioned service must produce candidates
-   without an operator remembering `python -m aegis.m20_vuln run`. The matcher is the last step of
-   the discovery chain, so it runs once, here, on the campaign's own targets (`Matcher.run` with
-   `campaign_id` narrows to the assets the campaign holds).
+1. **Did the matcher run, and were its findings raised?** A campaign that found a versioned
+   service must produce candidates *and* the finding rows the operator sees, without anyone
+   remembering `python -m aegis.m20_vuln run`. The matcher is the last step of the discovery chain,
+   so it runs once, here, on the campaign's own targets (`Matcher.run` with `campaign_id` narrows
+   to the assets the campaign holds); `run_findings` then turns the current candidates into finding
+   rows (item 102). Before that fix the producer lived only in demo scripts and the CLI, so a real
+   campaign showed dozens of candidates and zero rows in /findings. A finding-producer failure is
+   `findings_failed`, never a silent `objective_met` over missing findings.
 2. **Was the surface actually covered?** `result-envelope.v2` makes a job report
    `coverage.complete = false` when it could not conclude what it was asked to check - a paced
    connection the tool gave up on (`EGRESS_PACED`), an egress refusal, a partial collection. A
@@ -30,6 +34,15 @@ observation. A campaign that dispatched no successful job and produced no observ
 surface, so it cannot claim the objective: it ends `no_evidence`. This is distinct from
 `coverage_incomplete` (something ran but left a hole) and from `matching_failed` (the matcher
 itself broke): here nothing ran at all. The check is a query, not a reading of the model's words.
+
+**Verdict precedence** (only an `objective_met` proposal is ever downgraded; any other proposed
+stop keeps its own name and carries the notes). When notes were raised the first that applies wins:
+`coverage_incomplete` (a failed/cancelled job, an incomplete result, or a truncated context) →
+`matching_failed` (the matcher raised) → `findings_failed` (the finding producer raised). When no
+note was raised, `no_evidence` is the floor: an `objective_met` with no `SUCCEEDED` job and no
+observation is downgraded even though the matcher and finding producer ran cleanly - they simply
+ran on nothing (no candidates, no error, no finding), so the only honest verdict is that nothing
+was done. Everything else keeps `objective_met`.
 """
 
 from __future__ import annotations
@@ -38,6 +51,7 @@ from typing import Any
 
 import psycopg
 
+from aegis.common.ports import ModelClient
 from aegis.m02_orchestrator.types import FinalCampaign
 
 __all__ = [
@@ -45,6 +59,7 @@ __all__ = [
     "CONTEXT_TRUNCATED",
     "COVERAGE_INCOMPLETE",
     "EVIDENCE_SQL",
+    "FINDINGS_FAILED",
     "INCOMPLETE_COVERAGE_SQL",
     "MATCHING_FAILED",
     "NO_EVIDENCE",
@@ -52,11 +67,16 @@ __all__ = [
     "context_limitations",
     "finalize",
     "has_evidence",
+    "run_findings",
 ]
 
 OBJECTIVE_MET = "objective_met"
 COVERAGE_INCOMPLETE = "coverage_incomplete"
 MATCHING_FAILED = "matching_failed"
+#: A finding-producer failure (item 102). The matcher runs first and its own failure is
+#: `matching_failed`; this is the distinct reason for the step after it, so a campaign never ends
+#: `objective_met` with candidates present but no finding rows written.
+FINDINGS_FAILED = "findings_failed"
 #: Item 101: the campaign dispatched no successful scan job and recorded no observation, so there
 #: is no covered surface the objective could be claimed from. A model proposal of `objective_met`
 #: is downgraded to this when the database holds no evidence at all.
@@ -222,13 +242,55 @@ def run_matcher(
     return len(report.matches), int(report.retracted), None
 
 
+def run_findings(
+    connection: psycopg.Connection[Any],
+    campaign_id: str,
+    *,
+    model: ModelClient | None = None,
+    provider: str | None = None,
+    model_name: str | None = None,
+) -> tuple[int, str | None]:
+    """Raise/refresh the campaign's findings from the current candidates; `(created, error)`.
+
+    This is the step after the matcher (item 102): the matcher writes `package_vuln_match`
+    candidates, and the two finding producers turn the current candidates into the product's
+    finding rows - `FindingsEngine` for CPE/version candidates and `CandidateFindingsEngine` for the
+    scanner candidates M27 stored (the artifact chain, G2-D). Both run on the matcher's own
+    connection with the same per-finding transaction discipline, and both are idempotent (unique
+    fingerprint, keyed runs/sources, dedup events), so a retried or Continue-As-New finalize adds
+    nothing. Severity is assessed as the engines raise each finding (C07/G2-C): the deployment's
+    model when one is configured, else UNRATED with the stored reason.
+
+    Like `run_matcher`, a failure is returned rather than raised, so the campaign still finishes -
+    the caller turns it into `findings_failed`, never a silent `objective_met` with no finding rows.
+    The CPE pass runs first; if it fails the scanner pass is skipped (one error is the reason).
+    """
+    from aegis.m20_vuln.candidates import CandidateFindingsEngine
+    from aegis.m20_vuln.findings import FindingsEngine
+
+    created = 0
+    try:
+        cpe = FindingsEngine(connection).run(
+            campaign_id=campaign_id, model=model, provider=provider, model_name=model_name
+        )
+        created += cpe.findings_created
+        scanner = CandidateFindingsEngine(connection).run(
+            campaign_id=campaign_id, model=model, provider=provider, model_name=model_name
+        )
+        created += scanner.findings_created
+    except Exception as error:  # noqa: BLE001 - the campaign must still finish, honestly
+        return created, f"{type(error).__name__}: {error}"[:MAX_ERROR_CHARS]
+    return created, None
+
+
 def _notes(
     incomplete: list[dict[str, Any]],
     codes: list[str],
     error: str | None,
     truncated: list[dict[str, Any]] | None = None,
+    findings_error: str | None = None,
 ) -> list[str]:
-    """The human half of the reason: what left a hole, and whether matching failed."""
+    """The human half of the reason: what left a hole, and whether matching/findings failed."""
     notes: list[str] = []
     if truncated:
         payloads = [row["payload"] for row in truncated if isinstance(row.get("payload"), dict)]
@@ -265,26 +327,45 @@ def _notes(
         notes.append(f"{len(failed)} job(s) did not complete ({shown}{more})")
     if error:
         notes.append(f"candidate matching failed ({error})")
+    if findings_error:
+        notes.append(f"finding production failed ({findings_error})")
     return notes
 
 
-def finalize(connection: psycopg.Connection[Any], campaign_id: str, proposed: str) -> FinalCampaign:
-    """Run the matcher and turn the verified state of the campaign into its final reason.
+def finalize(
+    connection: psycopg.Connection[Any],
+    campaign_id: str,
+    proposed: str,
+    *,
+    model: ModelClient | None = None,
+    provider: str | None = None,
+    model_name: str | None = None,
+) -> FinalCampaign:
+    """Run the matcher, raise the findings, and turn the campaign's verified state into its reason.
 
     `objective_met` is only kept when every current result reported complete coverage, no scan job
-    of the campaign is failed or cancelled, and the matcher ran. Any other proposed reason
-    (budget/step/cycle stop) keeps its own name and carries the notes, because it already says why
-    the campaign stopped.
+    of the campaign is failed or cancelled, the matcher ran, and the finding producer ran. Any
+    other proposed reason (budget/step/cycle stop) keeps its own name and carries the notes, because
+    it already says why the campaign stopped. The `model` triple is the deployment's severity
+    model; it is `None` for a scripted deployment, where every assessment is UNRATED with a reason.
     """
     incomplete = incomplete_jobs(connection, campaign_id)
     truncated = context_limitations(connection, campaign_id)
     codes = _limitation_codes(incomplete, truncated)
     matches, retractions, error = run_matcher(connection, campaign_id)
-    notes = _notes(incomplete, codes, error, truncated)
+    findings, findings_error = run_findings(
+        connection, campaign_id, model=model, provider=provider, model_name=model_name
+    )
+    notes = _notes(incomplete, codes, error, truncated, findings_error)
     reason = proposed
     if notes:
         if proposed == OBJECTIVE_MET:
-            code = COVERAGE_INCOMPLETE if (incomplete or truncated) else MATCHING_FAILED
+            if incomplete or truncated:
+                code = COVERAGE_INCOMPLETE
+            elif error:
+                code = MATCHING_FAILED
+            else:
+                code = FINDINGS_FAILED
             reason = f"{code}: " + "; ".join(notes)
             reason += "; the objective is not claimed"
         else:
@@ -305,4 +386,6 @@ def finalize(connection: psycopg.Connection[Any], campaign_id: str, proposed: st
         matches=matches,
         retractions=retractions,
         matching_error=error,
+        findings=findings,
+        findings_error=findings_error,
     )
