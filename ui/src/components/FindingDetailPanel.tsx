@@ -24,6 +24,8 @@ import type {
   ProvenanceDetail,
   SeverityAssessment,
   UiError,
+  VerificationCheckItem,
+  VerificationRun,
 } from '../api/types';
 import {
   FINDING_STATUS_META,
@@ -37,6 +39,7 @@ import {
 import { CopyableId } from './CopyableId';
 import { ErrorDisplay, InlineFieldError } from './ErrorDisplay';
 import { SeverityChip, StatusChip } from './StatusChip';
+import { VerificationSection } from './VerificationSection';
 
 interface FindingDetailPanelProps {
   finding: Finding | null;
@@ -46,6 +49,12 @@ interface FindingDetailPanelProps {
   provenance: ProvenanceDetail | null;
   provenanceLoading: boolean;
   provenanceError: UiError | null;
+  verificationChecks?: VerificationCheckItem[];
+  verificationChecksLoading?: boolean;
+  verificationChecksError?: UiError | null;
+  verificationRuns?: VerificationRun[];
+  verificationRunsLoading?: boolean;
+  verificationRunsError?: UiError | null;
   campaignId?: string;
   onRetryHistory: () => void;
   onRefreshFinding: () => void;
@@ -82,6 +91,12 @@ export const FindingDetailPanel: React.FC<FindingDetailPanelProps> = ({
   provenance,
   provenanceLoading,
   provenanceError,
+  verificationChecks = [],
+  verificationChecksLoading = false,
+  verificationChecksError = null,
+  verificationRuns = [],
+  verificationRunsLoading = false,
+  verificationRunsError = null,
   campaignId,
   onRetryHistory,
   onRefreshFinding,
@@ -143,7 +158,7 @@ export const FindingDetailPanel: React.FC<FindingDetailPanelProps> = ({
 
   const handleTransitionSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!targetStatus || historyLoading || historyError) return;
+    if (!targetStatus || historyLoading || historyError || currentSeq <= 0) return;
 
     const trimmedReason = reason.trim();
     if (trimmedReason.length < 3) {
@@ -979,6 +994,21 @@ export const FindingDetailPanel: React.FC<FindingDetailPanelProps> = ({
         )}
       </section>
 
+      {/* Dynamic Verification (M21) */}
+      <VerificationSection
+        finding={finding}
+        currentSeq={currentSeq}
+        historyLoading={historyLoading}
+        historyError={historyError}
+        checks={verificationChecks}
+        checksLoading={verificationChecksLoading}
+        checksError={verificationChecksError}
+        runs={verificationRuns}
+        runsLoading={verificationRunsLoading}
+        runsError={verificationRunsError}
+        onRefreshAll={onRefreshFinding}
+      />
+
       {/* Operator Transition Action */}
       <section className="detail-section" aria-label="Thao tác chuyển trạng thái Finding">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
@@ -989,6 +1019,10 @@ export const FindingDetailPanel: React.FC<FindingDetailPanelProps> = ({
             </span>
           ) : historyError && !history ? (
             <span className="brand-badge">Chưa rõ seq</span>
+          ) : currentSeq <= 0 ? (
+            <span className="brand-badge" style={{ color: 'var(--warning)' }}>
+              Không đọc được seq của finding
+            </span>
           ) : (
             <span className="brand-badge">
               <Clock size={11} style={{ marginRight: 3 }} /> seq hiện tại: #{currentSeq}
@@ -1102,7 +1136,7 @@ export const FindingDetailPanel: React.FC<FindingDetailPanelProps> = ({
               <button
                 type="submit"
                 className="btn btn-primary"
-                disabled={submitting || historyLoading || Boolean(historyError) || !targetStatus}
+                disabled={submitting || historyLoading || Boolean(historyError) || currentSeq <= 0 || !targetStatus}
               >
                 {submitting ? 'Đang cập nhật...' : 'Xác nhận chuyển trạng thái'}
               </button>

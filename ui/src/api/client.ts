@@ -25,6 +25,10 @@ import type {
   ListFindingsParams,
   FindingHistoryResponse,
   TransitionFindingRequest,
+  VerificationChecksResponse,
+  VerificationRunsResponse,
+  VerificationRequest,
+  ListVerificationsParams,
 } from './types';
 import { mockHandlers } from '../mock/handlers';
 import {
@@ -471,6 +475,41 @@ export const apiClient = {
     const key = options?.idempotencyKey || generateIdempotencyKey();
     if (this.isMock) return mockHandlers.transitionFinding(findingId, payload, key);
     return request<Finding>(`/findings/${encodeURIComponent(findingId)}/transitions`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': key },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async listVerificationChecks(findingId: string): Promise<VerificationChecksResponse> {
+    if (this.isMock) return mockHandlers.listVerificationChecks(findingId);
+    return request<VerificationChecksResponse>(
+      `/findings/${encodeURIComponent(findingId)}/verification-checks`
+    );
+  },
+
+  async listVerifications(
+    findingId: string,
+    params?: ListVerificationsParams
+  ): Promise<VerificationRunsResponse> {
+    if (this.isMock) return mockHandlers.listVerifications(findingId, params);
+    const query = new URLSearchParams();
+    if (params?.cursor) query.set('cursor', params.cursor);
+    if (params?.limit !== undefined) query.set('limit', String(params.limit));
+    const qs = query.toString() ? `?${query.toString()}` : '';
+    return request<VerificationRunsResponse>(
+      `/findings/${encodeURIComponent(findingId)}/verifications${qs}`
+    );
+  },
+
+  async requestVerification(
+    findingId: string,
+    payload: VerificationRequest,
+    options?: { idempotencyKey?: string }
+  ): Promise<ScanJob> {
+    const key = options?.idempotencyKey || generateIdempotencyKey();
+    if (this.isMock) return mockHandlers.requestVerification(findingId, payload, key);
+    return request<ScanJob>(`/findings/${encodeURIComponent(findingId)}/verifications`, {
       method: 'POST',
       headers: { 'Idempotency-Key': key },
       body: JSON.stringify(payload),

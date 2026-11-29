@@ -130,6 +130,29 @@ export type FindingHistoryResponse = Omit<
 export type FindingRunItem = FindingHistoryResponse['runs'][number];
 export type FindingTransitionItem = FindingHistoryResponse['transitions'][number];
 
+// Verification types (contracts/verification/*.v2.schema.json + OpenAPI /findings/{id}/verification*)
+export type VerificationChecksResponse =
+  operations['listVerificationChecks']['responses'][200]['content']['application/json'];
+export type VerificationCheckItem = VerificationChecksResponse['items'][number];
+export type VerificationRequest = components['schemas']['verification-request.v2.schema'];
+export type VerificationCheckId = VerificationRequest['check_id'];
+export type VerificationRun = Omit<
+  components['schemas']['verification-run.v2.schema'],
+  '$defs'
+> & {
+  $defs?: unknown;
+};
+export type VerificationOutcome = VerificationRun['outcome'];
+export type VerificationRunsResponse = Omit<
+  operations['listVerifications']['responses'][200]['content']['application/json'],
+  'items'
+> & {
+  items: VerificationRun[];
+};
+export type ListVerificationsParams = NonNullable<
+  operations['listVerifications']['parameters']['query']
+>;
+
 export interface UiError {
   status?: number;
   code: string;

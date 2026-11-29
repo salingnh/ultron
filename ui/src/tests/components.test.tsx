@@ -1393,4 +1393,49 @@ describe('Ultron UI Reusable Components', () => {
     const rev1 = screen.getByText('severity:01934f6a-0000-7000-8000-00000000f101:1');
     expect(rev2.compareDocumentPosition(rev1) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
+
+  it('renders verification checks, NOT_REPRODUCED copy, positive/control evidence, and 403 refusal', async () => {
+    resetMockData();
+    const finding = await apiClient.getFinding('01934f6a-0000-7000-8000-00000000f101');
+    const history = await apiClient.getFindingHistory('01934f6a-0000-7000-8000-00000000f101');
+    const checksRes = await apiClient.listVerificationChecks('01934f6a-0000-7000-8000-00000000f101');
+    const runsRes = await apiClient.listVerifications('01934f6a-0000-7000-8000-00000000f101');
+
+    render(
+      <MemoryRouter>
+        <FindingDetailPanel
+          finding={finding}
+          history={history}
+          historyLoading={false}
+          historyError={null}
+          provenance={null}
+          provenanceLoading={false}
+          provenanceError={null}
+          verificationChecks={checksRes.items}
+          verificationChecksLoading={false}
+          verificationChecksError={null}
+          verificationRuns={runsRes.items}
+          verificationRunsLoading={false}
+          verificationRunsError={null}
+          onRetryHistory={() => {}}
+          onRefreshFinding={() => {}}
+          onTransitionSuccess={() => {}}
+          onClose={() => {}}
+        />
+      </MemoryRouter>
+    );
+
+    expect(
+      screen.getByText('Không tái hiện — không phải FIXED, không phải FALSE_POSITIVE')
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Mục tiêu \(Positive\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Đối chứng âm \(Controls\)/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Yêu cầu xác minh/ }));
+    expect(screen.getByText(/Chưa được duyệt trong AEGIS_VERIFY_APPROVALS/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByDisplayValue('config.http.version-header'));
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu xác minh' }));
+    expect(await screen.findByText(/POLICY_DENIED/)).toBeInTheDocument();
+  });
 });

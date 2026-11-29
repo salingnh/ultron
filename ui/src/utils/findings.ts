@@ -3,6 +3,7 @@ import type {
   FindingHistoryResponse,
   FindingSeverity,
   FindingStatus,
+  VerificationOutcome,
 } from '../api/types';
 
 export type ChipVariant = 'success' | 'warning' | 'accent' | 'danger' | 'neutral';
@@ -109,6 +110,22 @@ const TRIGGER_LABELS: Record<string, string> = {
 export function formatAssessmentTrigger(trigger: string): string {
   return TRIGGER_LABELS[trigger] || trigger;
 }
+
+export const VERIFICATION_OUTCOME_META: Record<
+  VerificationOutcome,
+  { label: string; variant: ChipVariant }
+> = {
+  VERIFIED: { label: 'Đã xác minh (VERIFIED)', variant: 'success' },
+  OBSERVED: { label: 'Đã quan sát (OBSERVED)', variant: 'accent' },
+  NOT_REPRODUCED: {
+    label: 'Không tái hiện — không phải FIXED, không phải FALSE_POSITIVE',
+    variant: 'warning',
+  },
+  INCONCLUSIVE: {
+    label: 'Chưa đủ căn cứ — máy chủ trả lời giống nhau cho đường dẫn thật và đường dẫn không tồn tại',
+    variant: 'neutral',
+  },
+};
 
 export interface ResolvedSourceRefLink {
   type: 'external' | 'anchor';
