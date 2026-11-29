@@ -204,7 +204,14 @@ export interface AssetEnrichment {
   product?: ServiceProductValue;
   technologies: string[];
   tlsSubjectCn?: string;
+  tlsIssuer?: string;
+  tlsNotBefore?: string;
+  tlsNotAfter?: string;
   tlsSha256?: string;
+  tlsSans?: string[];
+  tlsVersion?: string;
+  tlsCipher?: string;
+  tlsAlpn?: string;
   httpStatus?: number;
   httpTitle?: string;
 }
