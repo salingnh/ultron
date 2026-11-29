@@ -35,6 +35,7 @@ __all__ = [
     "CampaignPolicy",
     "MAX_CAMPAIGN_TARGET_ADDRESSES",
     "MAX_CAMPAIGN_TARGET_PREFIXES",
+    "apply_rate_limit_from_cap",
     "check_campaign_address_budget",
     "check_campaign_caps",
     "merge_input",
@@ -115,6 +116,56 @@ def merge_input(record: ManifestRecord, submitted: Mapping[str, Any]) -> dict[st
                 field=f"/input/{field_name}",
             )
     return merged
+
+
+def apply_rate_limit_from_cap(
+    record: ManifestRecord, merged: Mapping[str, Any], *, policy: CampaignPolicy
+) -> dict[str, Any]:
+    """Fill an omitted `rate_limit` from the campaign's per-host rate cap.
+
+    `rate_limit` (Subfinder `-rl`) is the one input whose ceiling is the campaign snapshot
+    (`rate_limits.requests_per_second_per_host`), not a fixed manifest value, so it has no safe
+    static default: a constant would exceed a lower campaign cap. The scripted policy derives it
+    client-side today (`m03_agent.fake_policy._rate_limit`); a live model simply omits it. This
+    moves the derivation into M05 so the *signed* input the runner renders is bounded by the RoE for
+    every caller, and a retry reuses it (the cap comes from the immutable policy_version snapshot).
+
+    Only a capability whose pinned input schema declares `rate_limit` is touched. The derived value
+    is the cap itself, so it never exceeds it; an explicit caller value is left for
+    `check_campaign_caps`, which refuses one above the cap and never auto-lowers it. A campaign with
+    no cap cannot rate-limit the tool, so the request is refused here with the field named - the
+    same fail-closed rule the contract already applies to an explicit `rate_limit` without a cap.
+    """
+    schema = validation.document(_schema_path(record.input_schema_ref))
+    properties = schema.get("properties")
+    result = dict(merged)
+    if not isinstance(properties, Mapping) or "rate_limit" not in properties:
+        return result
+    if result.get("rate_limit") is not None:
+        return result
+    rate_limits = policy.policy.get("rate_limits") or {}
+    cap = (
+        rate_limits.get("requests_per_second_per_host")
+        if isinstance(rate_limits, Mapping)
+        else None
+    )
+    if cap is None:
+        raise M05Error.policy_denied(
+            "rate_limit_unbounded",
+            f"policy {policy.policy_version} declares no requests_per_second_per_host cap, so "
+            f"capability {record.capability} cannot be rate-limited; set it in the campaign RoE",
+            field="/policy/rate_limits/requests_per_second_per_host",
+        )
+    result["rate_limit"] = cap
+    found = validation.problems(_schema_path(record.input_schema_ref), result)
+    if found:
+        pointer, message = found[0]
+        raise M05Error.input_invalid(
+            "the rate_limit derived from the campaign cap does not satisfy the pinned schema "
+            f"{record.input_schema_ref}: {message}",
+            field=f"/input{pointer}" if pointer else "/input/rate_limit",
+        )
+    return result
 
 
 def _schema_path(reference: str) -> str:
