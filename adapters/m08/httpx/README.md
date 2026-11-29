@@ -28,8 +28,12 @@ Bọc `httpx` (ProjectDiscovery) theo capability mới `web.probe_http` (G1.6b):
 - `proxyAware: true` — httpx có `-proxy` (http **hoặc socks5**) và mặc định đọc
   `HTTP_PROXY/HTTPS_PROXY/NO_PROXY`; broker là đường ra duy nhất của job. Bằng chứng trong PR là lần
   chạy lab có proxy chặn ở giữa (xem "Proxy verification" dưới).
-- argv cố định: `-json -silent -tech-detect -cpe -tls-grab -irh -irr -threads
-  ${input.concurrency} -timeout ${input.timeout_seconds} -no-color`. `-irr` (include response) giữ
+- argv cố định: `-json -silent -tech-detect -cpe -tls-grab -irh -irr -path /in/paths.txt -threads
+  ${input.concurrency} -timeout ${input.timeout_seconds} -no-color`. `/in/paths.txt` do M06 ghi cho
+  từng job: `/` và một đường dẫn chắc chắn không tồn tại `/aegis-nonexistent-<token>` (token ngẫu
+  nhiên sinh trong runner, không nhận từ operator hay agent, không nằm trong `input` nên không đổi
+  fingerprint job). Mỗi application vì vậy nhận 2 request trong cùng trần concurrency/timeout và
+  trần tốc độ của RoE; áp dụng cho cả profile lab lẫn internet. `-irr` (include response) giữ
   cả body trong JSONL: một trang in sản phẩm/phiên bản trong body (trang 404 của Tomcat in
   `Apache Tomcat/9.0.30`) chỉ đọc được nhờ nó. Body nằm trong file raw mà M06 lưu (bằng chứng), và
   `budget.maxOutputMb` của manifest chặn kích thước; khi quét internet nhiều trang lớn thì trần này
@@ -53,12 +57,19 @@ Bọc `httpx` (ProjectDiscovery) theo capability mới `web.probe_http` (G1.6b):
   `http.headers` (tên lowercase, sắp xếp, tối đa 32 header × 512 ký tự — response đầy đủ nằm trong
   raw evidence), `http.technology` (mỗi mục `<name>` hoặc `<name>:<version>`, tên lowercase, version
   chuẩn hóa), `tls.certificate` (`{subject_cn, sans[], issuer, not_before, not_after, sha256}`, thời
-  gian UTC `Z`, sha256 từ `fingerprint_hash.sha256`).
+  gian UTC `Z`, sha256 từ `fingerprint_hash.sha256`). Các `http.*` của application chỉ đọc từ
+  response `/`; response của đường dẫn không tồn tại không ghi đè trang thật. `http.technology` nhận
+  thêm `<product>:<version>` khi tool chỉ báo CPE không version và chính response in phiên bản điền
+  vào CPE đó (Tomcat: `tomcat:9.0.30`); CPE không version khác (`apache:geode`,
+  `apache:tomcat_jk_connector`, `apache:struts` khi trang không in số phiên bản) không được thêm.
 - `service.product` trên **service**, theo thứ tự bằng chứng: CPE có version cụ thể; CPE không
   version của chính tool (`apache:tomcat:*`) + version đọc được trong response (body/title
   `Apache Tomcat/9.0.30`, header `X-Jenkins: 2.138`); technology có version (`jenkins:2.138`) qua
   bảng `TECHNOLOGY_CPES`; cuối cùng là bảng `PRODUCT_SIGNALS`. Không có version ở đâu thì **không**
-  sinh observation — CPE `*` không chứng minh phiên bản và sẽ khớp CVE sai.
+  sinh observation — CPE `*` không chứng minh phiên bản và sẽ khớp CVE sai. Bằng chứng được đọc từ
+  response `/` trước, rồi tới response của đường dẫn không tồn tại; giá trị mang `observed_on` =
+  `base` | `missing_path` để biết response nào lộ sản phẩm (Spring chỉ in `Apache Tomcat/8.5.77` ở
+  trang 404).
 - Không emit `service.protocol`: fingerprintx sở hữu khẳng định đó; hai producer với hai chuỗi khác
   nhau sẽ biến một service thành mâu thuẫn.
 
