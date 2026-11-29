@@ -94,12 +94,60 @@ def _options() -> Any:
 
 @activity.defn(name="run_intel_sync")
 async def run_intel_sync(request: IntelSyncRequest) -> dict[str, Any]:
-    """Refresh every feed and persist the attempt; the CLI's offline path is not used here."""
+    """Refresh every feed, then re-assess the findings the new revisions name (G2-C).
+
+    The refresh publishes `intel.revision.v2` events for the CVEs whose KEV/EPSS/NVD/distro data
+    changed. The feed-driven half of C07 is to re-assess the open findings those events name,
+    exactly once per finding and input revision - without a scan job and without an operator
+    remembering the CLI. Item 102 PR 2 moves that step into the product: after the refresh,
+    `intel_reassess.run_once` drains the events this sync just published. Both run in the activity's
+    worker thread (the assessor uses `asyncio.run`, illegal on the activity's own event loop).
+
+    A re-assessment failure never fails the sync: the refresh already happened and is recorded, so
+    the reassess outcome is returned under `reassess` (an `ok: false`/error leg) the same way the
+    refresh records its own failed attempt, and the operator sees both in the result.
+    """
     from aegis.m18_intel.runs import recorded_refresh
 
-    return await asyncio.to_thread(
-        recorded_refresh, request.trigger, _options(), require_database=True
-    )
+    def _sync_then_reassess() -> dict[str, Any]:
+        result = dict(recorded_refresh(request.trigger, _options(), require_database=True))
+        result["reassess"] = _reassess_after_refresh(result)
+        return result
+
+    return await asyncio.to_thread(_sync_then_reassess)
+
+
+def _reassess_after_refresh(refresh: dict[str, Any]) -> dict[str, Any]:
+    """Re-assess the findings the just-synced feed revisions name (G2-C); returns the report.
+
+    Runs only when the refresh recorded a run (`ok`): a failed refresh may have published nothing
+    and its own error is already in the result. Reads `AEGIS_PG_DSN`, resolves the deployment's
+    severity model (`None` for a scripted deployment, so every assessment is UNRATED with a
+    reason), and runs one `intel_reassess` pass. The pass is its own idempotent outbox consumer
+    (dedup on `(finding_id, input_revision)`), so a retried intel-sync activity re-runs it safely.
+    Any failure is captured, not raised, so the recorded refresh is never undone by a reassess bug.
+    """
+    if not refresh.get("ok", True):
+        return {"ran": False, "reason": "refresh did not record a run"}
+    dsn = os.environ.get("AEGIS_PG_DSN", "")
+    if not dsn:
+        return {"ran": False, "reason": "AEGIS_PG_DSN is not set"}
+    from aegis.m20_vuln import intel_reassess, severity
+    from aegis.m20_vuln.matching import connect as m20_connect
+
+    client = severity.model_from_env(dsn)
+    model, provider, model_name = (None, None, None) if client is None else client
+    try:
+        connection = m20_connect(dsn)
+        try:
+            report = intel_reassess.run_once(
+                connection, model=model, provider=provider, model_name=model_name
+            )
+        finally:
+            connection.close()
+    except Exception as error:  # noqa: BLE001 - a reassess bug must not undo a recorded refresh
+        return {"ran": False, "error": f"{type(error).__name__}: {error}"[:300]}
+    return {"ran": True, **report.as_dict()}
 
 
 @workflow.defn(name="IntelSyncWorkflow")

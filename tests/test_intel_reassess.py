@@ -255,3 +255,54 @@ def test_the_cli_prints_one_pass_as_json(
     assert document["created"] == 1
     assert document["model_calls"] == 0
     assert document["checkpoint"] is not None
+
+
+def test_the_product_intel_sync_reassesses_after_a_feed_revision(
+    database: tuple[str, list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Item 102 PR 2: the re-assessment is driven by the product intel sync, not only the CLI.
+
+    After a feed revision publishes `intel.revision.v2`, the M02 `run_intel_sync` activity's helper
+    drains those events and re-assesses the findings they name - no scan job, no operator command.
+    A scripted deployment records UNRATED with `trigger=intel_revision`, exactly as the CLI pass
+    does, so the scheduled daily refresh keeps severities current on its own.
+    """
+    from aegis.m02_orchestrator.intel import _reassess_after_refresh
+
+    dsn, _ = database
+    with connect(dsn) as connection:
+        finding_id = str(support.findings_by_cve(connection)[KEV_ADDED_CVE]["finding_id"])
+        assert len(_records(connection, finding_id)) == 1
+        jobs_before = _counts(connection)["scan_jobs"]
+    support.sync_kev_added(dsn)
+    monkeypatch.setenv("AEGIS_PG_DSN", dsn)
+    monkeypatch.delenv("AEGIS_SESSION_LIVE_MODEL", raising=False)
+
+    report = _reassess_after_refresh({"ok": True})
+
+    assert report["ran"] is True
+    assert report["leased"] is True
+    assert report["intel_events"] == 1
+    assert report["candidates"] == 1
+    assert report["assessed"] == 1 and report["created"] == 1
+    assert report["model_calls"] == 0  # scripted deployment: UNRATED, no model call
+    with connect(dsn) as connection:
+        records = _records(connection, finding_id)
+        jobs_after = _counts(connection)["scan_jobs"]
+    assert len(records) == 2
+    assert records[-1]["trigger"] == "intel_revision"
+    assert jobs_after == jobs_before, "a feed-driven re-assessment must not create a scan job"
+
+
+def test_the_product_intel_sync_skips_reassess_when_the_refresh_did_not_record(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed refresh records its own error and may have published nothing; the reassess leg is
+    skipped (and never touches the database) rather than running on a half-finished sync."""
+    from aegis.m02_orchestrator.intel import _reassess_after_refresh
+
+    monkeypatch.setenv("AEGIS_PG_DSN", "postgresql://unused")
+    assert _reassess_after_refresh({"ok": False}) == {
+        "ran": False,
+        "reason": "refresh did not record a run",
+    }
