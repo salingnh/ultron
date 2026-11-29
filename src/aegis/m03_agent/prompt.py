@@ -129,6 +129,48 @@ def _capability_lines(capabilities: Sequence[Mapping[str, Any]]) -> list[str]:
     return lines
 
 
+#: `http`/`https` are the protocols `web.probe_http` accepts; the inventory block asks for a probe
+#: only for those (a non-HTTP service has no probe to make).
+HTTP_PROTOCOLS = frozenset({"http", "https"})
+MAX_SERVICE_LINES = 60
+
+
+def _needs_work(service: Mapping[str, Any]) -> bool:
+    if str(service.get("fingerprint")) != "done":
+        return True
+    if (
+        str(service.get("protocol")).lower() in HTTP_PROTOCOLS
+        and str(service.get("probe")) != "done"
+    ):
+        return True
+    return False
+
+
+def _service_lines(services: Sequence[Mapping[str, Any]]) -> list[str]:
+    """The complete open-service inventory, one line per service still needing work.
+
+    It is the one place the model learns the campaign's full service surface (the observation
+    window is a slice). Values are typed fields, not untrusted text; the list is bounded and the
+    tail is summarised rather than silently dropped.
+    """
+    outstanding = [service for service in services if _needs_work(service)]
+    header = f"Open services (complete inventory): {len(services)} total"
+    if not outstanding:
+        return [header + ", every service has a fingerprint result and, for http(s), a probe."]
+    lines = [header + f", {len(outstanding)} needing a fingerprint/probe or carrying a failure:"]
+    for service in outstanding[:MAX_SERVICE_LINES]:
+        lines.append(
+            f"- {service.get('key')} protocol={service.get('protocol')} "
+            f"fingerprint={service.get('fingerprint')} probe={service.get('probe')}"
+        )
+    if len(outstanding) > MAX_SERVICE_LINES:
+        lines.append(
+            f"- ... {len(outstanding) - MAX_SERVICE_LINES} more (the bundle carries "
+            f"all {len(services)})"
+        )
+    return lines
+
+
 def context_message(
     *,
     objective_text: str,
@@ -139,6 +181,7 @@ def context_message(
     pending_job_ids: Sequence[str],
     completed_objectives: Sequence[str],
     idle_cycles: int,
+    services: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """The first user turn: the objective and a bounded, wrapped slice of the campaign's context."""
     parts: list[str] = [f"Campaign objective (cycle {cycle}):\n{objective_text[:4000]}"]
@@ -154,6 +197,8 @@ def context_message(
             idle=idle_cycles,
         )
     )
+    if services:
+        parts.append("\n".join(_service_lines(services)))
     if observations:
         rendered = []
         for observation in observations[:30]:
