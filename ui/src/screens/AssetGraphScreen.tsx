@@ -1014,7 +1014,7 @@ export const AssetGraphScreen: React.FC = () => {
               <ErrorDisplay error={graphError} onRetry={loadData} />
             </div>
           )}
-        /* Main Layout: Graph/Table on left, ProvenancePanel or VulnerabilityPanel on right */
+        {/* Main Layout: Graph/Table on left, ProvenancePanel or VulnerabilityPanel on right */}
         <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             {viewMode === 'graph' ? (
@@ -1387,7 +1387,7 @@ export const AssetGraphScreen: React.FC = () => {
                           fontFamily="var(--font-mono)"
                           fill="var(--ink)"
                         >
-                          {truncateText(node.canonical_key, 24)}
+                          {truncateText(node.canonical_key, 20)}
                         </text>
                         <text x={12} y={50} fontSize="10.5" fill="var(--muted)">
                           Loại: <tspan fontWeight="700">{node.kind}</tspan>
