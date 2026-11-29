@@ -101,6 +101,13 @@
       "released": "2026-09-08",
       "license": "MIT",
       "role": "G1.6b web.probe_http adapter image"
+    },
+    "tlsx": {
+      "ref": "docker.io/projectdiscovery/tlsx:v1.2.2@sha256:8a3298106704f50d0ef1049fe70ed26fe1605a9c9cde0064beb1f80071bf4dbc",
+      "version": "v1.2.2",
+      "released": "2025-11-17",
+      "license": "MIT",
+      "role": "MVP plug & play tls.fingerprint adapter image (v1.5.0, released 2026-11-18, waits for the 14-day rule until 2026-12-02)"
     }
   },
   "records": [

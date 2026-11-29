@@ -33,7 +33,10 @@ The demo it drives (card G1.2c, G1.5c, G1.6a, G1.6b):
    http(s) service without a probe result -> `web.probe_http`, with `depends_on = [<a fingerprint
    job id>]` (httpx). Targets come from the bundle's complete `services` inventory, never from the
    observation window (`bundle.observations` is a bounded slice: it is the bug item 96 fixed);
-6. enumeration finished with no new names -> `{"decision": "wait"}` (nothing to resolve, and
+6. MVP plug & play: HTTPS endpoints the bundle reports (`service.protocol` https, or an
+   `app:https://…` the HTTP probe recorded with its certificate) -> `tls.fingerprint` on them when
+   the objective asks for TLS/certificate data, with `depends_on` = the http probe job (tlsx);
+7. enumeration finished with no new names -> `{"decision": "wait"}` (nothing to resolve, and
    nothing is invented); every capability the objective asks for proposed -> `{"decision": "stop"}`.
 
 A campaign may also start from **address** seeds instead of a domain (the vulnlab cases do): there
@@ -57,6 +60,7 @@ import json
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, Protocol
+from urllib.parse import urlsplit
 
 from aegis.common.ports import Budget
 from aegis.contracts_gen.agent.context_bundle_v2_schema import ContextBundle
@@ -75,6 +79,7 @@ __all__ = [
     "PROBE_HTTP",
     "RESOLVE",
     "SEED_SUMMARY_PREFIX",
+    "TLS_FINGERPRINT",
     "ContextObserver",
     "ScriptedLabPolicy",
     "job_lines",
@@ -85,6 +90,7 @@ RESOLVE = "dns.resolve"
 DISCOVER = "network.discover_services"
 FINGERPRINT = "service.fingerprint"
 PROBE_HTTP = "web.probe_http"
+TLS_FINGERPRINT = "tls.fingerprint"
 SCAN_ARTIFACT = "vuln.scan_artifact"
 GENERATE_SBOM = "sbom.generate"
 ENUMERATE_RATIONALE = (
@@ -142,6 +148,13 @@ PROBE_HTTP_RATIONALE = (
 )
 #: Protocols `web.probe_http` accepts a service for.
 HTTP_PROTOCOLS = frozenset({"http", "https"})
+#: Objective text that asks for the TLS-certificate step. A live model reads the tools M05
+#: publishes; this scripted stand-in can only read the objective, so the step stays opt-in.
+TLS_OBJECTIVE_HINTS = ("tls", "certificate")
+TLS_RATIONALE = (
+    "Read the certificate and negotiated session of every https service the campaign already "
+    "knows, so the graph records who issued it, for which names and until when"
+)
 #: Per-connection budget of the fingerprint run (fingerprintx `-w`); the job budget is the
 #: manifest's `budget.timeoutSeconds`, this only bounds a single connect/banner read.
 FINGERPRINT_TIMEOUT_MS = 2000
@@ -246,6 +259,48 @@ def bundle_services(bundle: ContextBundle) -> list[dict[str, Any]]:
     ]
 
 
+def https_services(bundle: ContextBundle) -> list[str]:
+    """Service keys of the HTTPS endpoints in the bundle, from what the previous step recorded.
+
+    Two sources, both observations in the bundle's own window (never a lab list):
+
+    * `service.protocol = https` - the fingerprinter identified the service as HTTPS;
+    * a `tls.certificate` on an `app:https://host:port` - the HTTP probe already saw the scheme and
+      the port, and its application key names the same endpoint the service key does. This second
+      source exists because the bundle carries only the observations of the current cycle's
+      revision window: after the HTTP probe the fingerprinter's protocol observation is older than
+      the cursor, so a TLS step that only read `service.protocol` would never see an HTTPS service.
+    """
+    keys = {
+        subject
+        for predicate, subject, value in bundle_observations(bundle)
+        if predicate == "service.protocol"
+        and subject.startswith("service:")
+        and str(value).lower() == "https"
+    }
+    for predicate, subject, _ in bundle_observations(bundle):
+        if predicate == "tls.certificate" and subject.startswith("app:https://"):
+            service = service_from_application(subject)
+            if service is not None:
+                keys.add(service)
+    return sorted(keys)
+
+
+def service_from_application(key: str) -> str | None:
+    """`app:https://host:port` -> `service:<host>:<port>/tcp` (None when the key is not usable).
+
+    The application key is the contract's own form for an HTTP answer, so the host and port it
+    carries are the service the probe talked to - not a guess about a different endpoint.
+    """
+    parts = urlsplit(key[len("app:") :])
+    port = parts.port
+    host = parts.hostname
+    if parts.scheme != "https" or not host or port is None:
+        return None
+    authority = f"[{host}]" if ":" in host else host
+    return f"service:{authority}:{port}/tcp"
+
+
 def service_port(key: str) -> int:
     """The port of a `service:<host>:<port>/<transport>` key (the key is contract-validated)."""
     body = key.split(":", 1)[1]
@@ -309,6 +364,7 @@ class ScriptedLabPolicy:
         addresses = list(dict.fromkeys(address_seeds + discovered_addresses))
         objective = str(plain(bundle.objective.text)).lower()
         wants_services = any(hint in objective for hint in SERVICE_OBJECTIVE_HINTS)
+        wants_tls = any(hint in objective for hint in TLS_OBJECTIVE_HINTS)
         if pending:
             return self._decision(
                 request,
@@ -490,19 +546,45 @@ class ScriptedLabPolicy:
             if fingerprint_job:
                 probe["depends_on"] = [fingerprint_job]
             return self._tool_call(request, PROBE_HTTP, ["web-probe"], probe)
+        tls = [job for job in jobs if job[0] == TLS_FINGERPRINT]
+        https = https_services(bundle)
+        if wants_tls and https and not tls:
+            targets = https[:100]
+            fingerprint_tls: dict[str, Any] = {
+                "input": {
+                    "targets": targets,
+                    "ports": sorted({service_port(key) for key in targets}),
+                    "concurrency": LAB_CONCURRENCY,
+                    "timeout_seconds": HTTP_TIMEOUT_SECONDS,
+                },
+                "rationale": TLS_RATIONALE,
+                "expected_signal": (
+                    "certificate subject/SANs/issuer/validity and the negotiated TLS session per "
+                    "https service"
+                ),
+                "priority": 45,
+            }
+            probe_job = next(
+                (item["probe_job_id"] for item in services if item["probe_job_id"]),
+                None,
+            )
+            if probe_job:
+                fingerprint_tls["depends_on"] = [probe_job]
+            return self._tool_call(request, TLS_FINGERPRINT, ["tls-fingerprint"], fingerprint_tls)
         if services:
             return self._decision(
                 request,
                 "stop",
-                "every open service has a fingerprint result (or a recorded failure) and every "
-                "http(s) service has a probe result (or a recorded failure); the campaign "
+                "every open service has a fingerprint result (or a recorded failure), every "
+                "http(s) service has a probe result (or a recorded failure), and every https "
+                "service has a TLS fingerprint when the objective asks for it; the campaign "
                 "objective is met",
             )
         return self._decision(
             request,
             "stop",
-            "enumeration, resolution, service discovery, fingerprint and web probe are proposed; "
-            "the campaign objective is met",
+            "enumeration, resolution, service discovery, fingerprint, web probe and TLS are "
+            "proposed; the campaign objective is met",
         )
 
     # --- response builders --------------------------------------------------------------------

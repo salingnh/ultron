@@ -54,6 +54,15 @@
       "mounts": []
     },
     {
+      "imageDigest": "sha256:8a3298106704f50d0ef1049fe70ed26fe1605a9c9cde0064beb1f80071bf4dbc",
+      "args": [],
+      "env": {
+        "HOME": "/tmp"
+      },
+      "hosts": {},
+      "mounts": []
+    },
+    {
       "imageDigest": "sha256:67c120a669954b768354197fc04328e08027898dc821bc8f276b3e26cd21f6aa",
       "args": [],
       "env": {

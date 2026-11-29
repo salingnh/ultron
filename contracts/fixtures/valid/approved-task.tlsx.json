@@ -1,0 +1,53 @@
+{
+  "task_id": "01934f6a-0000-7000-8000-0000000000c6",
+  "decision_id": "01934f6a-0000-7000-8000-0000000000c4",
+  "campaign_id": "01934f6a-0000-7000-8000-000000000001",
+  "scope_id": "01934f6a-0000-7000-8000-0000000000a1",
+  "policy_version": "roe-1",
+  "capability": "tls.fingerprint",
+  "provider": "tlsx",
+  "provider_version": "v1.2.2",
+  "adapter_version": "1.0.0",
+  "manifest_sha256": "77fda2c90522d42fbe14ed43e3b36224876f3ed2b540f6f1cf4444c310fea913",
+  "image_digest": "sha256:8a3298106704f50d0ef1049fe70ed26fe1605a9c9cde0064beb1f80071bf4dbc",
+  "scan_cycle": "01934f6a-0000-7000-8000-000000000003",
+  "input": {
+    "targets": [
+      "service:10.114.53.211:443/tcp"
+    ],
+    "ports": [
+      443
+    ],
+    "concurrency": 1,
+    "timeout_seconds": 10
+  },
+  "targets": [
+    {
+      "canonical_key": "service:10.114.53.211:443/tcp"
+    }
+  ],
+  "idempotency_key": "fixture:tlsx-conformance",
+  "requested_by": {
+    "kind": "operator",
+    "id": "fixture-operator"
+  },
+  "rationale": "Contract fixture: tls.fingerprint over the known HTTPS lab service; no execution",
+  "trace": {
+    "trace_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "signature": "hmac-sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "signature_key_id": "g1-dev-1",
+  "egress_binding": {
+    "mode": "broker",
+    "target_binding": "required",
+    "entries": [
+      "10.114.53.211:443"
+    ],
+    "target_addresses": [
+      "10.114.53.211"
+    ]
+  },
+  "priority": 45,
+  "depends_on": [],
+  "network_profile": "lab"
+}

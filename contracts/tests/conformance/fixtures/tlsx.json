@@ -1,0 +1,19 @@
+{
+  "provider": "tlsx",
+  "manifest": "fixtures/valid/manifest.tlsx.yaml",
+  "task": "fixtures/valid/approved-task.tlsx.json",
+  "envelope": "fixtures/valid/result-envelope.tlsx.json",
+  "raw": "tests/conformance/fixtures/tlsx/raw",
+  "raw_file": "result.jsonl",
+  "job_id": "01934f6a-0000-7000-8000-0000000000d6",
+  "event_id": "01934f6a-0000-7000-8000-0000000000e6",
+  "started_at": "2026-11-29T05:42:40Z",
+  "finished_at": "2026-11-29T05:42:50Z",
+  "retry_after_seconds": 5,
+  "coverage_subjects": [
+    "service:10.114.53.211:443/tcp"
+  ],
+  "dependencies": [
+    "egress-broker"
+  ]
+}

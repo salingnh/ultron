@@ -44,6 +44,7 @@ ENV_NAMES = {
     "httpd": "AEGIS_LAB_HTTPD_IMAGE",
     "fingerprintx": "AEGIS_LAB_FINGERPRINTX_IMAGE",
     "httpx": "AEGIS_LAB_HTTPX_IMAGE",
+    "tlsx": "AEGIS_LAB_TLSX_IMAGE",
 }
 
 
