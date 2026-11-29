@@ -105,20 +105,34 @@ async def finish_campaign(campaign_id: str, action: str, reason: str) -> bool:
 
 @activity.defn(name="finalize_campaign")
 async def finalize_campaign(campaign_id: str, proposed: str) -> FinalCampaign:
-    """The chain's last step: match the campaign's products, then verify its coverage.
+    """The chain's last step: match the campaign's products, raise their findings, verify coverage.
 
     Runs on one M20 connection (`dict_row`, autocommit, `search_path`), which is what the matcher
-    needs; a matching failure is returned, not raised, so the campaign still finishes - with
-    `matching_failed` instead of a false `objective_met`.
+    and the finding producers need; a matching or finding-production failure is returned, not
+    raised, so the campaign still finishes - with `matching_failed`/`findings_failed` instead of a
+    false `objective_met`. The whole activity retries idempotently (unique fingerprints, keyed
+    rows, dedup events), so a replay or Continue-As-New adds nothing. Severity is assessed with the
+    deployment's model (`model_from_env`); a scripted deployment has none and records UNRATED.
     """
+    from aegis.m20_vuln import severity
     from aegis.m20_vuln.matching import connect as matcher_connect
 
     # A verify job that finished just before the campaign ends is decided first, so the final
     # verdict sees the VERIFIED transition it wrote (and a stale request is still INCONCLUSIVE).
     decide_verifications(campaign_id)
-    connection = matcher_connect(_dsn_or_env())
+    dsn = _dsn_or_env()
+    client = severity.model_from_env(dsn)
+    model, provider, model_name = (None, None, None) if client is None else client
+    connection = matcher_connect(dsn)
     try:
-        return finalize(connection, campaign_id, proposed)
+        return finalize(
+            connection,
+            campaign_id,
+            proposed,
+            model=model,
+            provider=provider,
+            model_name=model_name,
+        )
     finally:
         connection.close()
 

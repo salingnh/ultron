@@ -324,6 +324,16 @@ def _produce_finding(campaign_id: str) -> tuple[str, int]:
     matcher turns the `service.product` observation of the positive into a `CVE-2021-41773`
     candidate and the producer raises one CANDIDATE finding with evidence and a seq 1 creation
     transition. Nothing is inserted by hand.
+
+    ITEM 102 - WHY THIS IN-PROCESS CALL STAYS (the only demo that keeps it): the product now raises
+    findings itself, but only in `finalize_campaign`, i.e. once the campaign is terminal. A dynamic
+    verification needs a *non-terminal* campaign to dispatch its `verify.check` job (the request is
+    403 on a finished campaign - `m26_api/verifications.py`, 05 §API). So this demo pauses the
+    campaign mid-chain and raises the finding here, against the PAUSED campaign, to exercise the
+    verification path. The campaign's own finalize would raise the same finding when it completes;
+    this call only moves it earlier so the finding exists while the campaign can still dispatch.
+    This is a demo-only sequencing limitation of today's product, not a product finding path - it
+    is written up for the owner in the item 102 report (operator reality).
     """
     from aegis.m20_vuln.findings import FindingsEngine
     from aegis.m20_vuln.matching import Matcher

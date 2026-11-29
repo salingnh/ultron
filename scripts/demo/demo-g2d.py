@@ -251,24 +251,9 @@ def main(argv: list[str] | None = None) -> int:
     support.require(int(graph_sboms[0]["n"]) >= 2, "the SBOM records are not projected")
 
     support.section("7. findings (M20: same package+CVE from Trivy and Grype = one finding)")
-    from aegis.m20_vuln.candidates import CandidateFindingsEngine
-    from aegis.m20_vuln.findings import FindingsEngine
-    from aegis.m20_vuln.matching import connect_from_env
-
-    producer = connect_from_env()
-    try:
-        cpe_report = FindingsEngine(producer).run(campaign_id=campaign_id, assess=False)
-        report = CandidateFindingsEngine(producer).run(campaign_id=campaign_id, assess=False)
-    finally:
-        producer.close()
-    support.line(
-        "producer",
-        f"groups={report.groups} created={report.findings_created} sources={report.sources}"
-        f" runs={report.runs} events={report.events} cpe={cpe_report.findings_created}",
-    )
-    support.require(report.groups > 0, "the scanner candidates raised no finding")
-    support.require(report.sources > report.findings_created, "no finding has two providers")
-
+    # Item 102: the campaign's finalize (M02) already raised these findings from the scanner
+    # candidates M27 stored - the product produces findings, so this demo no longer calls the
+    # engine in process. The rows below are what the finished campaign left in the database.
     connection = support.pg()
     try:
         findings = support.rows(
@@ -352,8 +337,6 @@ def main(argv: list[str] | None = None) -> int:
                 "edges": edges,
                 "providers_per_package": distribution,
                 "sboms": sboms,
-                "candidate_findings": report.as_dict(),
-                "cpe_findings": cpe_report.as_dict(),
                 "findings": [
                     {key: row[key] for key in ("finding_id", "rule_id", "providers", "scans")}
                     for row in findings

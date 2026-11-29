@@ -25,6 +25,7 @@ from psycopg.types.json import Jsonb
 
 from aegis.m02_orchestrator.finalize import (
     COVERAGE_INCOMPLETE,
+    FINDINGS_FAILED,
     MATCHING_FAILED,
     OBJECTIVE_MET,
     finalize,
@@ -130,6 +131,118 @@ def test_a_versioned_service_becomes_a_candidate_in_one_finalize(
         "CVE-2021-23017",
         "CVE-2022-22965",
     }
+
+
+def _campaign_findings(dsn: str, campaign_id: str) -> list[dict[str, Any]]:
+    """Every finding of the campaign with its lifecycle facts (status, seq, source, evidence)."""
+    with connect(dsn) as connection:
+        return connection.execute(
+            "SELECT f.finding_id, f.rule_id, f.status, f.transition_seq, f.first_campaign_id,"
+            "       array_remove(array_agg(DISTINCT fs.provider), NULL) AS providers,"
+            "       count(DISTINCT fr.scan_id) FILTER (WHERE fr.evidence_id IS NOT NULL)"
+            "         AS evidenced,"
+            "       (SELECT count(*) FROM finding_transition t WHERE t.finding_id = f.finding_id)"
+            "         AS transitions"
+            "  FROM finding f"
+            "  JOIN asset_campaign ac ON ac.asset_id = f.asset_id AND ac.campaign_id = %s"
+            "  LEFT JOIN finding_source fs ON fs.finding_id = f.finding_id"
+            "  LEFT JOIN finding_run fr ON fr.finding_id = f.finding_id"
+            " GROUP BY f.finding_id ORDER BY f.rule_id",
+            (campaign_id,),
+        ).fetchall()
+
+
+def test_finalize_raises_findings_in_the_product_path(
+    database: tuple[str, list[str]],
+) -> None:
+    """The item 102 defect: a finished campaign must leave finding rows, not only candidates.
+
+    Before this, `finalize` ran the matcher (candidates/AFFECTED_BY) but never the finding
+    producer, so a normal campaign showed dozens of candidates and 0 rows in /findings - the
+    producer lived only in demo scripts and the M20 CLI.
+    """
+    dsn, jobs = database
+    fixtures.seed_intel(dsn)
+    ingest(
+        dsn,
+        jobs[0],
+        assets=fixtures.service_assets(),
+        observations=fixtures.service_observations(),
+        coverage=fixtures.coverage(),
+    )
+    with connect(dsn) as connection:
+        result = finalize(connection, CAMPAIGN_ID, OBJECTIVE_MET)
+
+    assert result.reason == OBJECTIVE_MET
+    assert result.findings_error is None
+    assert result.matches == 3
+    assert result.findings == 3
+    rows = _campaign_findings(dsn, CAMPAIGN_ID)
+    assert {row["rule_id"] for row in rows} == {
+        "cve:CVE-2021-41773",
+        "cve:CVE-2021-23017",
+        "cve:CVE-2022-22965",
+    }
+    for row in rows:
+        assert row["status"] == "CANDIDATE"
+        assert row["transition_seq"] == 1
+        assert row["transitions"] == 1  # the seq-1 creation transition
+        assert str(row["first_campaign_id"]) == CAMPAIGN_ID
+        assert row["providers"], f"{row['rule_id']} has no source provider"
+        assert row["evidenced"] >= 1, f"{row['rule_id']} has no evidence-bearing run"
+
+
+def test_finalize_findings_are_idempotent_on_a_repeated_run(
+    database: tuple[str, list[str]],
+) -> None:
+    """A re-run of the chain (retry, Continue-As-New) adds no finding, run, source or transition."""
+    dsn, jobs = database
+    fixtures.seed_intel(dsn)
+    ingest(
+        dsn,
+        jobs[0],
+        assets=fixtures.service_assets(),
+        observations=fixtures.service_observations(),
+        coverage=fixtures.coverage(),
+    )
+    with connect(dsn) as connection:
+        first = finalize(connection, CAMPAIGN_ID, OBJECTIVE_MET)
+        second = finalize(connection, CAMPAIGN_ID, OBJECTIVE_MET)
+    assert first.findings == 3
+    assert second.findings == 0  # nothing new created the second time
+    rows = _campaign_findings(dsn, CAMPAIGN_ID)
+    assert len(rows) == 3
+    for row in rows:
+        assert row["transition_seq"] == 1
+        assert row["transitions"] == 1
+
+
+def test_a_findings_failure_is_reported_as_findings_failed(
+    database: tuple[str, list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A finding-producer crash gets its own reason; the objective is never claimed over it."""
+    from aegis.m20_vuln.findings import FindingsEngine
+
+    def boom(self: FindingsEngine, **_kwargs: Any) -> Any:
+        raise psycopg.OperationalError("finding writer lost its connection")
+
+    dsn, jobs = database
+    fixtures.seed_intel(dsn)
+    ingest(
+        dsn,
+        jobs[0],
+        assets=fixtures.service_assets(),
+        observations=fixtures.service_observations(),
+        coverage=fixtures.coverage(),
+    )
+    monkeypatch.setattr(FindingsEngine, "run", boom)
+    with connect(dsn) as connection:
+        result = finalize(connection, CAMPAIGN_ID, OBJECTIVE_MET)
+    assert result.reason.startswith(f"{FINDINGS_FAILED}:")
+    assert "OperationalError" in (result.findings_error or "")
+    assert OBJECTIVE_MET not in result.reason
+    # The matcher still ran: candidates are not lost when finding production fails.
+    assert result.matches == 3
 
 
 def test_a_paced_scan_ends_coverage_incomplete_not_objective_met(
