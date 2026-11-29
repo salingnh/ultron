@@ -70,9 +70,13 @@ def compare_subfinder(expected: dict, actual: list[dict]) -> list[str]:
     got = sorted({record.get("host", "") for record in actual})
     for record in actual:
         if record.get("input") != expected["zone"]:
-            problems.append(f"{record.get('host')}: input {record.get('input')!r}, expected {expected['zone']!r}")
+            problems.append(
+                f"{record.get('host')}: input {record.get('input')!r}, expected {expected['zone']!r}"
+            )
         if record.get("source") != expected["source"]:
-            problems.append(f"{record.get('host')}: source {record.get('source')!r}, expected {expected['source']!r}")
+            problems.append(
+                f"{record.get('host')}: source {record.get('source')!r}, expected {expected['source']!r}"
+            )
     if got != want:
         missing = sorted(set(want) - set(got))
         extra = sorted(set(got) - set(want))
@@ -85,7 +89,9 @@ def compare_subfinder(expected: dict, actual: list[dict]) -> list[str]:
 def compare_naabu(expected: dict, actual: list[dict]) -> list[str]:
     """Open (address, port, transport) triples against the inventory-derived expectation."""
     problems: list[str] = []
-    want = {(str(item["ip"]), int(item["port"]), str(item["protocol"])) for item in expected["open"]}
+    want = {
+        (str(item["ip"]), int(item["port"]), str(item["protocol"])) for item in expected["open"]
+    }
     got: set[tuple[str, int, str]] = set()
     targets = set(expected["targets"])
     for record in actual:
@@ -95,7 +101,7 @@ def compare_naabu(expected: dict, actual: list[dict]) -> list[str]:
             continue
         try:
             triple = (ip, int(record.get("port")), str(record.get("protocol")))
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             problems.append(f"{record!r}: not an open-port record")
             continue
         if triple in got:
@@ -200,10 +206,52 @@ def compare_httpx(expected: dict, actual: list[dict]) -> list[str]:
     return problems
 
 
+def compare_tlsx(expected: dict, actual: list[dict]) -> list[str]:
+    """Compare the run with the certificate facts the lab declares per TLS service.
+
+    The fingerprint and validity dates are not pinned: a lab rebuild issues a new certificate, so
+    only the facts the lab declares (CN, SANs, issuer CN) are stable. The tool writes no record for
+    a port without TLS, so a missing expected key is the only "missing" case that matters here.
+    """
+    problems: list[str] = []
+    wanted = {entry["key"]: entry for entry in expected["certificates"]}
+    seen: dict[str, dict] = {}
+    for record in actual:
+        key = _service_key(str(record.get("ip")), int(str(record.get("port"))))
+        seen[key] = record
+    for key, entry in wanted.items():
+        record = seen.get(key)
+        if record is None:
+            problems.append(f"{key}: missing from tlsx output")
+            continue
+        certificate = {
+            "subject_cn": record.get("subject_cn"),
+            "sans": sorted(
+                str(item).lower().rstrip(".") for item in record.get("subject_an") or []
+            ),
+            "issuer_cn": record.get("issuer_cn") or record.get("issuer_dn"),
+        }
+        for field in ("subject_cn", "sans", "issuer_cn"):
+            if certificate[field] != entry[field]:
+                problems.append(f"{key}: {field} {certificate[field]!r}, expected {entry[field]!r}")
+        if not (record.get("fingerprint_hash") or {}).get("sha256"):
+            problems.append(f"{key}: no certificate sha256 fingerprint")
+        print(
+            f"  {key}: {record.get('tls_version')} {record.get('cipher')} "
+            f"cn={certificate['subject_cn']} sans={certificate['sans']}"
+        )
+    for key in sorted(seen):
+        if key not in wanted:
+            problems.append(f"{key}: not in the expected certificate list")
+    if not actual:
+        problems.append("tlsx produced no output")
+    return problems
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "kind", choices=["dnsx", "subfinder", "naabu", "fingerprintx", "httpx"]
+        "kind", choices=["dnsx", "subfinder", "naabu", "fingerprintx", "httpx", "tlsx"]
     )
     parser.add_argument("--expected", type=Path, required=True)
     parser.add_argument("--actual", type=Path, required=True)
@@ -219,6 +267,7 @@ def main() -> int:
         "naabu": compare_naabu,
         "fingerprintx": compare_fingerprintx,
         "httpx": compare_httpx,
+        "tlsx": compare_tlsx,
     }
     problems = comparisons[args.kind](expected, actual)
     if problems:
@@ -232,6 +281,7 @@ def main() -> int:
         or expected.get("open")
         or expected.get("services")
         or expected.get("applications")
+        or expected.get("certificates")
         or []
     )
     print(f"{args.kind}: PASS ({len(entries)} expected entries match {args.actual})")

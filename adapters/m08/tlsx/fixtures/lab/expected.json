@@ -1,0 +1,44 @@
+{
+  "assets": [],
+  "observations": [
+    {
+      "subject": "service:10.114.53.211:443/tcp",
+      "predicate": "tls.certificate",
+      "value": {
+        "subject_cn": "web.lab.aegis.test",
+        "sans": [
+          "web.lab.aegis.test"
+        ],
+        "issuer": "AEGIS lab CA (G0.4c, throwaway)",
+        "not_before": "2026-11-26T18:45:44Z",
+        "not_after": "2026-12-26T18:45:44Z",
+        "sha256": "55663f7c11a68bcb13918960305eb5d898ce02f63db6e7aadeb73bd1c572efdb"
+      },
+      "confidence": 1.0,
+      "evidence_refs": [
+        {
+          "local_ref": "raw"
+        }
+      ]
+    },
+    {
+      "subject": "service:10.114.53.211:443/tcp",
+      "predicate": "tls.server",
+      "value": {
+        "tls_version": "tls13",
+        "cipher": "TLS_AES_128_GCM_SHA256"
+      },
+      "confidence": 0.9,
+      "evidence_refs": [
+        {
+          "local_ref": "raw"
+        }
+      ]
+    }
+  ],
+  "relationships": [],
+  "findings": [],
+  "coverage_subjects": [
+    "service:10.114.53.211:443/tcp"
+  ]
+}

@@ -10,7 +10,8 @@ SHELL := /bin/bash
 
 .PHONY: help dev-up dev-down dev-reset dev-status dev-logs contracts-gate graph-check ci-local \
 	lab-up lab-down lab-status lab-check lab-dnsx lab-subfinder lab-naabu \
-	lab-fingerprintx lab-httpx lab-httpx-proxy lab-build-fingerprintx lab-build-verify-config demo-g16b \
+	lab-fingerprintx lab-httpx lab-tlsx lab-httpx-proxy lab-build-fingerprintx lab-build-verify-config \
+	demo-g16b demo-plugplay \
 	vulnlab-up vulnlab-down vulnlab-status vulnlab-check vulnlab-test intel-kev intel-sync \
 	deps lint test codegen codegen-check verify-pack verify-pack-check migrate ci-python \
 	temporal-live demo-g15a demo-g1 demo-discovery demo-g16c demo-g2d demo-verify verify-pair-up verify-pair-down demo-recovery soak-start soak-stop \
@@ -37,13 +38,14 @@ make lab-up          start the authorized lab (or use the one already running on
                      lab zone DNS + local passive-source stub on an internal network
 make lab-down        remove only this checkout's lab project and the throwaway lab CA
 make lab-status      lab health and boundary (non-zero if not healthy)
-make lab-check       inventory consistency + Subfinder, DNSx, Naabu, fingerprintx and
-                     httpx runs compared to fixtures
+make lab-check       inventory consistency + Subfinder, DNSx, Naabu, fingerprintx, httpx and tlsx
+                     runs compared to fixtures
 make lab-dnsx        only the DNSx run and its fixture comparison
 make lab-subfinder   only the Subfinder run and its fixture comparison
 make lab-naabu       only the Naabu CONNECT run on the lab service containers
 make lab-fingerprintx     only the fingerprintx run (service fingerprint) and comparison
 make lab-httpx       only the httpx run (web.probe_http) and comparison
+make lab-tlsx        only the tlsx run (tls.fingerprint) and comparison (MVP plug & play)
 make lab-httpx-proxy     httpx through a SOCKS5 allow-list proxy (the proxyAware evidence)
 make lab-build-fingerprintx  build the pinned fingerprintx image (no upstream image)
 make lab-build-verify-config  build the reviewed E1 config verifier image (G2-B, no upstream image)
@@ -95,6 +97,8 @@ make demo-g1         end-to-end G1 gate on the lab: campaign -> agent/MCP -> Sub
 make demo-discovery  G1.6a: the same chain plus Naabu, so IP -> Service and EXPOSES edges
                      are in PostgreSQL and Neo4j
 make demo-g16b       G1.6b gate: Naabu port -> fingerprintx service/CPE -> httpx
+make demo-plugplay   MVP plug & play: the same chain reaches tls.fingerprint (tlsx), added
+                     through adapters/ only; evidence in PostgreSQL, Neo4j and the API
                      application, checked in PostgreSQL, Neo4j and the flow read model
 make demo-g16c       CVE/CTI gate (G1.6c): fingerprinted service -> NVD/KEV/EPSS intel ->
                      candidate AFFECTED_BY in PostgreSQL and Neo4j + the candidate read API
@@ -174,6 +178,7 @@ lab-check:
 	@scripts/lab/naabu-run.sh
 	@scripts/lab/fingerprintx-run.sh
 	@scripts/lab/httpx-run.sh
+	@scripts/lab/tlsx-run.sh
 
 lab-dnsx:
 	@scripts/lab/dnsx-run.sh
@@ -190,6 +195,10 @@ lab-fingerprintx:
 
 lab-httpx:
 	@scripts/lab/httpx-run.sh
+
+# MVP plug & play: read the certificate/session of the lab's HTTPS endpoint (tlsx).
+lab-tlsx:
+	@scripts/lab/tlsx-run.sh
 
 # Proves httpx's `proxyAware: true`: it reaches the lab services only through a SOCKS5 CONNECT
 # proxy whose allow-list is the job binding, and a destination outside it is refused.
@@ -311,6 +320,12 @@ demo-discovery:
 demo-g16b:
 	@set -a; [ -f .local/run-local.env ] && . .local/run-local.env; set +a; \
 		uv run --frozen python scripts/demo/demo-g16b.py
+
+# MVP plug & play: the same live chain continues to the tlsx provider (`tls.fingerprint`), which was
+# added through adapters/ alone; the evidence is the TLS certificate in PG/Neo4j and over the API.
+demo-plugplay:
+	@set -a; [ -f .local/run-local.env ] && . .local/run-local.env; set +a; \
+		uv run --frozen python scripts/demo/demo-plugplay.py
 
 demo-g16c:
 	@set -a; [ -f .local/run-local.env ] && . .local/run-local.env; set +a; \

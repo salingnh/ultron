@@ -310,6 +310,46 @@ def _assert_lab_cross_check(adapter: Adapter, run: dict[str, Any], parsed: dict[
             f"{adapter.provider}: findings were expected"
         )
         return
+    if cross_check["kind"] == "tls":
+        # MVP plug & play: the parser-level expectation is the certificate the lab declares (CN,
+        # SANs, issuer) on the service the campaign already knew; the fingerprint and validity
+        # dates stay in the raw record because a lab rebuild issues a new certificate.
+        tls_claims: dict[str, dict[str, Any]] = {}
+        for observation in parsed["observations"]:
+            if observation["predicate"] not in {"tls.certificate", "tls.server"}:
+                continue
+            tls_claims.setdefault(str(observation["subject"]), {})[observation["predicate"]] = (
+                observation["value"]
+            )
+        expected_keys = {entry["key"] for entry in expected["certificates"]}
+        assert set(tls_claims) == expected_keys, (
+            f"{adapter.provider}: TLS observations are about {sorted(tls_claims)}, the lab fixture "
+            f"lists {sorted(expected_keys)}"
+        )
+        for entry in expected["certificates"]:
+            certificate = tls_claims[entry["key"]].get("tls.certificate") or {}
+            assert certificate.get("subject_cn") == entry["subject_cn"], (
+                f"{entry['key']}: subject_cn {certificate.get('subject_cn')!r} "
+                f"!= {entry['subject_cn']!r}"
+            )
+            assert certificate.get("sans") == entry["sans"], (
+                f"{entry['key']}: sans {certificate.get('sans')!r} != {entry['sans']!r}"
+            )
+            assert certificate.get("issuer") == entry["issuer_cn"], (
+                f"{entry['key']}: issuer {certificate.get('issuer')!r} != {entry['issuer_cn']!r}"
+            )
+            for field in ("sha256", "not_before", "not_after"):
+                assert certificate.get(field), f"{entry['key']}: tls.certificate has no {field}"
+            session = tls_claims[entry["key"]].get("tls.server") or {}
+            assert session.get("tls_version") in {
+                "ssl30",
+                "tls10",
+                "tls11",
+                "tls12",
+                "tls13",
+            }, f"{entry['key']}: tls.server version {session.get('tls_version')!r}"
+            assert session.get("cipher"), f"{entry['key']}: tls.server has no cipher"
+        return
     if cross_check["kind"] == "domains":
         assert keys == {f"dns:{str(host).lower().rstrip('.')}" for host in expected["hosts"]}
         return

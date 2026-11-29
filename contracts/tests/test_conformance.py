@@ -49,6 +49,11 @@ class ProviderConformance(unittest.TestCase):
     def test_httpx_fixtures(self) -> None:
         self._run("httpx", 9, parser=_real_parser("httpx"))
 
+    def test_tlsx_fixtures(self) -> None:
+        # MVP plug & play: a TLS provider added through adapters/m08/tlsx alone runs the same seven
+        # handlers and rebuilds the same envelope as every other provider.
+        self._run("tlsx", 9, parser=_real_parser("tlsx"))
+
 
 class RegistryPolicyConformance(unittest.TestCase):
     """Negative fixture cấp registry: unknown capability và input vượt trần phải POLICY_DENIED."""
