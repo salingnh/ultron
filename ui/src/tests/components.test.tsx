@@ -1494,7 +1494,19 @@ describe('Ultron UI Reusable Components', () => {
 
       await vi.advanceTimersByTimeAsync(400);
       expect(screen.getByRole('option', { name: 'Demo Campaign (RUNNING)' })).toBeInTheDocument();
+
+      // When tab is hidden, 3s status poll must pause (no extra listCampaigns calls)
+      const callsBeforeHidden = listSpy.mock.calls.length;
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(6500);
+      expect(listSpy).toHaveBeenCalledTimes(callsBeforeHidden);
+
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(listSpy.mock.calls.length).toBeGreaterThan(callsBeforeHidden);
     } finally {
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
       listSpy.mockRestore();
       listFindingsSpy.mockRestore();
       subSpy.mockRestore();
