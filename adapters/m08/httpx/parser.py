@@ -380,10 +380,10 @@ def _product_with_origin(
 ) -> tuple[dict[str, Any] | None, str | None]:
     """`({product, version, cpe}, origin)` of the product claim, if the response supports one.
 
-    The origin names the evidence path, because only one of them is also a technology claim:
-    `cpe` (a versioned CPE), `cpe_filled` (a versionless CPE enriched with a version the response
-    printed - or the tool's tech-detect read - for that exact product) and `other` (a versioned
-    `tech` entry or a reviewed header/title/body marker).
+    The origin is `cpe_filled` only when the product came from a versionless CPE whose version the
+    response itself printed (the one path the caller also adds to `http.technology`). Every other
+    product claim - a versioned CPE, a versioned `tech` entry, or a reviewed header/title/body
+    marker - returns a non-`cpe_filled` origin and is left out of the technology list.
     """
     raw = record.get("cpe")
     for entry in raw if isinstance(raw, list) else []:
@@ -427,19 +427,8 @@ def _product_with_origin(
             )
     technology = _product_from_technology(record)
     if technology is not None:
-        origin = "technology" if _technology_names_it(record, technology["product"]) else "response"
-        return technology, origin
+        return technology, "technology"
     return None, None
-
-
-def _technology_names_it(record: dict[str, Any], product: str) -> bool:
-    """True when a versioned `tech` entry maps to `product` (so the technology list has it)."""
-    return any(
-        TECHNOLOGY_CPES.get(name) == (vendor, product)
-        for name, _, version in (entry.partition(":") for entry in _technologies(record))
-        for vendor in [TECHNOLOGY_CPES[name][0]]
-        if version
-    )
 
 
 def _printed_versions(record: dict[str, Any]) -> dict[str, str]:
