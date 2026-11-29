@@ -743,7 +743,12 @@ export const AssetGraphScreen: React.FC = () => {
             <button
               type="button"
               className={`btn btn-sm ${viewMode === 'graph' ? 'btn-primary' : ''}`}
-              style={{ border: 'none' }}
+              style={{
+                border: 'none',
+                transition: 'none',
+                ...(viewMode === 'graph' ? {} : { backgroundColor: 'transparent', color: 'var(--muted)' }),
+              }}
+              aria-pressed={viewMode === 'graph'}
               onClick={() => setViewMode('graph')}
             >
               <Network size={14} /> Đồ thị (Graph)
@@ -751,7 +756,12 @@ export const AssetGraphScreen: React.FC = () => {
             <button
               type="button"
               className={`btn btn-sm ${viewMode === 'services' ? 'btn-primary' : ''}`}
-              style={{ border: 'none' }}
+              style={{
+                border: 'none',
+                transition: 'none',
+                ...(viewMode === 'services' ? {} : { backgroundColor: 'transparent', color: 'var(--muted)' }),
+              }}
+              aria-pressed={viewMode === 'services'}
               onClick={() => setViewMode('services')}
             >
               <Layers size={14} /> Bảng Dịch vụ ({serviceRows.length})
@@ -759,7 +769,12 @@ export const AssetGraphScreen: React.FC = () => {
             <button
               type="button"
               className={`btn btn-sm ${viewMode === 'table' ? 'btn-primary' : ''}`}
-              style={{ border: 'none' }}
+              style={{
+                border: 'none',
+                transition: 'none',
+                ...(viewMode === 'table' ? {} : { backgroundColor: 'transparent', color: 'var(--muted)' }),
+              }}
+              aria-pressed={viewMode === 'table'}
               onClick={() => setViewMode('table')}
             >
               <TableIcon size={14} /> Bảng Tài sản
@@ -804,6 +819,9 @@ export const AssetGraphScreen: React.FC = () => {
               value={urlAssetId || selectedFocalAssetId || resolvedFocalAssetId || focalOptions[0]?.asset_id || ''}
               onChange={(e) => {
                 setSelectedFocalAssetId(e.target.value);
+                setSelectedItem(null);
+                setProvenanceData(null);
+                setSelectedVulnerability(null);
                 setSearchParams({
                   campaign_id: effectiveCampaignId,
                   asset_id: e.target.value,
@@ -898,6 +916,9 @@ export const AssetGraphScreen: React.FC = () => {
               }
               onFocusInGraph={(assetId) => {
                 setSelectedFocalAssetId(assetId);
+                setSelectedItem(null);
+                setProvenanceData(null);
+                setSelectedVulnerability(null);
                 setSearchParams({
                   campaign_id: effectiveCampaignId,
                   asset_id: assetId,
