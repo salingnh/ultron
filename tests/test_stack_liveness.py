@@ -208,6 +208,124 @@ def test_run_detached_refuses_loudly_without_a_user_manager(tmp_path: Path) -> N
     assert not marker.exists(), "the command must not run when the stack cannot be detached"
 
 
+#: A `systemd-run` that behaves like the real one for the collision this guards: a --unit name that
+#: was already used (its unit still loaded because a left-over process kept it alive under
+#: KillMode=process) is refused with systemd's own message. Names it has not seen run the command.
+SYSTEMD_RUN_STUB = """#!/usr/bin/env bash
+unit=
+prev=
+for arg in "$@"; do
+  case $prev in --unit) unit=$arg ;; esac
+  case $arg in --unit=*) unit=${arg#--unit=} ;; esac
+  prev=$arg
+done
+seen="$STUB_SEEN_DIR/${unit//\\//_}"
+if [ -e "$seen" ]; then
+  # Mirrors systemd's refusal of a --unit still loaded (a left-over process kept it alive).
+  echo "Failed to start transient service unit: Unit $unit.service was already loaded." >&2
+  exit 1
+fi
+: >"$seen"
+echo "ran-unit=$unit"
+"""
+
+#: A `systemctl` whose `--user show-environment` succeeds, so stack_user_systemd_available passes.
+SYSTEMCTL_STUB = """#!/usr/bin/env bash
+exit 0
+"""
+
+
+def test_run_detached_unit_name_is_unique_per_call(tmp_path: Path) -> None:
+    # Two compose_up calls in one process (dev-up: pg, then the rest) must each get a distinct unit
+    # name. With a per-shell name the second call hit the first unit still loaded and failed; a
+    # per-call counter fixes it. The systemd-run stub refuses a repeated --unit exactly as systemd
+    # does, so this fails if the names ever collide again.
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "systemd-run").write_text(SYSTEMD_RUN_STUB, encoding="utf-8")
+    (bin_dir / "systemd-run").chmod(0o755)
+    (bin_dir / "systemctl").write_text(SYSTEMCTL_STUB, encoding="utf-8")
+    (bin_dir / "systemctl").chmod(0o755)
+    seen_dir = tmp_path / "seen"
+    seen_dir.mkdir()
+    result = subprocess.run(  # noqa: S603 - this repository's own shell functions under stubs
+        [
+            "bash",
+            "-c",
+            f'. "{STACK_LIB}"; set +e\n'
+            'stack_run_detached dev -- true; echo "rc1=$?"\n'
+            'stack_run_detached dev -- true; echo "rc2=$?"\n',
+        ],
+        capture_output=True,
+        text=True,
+        env={
+            **os.environ,
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "XDG_RUNTIME_DIR": os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"),
+            "STUB_SEEN_DIR": str(seen_dir),
+        },
+        timeout=30,
+        check=False,
+    )
+    assert "rc1=0" in result.stdout, result.stdout + result.stderr
+    assert "rc2=0" in result.stdout, (
+        "the second same-label call must run (unique unit name)\n" + result.stdout + result.stderr
+    )
+    units = [
+        line.removeprefix("ran-unit=")
+        for line in result.stdout.splitlines()
+        if line.startswith("ran-unit=")
+    ]
+    assert len(units) == 2 and units[0] != units[1], f"unit names must differ per call: {units}"
+
+
+@pytest.mark.skipif(
+    subprocess.run(  # noqa: S603
+        ["bash", "-c", f'. "{STACK_LIB}"; stack_user_systemd_available'],
+        env=dict(os.environ),
+        capture_output=True,
+        check=False,
+    ).returncode
+    != 0,
+    reason="no reachable systemd --user manager (e.g. CI container)",
+)
+def test_run_detached_real_two_same_label_calls_when_first_leaves_a_process() -> None:
+    # The real path, when a user manager is available: the first call leaves a detached process in
+    # its unit cgroup (so --collect cannot drop the unit name), yet a second same-label call still
+    # runs. Guards against a regression to the per-shell unit name on a real host.
+    label = f"revtest{os.getpid()}"
+    leftover = "bash -c 'setsid sleep 120 >/dev/null 2>&1 & true'"
+    script = (
+        f'. "{STACK_LIB}"; set +e\n'
+        f"stack_run_detached {label} -- {leftover}; echo rc1=$?\n"
+        f"stack_run_detached {label} -- true; echo rc2=$?\n"
+    )
+    try:
+        out = subprocess.run(  # noqa: S603 - this repository's own shell functions
+            ["bash", "-c", script],
+            capture_output=True,
+            text=True,
+            env=dict(os.environ),
+            timeout=60,
+            check=False,
+        )
+        assert "rc1=0" in out.stdout, out.stdout + out.stderr
+        assert "rc2=0" in out.stdout, out.stdout + out.stderr
+    finally:
+        subprocess.run(["pkill", "-f", "setsid sleep 120"], check=False)  # noqa: S603, S607
+        subprocess.run(  # noqa: S603
+            [
+                "bash",
+                "-c",
+                f"for u in $(systemctl --user list-units 'aegis-{label}-*' --all --plain "
+                "--no-legend 2>/dev/null | awk '{print $1}'); do systemctl --user stop \"$u\" "
+                "2>/dev/null; done; systemctl --user reset-failed 2>/dev/null; true",
+            ],
+            env=dict(os.environ),
+            check=False,
+        )
+
+
 # --- wiring: the scripts actually use the helpers -------------------------------------------
 
 

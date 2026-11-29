@@ -239,11 +239,17 @@ stack_run_detached() { # <stack-label> -- <command...>
     esac
     setenv+=("--setenv=$name")
   done < <(compgen -e)
+  # The unit name must be unique per call, not per shell: a single script may start several stacks
+  # in one process (dev-up runs compose_up twice, for pg then the rest), and KillMode=process plus a
+  # left-over helper (rootlessport, aardvark-dns, pasta - anything podman-compose does not move into
+  # a libpod scope) keeps the first unit loaded, so --collect cannot drop its name before the second
+  # call. A per-process counter makes each name distinct; $$ keeps it distinct across processes.
+  _STACK_DETACH_SEQ=$((${_STACK_DETACH_SEQ:-0} + 1))
   # --pipe connects the command's stdout/stderr to us (compose progress and any error are visible,
   # not buried in the journal); --wait blocks until it exits and propagates its status; --collect
   # drops the unit once it is inactive; KillMode=process keeps the detached conmon when main exits.
   systemd-run --user --wait --pipe --collect --quiet -p KillMode=process \
-    --unit "aegis-${label}-up-$$" \
+    --unit "aegis-${label}-up-$$-${_STACK_DETACH_SEQ}" \
     --working-directory="${STACK_DETACH_WORKDIR:-$PWD}" \
     "${setenv[@]}" -- "$@"
 }
