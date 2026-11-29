@@ -308,11 +308,17 @@ compose() {
   podman-compose -p "$PROJECT" -f "$COMPOSE_FILE" "$@"
 }
 
+# Start the gateway container detached from the agent session (item 97), so it outlives this shell.
+compose_up() { # [compose up args...]
+  STACK_DETACH_WORKDIR="$REPO_ROOT" stack_run_detached llm-gateway -- \
+    podman-compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d "$@"
+}
+
 container_exists() { podman container exists "$CONTAINER" 2>/dev/null; }
 
-container_running() {
-  container_exists "$CONTAINER" && [ "$(podman inspect --format '{{.State.Running}}' "$CONTAINER")" = true ]
-}
+# "Running" means genuinely alive, not just podman's State.Running: a container whose monitor was
+# killed with an agent session stays marked Running with a dead pid (item 97, scripts/lib/stack.sh).
+container_running() { container_alive "$CONTAINER"; }
 
 require_rootless() {
   if ! podman info --format '{{.Host.Security.Rootless}}' | grep -qx true; then
@@ -371,6 +377,9 @@ wait_ready() {
   while ((SECONDS < deadline)); do
     if [ "$(health /health/readiness)" = 200 ]; then
       return 0
+    fi
+    if container_dead_but_running "$CONTAINER"; then
+      die "$(stack_ghost_line "$CONTAINER")"
     fi
     if ! container_running; then
       podman logs --tail 40 "$CONTAINER" >&2 || true
