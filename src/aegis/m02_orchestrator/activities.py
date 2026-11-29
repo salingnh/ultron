@@ -10,6 +10,7 @@ entry point (`python -m aegis.m02_orchestrator.worker`), or read from `AEGIS_PG_
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import uuid
@@ -113,6 +114,12 @@ async def finalize_campaign(campaign_id: str, proposed: str) -> FinalCampaign:
     false `objective_met`. The whole activity retries idempotently (unique fingerprints, keyed
     rows, dedup events), so a replay or Continue-As-New adds nothing. Severity is assessed with the
     deployment's model (`model_from_env`); a scripted deployment has none and records UNRATED.
+
+    The matcher and the finding producers are blocking (synchronous psycopg, and the severity
+    assessor uses `asyncio.run`), so the work runs in a worker thread via `asyncio.to_thread` - the
+    same pattern as `run_intel_sync`. Calling `asyncio.run` directly on the activity's event loop
+    would raise `asyncio.run() cannot be called from a running event loop` and the campaign would
+    end `findings_failed` with every finding unwritten.
     """
     from aegis.m20_vuln import severity
     from aegis.m20_vuln.matching import connect as matcher_connect
@@ -121,20 +128,24 @@ async def finalize_campaign(campaign_id: str, proposed: str) -> FinalCampaign:
     # verdict sees the VERIFIED transition it wrote (and a stale request is still INCONCLUSIVE).
     decide_verifications(campaign_id)
     dsn = _dsn_or_env()
-    client = severity.model_from_env(dsn)
-    model, provider, model_name = (None, None, None) if client is None else client
-    connection = matcher_connect(dsn)
-    try:
-        return finalize(
-            connection,
-            campaign_id,
-            proposed,
-            model=model,
-            provider=provider,
-            model_name=model_name,
-        )
-    finally:
-        connection.close()
+
+    def _finalize() -> FinalCampaign:
+        client = severity.model_from_env(dsn)
+        model, provider, model_name = (None, None, None) if client is None else client
+        connection = matcher_connect(dsn)
+        try:
+            return finalize(
+                connection,
+                campaign_id,
+                proposed,
+                model=model,
+                provider=provider,
+                model_name=model_name,
+            )
+        finally:
+            connection.close()
+
+    return await asyncio.to_thread(_finalize)
 
 
 def decide_verifications(campaign_id: str) -> list[dict[str, Any]]:

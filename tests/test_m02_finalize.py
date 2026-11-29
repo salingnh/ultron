@@ -217,6 +217,41 @@ def test_finalize_findings_are_idempotent_on_a_repeated_run(
         assert row["transitions"] == 1
 
 
+def test_finalize_activity_produces_findings_from_inside_an_event_loop(
+    database: tuple[str, list[str]],
+) -> None:
+    """The live-proof regression: the activity runs in Temporal's event loop.
+
+    The matcher and the finding producers are blocking, and the severity assessor calls
+    `asyncio.run`; calling that on the running loop raised `asyncio.run() cannot be called from a
+    running event loop`, so a real campaign ended `findings_failed` with every finding unwritten.
+    The activity offloads the work to a thread, so the assessment runs and the findings are raised.
+    """
+    import asyncio
+
+    from aegis.m02_orchestrator import activities
+
+    dsn, jobs = database
+    fixtures.seed_intel(dsn)
+    ingest(
+        dsn,
+        jobs[0],
+        assets=fixtures.service_assets(),
+        observations=fixtures.service_observations(),
+        coverage=fixtures.coverage(),
+    )
+    activities.configure(dsn=dsn)
+    try:
+        result = asyncio.run(activities.finalize_campaign(CAMPAIGN_ID, OBJECTIVE_MET))
+    finally:
+        activities.configure()
+    assert result.findings_error is None, result.reason
+    assert result.reason == OBJECTIVE_MET
+    assert result.findings == 3
+    rows = _campaign_findings(dsn, CAMPAIGN_ID)
+    assert len(rows) == 3
+
+
 def test_a_findings_failure_is_reported_as_findings_failed(
     database: tuple[str, list[str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
