@@ -78,7 +78,15 @@ def main(argv: list[str] | None = None) -> int:
     support.line("api", os.environ["AEGIS_API_URL"])
     support.line("s3", os.environ.get("AEGIS_S3_ENDPOINT", "-"))
 
-    support.section("1. campaign (POST /campaigns, real discovery chain)")
+    support.section("1. intel: pinned NVD/KEV/EPSS slices -> S3 + PostgreSQL (before the campaign)")
+    # Item 102: load the pinned slices BEFORE the campaign so the matcher has a catalogue when the
+    # campaign's finalize (M02) runs. The product then raises the candidate CVEs and the finding
+    # rows itself in the finalize chain; this demo reads them from the database instead of calling
+    # the M20 matcher / finding producer in process.
+    with support.pg() as intel_conn:
+        reports = _sync_intel(intel_conn)
+
+    support.section("2. campaign (POST /campaigns, real discovery chain)")
     campaign_id = support.create_campaign("G1.6c CVE/CTI demo", OBJECTIVE)
     support.line("campaign_id", campaign_id)
     campaign_timeout = float(os.environ.get(CAMPAIGN_TIMEOUT_ENV) or DEFAULT_CAMPAIGN_TIMEOUT)
@@ -89,7 +97,7 @@ def main(argv: list[str] | None = None) -> int:
 
     connection = support.pg()
     try:
-        support.section("2. the services the real adapters reported")
+        support.section("3. the services the real adapters reported")
         services, jobs = _services(connection, campaign_id)
         for job in jobs:
             support.line("job", job["capability"], job["provider"], job["status"])
@@ -107,11 +115,8 @@ def main(argv: list[str] | None = None) -> int:
         targetable = {item["canonical_key"]: item["asset_id"] for item in services}
         products = [item for item in services if item["product"]]
 
-        support.section("2b. activity: GET /campaigns/{id}/activity against the rows")
+        support.section("3b. activity: GET /campaigns/{id}/activity against the rows")
         activity = _activity(connection, campaign_id)
-
-        support.section("3. intel: pinned NVD/KEV/EPSS slices -> S3 + PostgreSQL")
-        reports = _sync_intel(connection)
 
         if not products:
             support.section("4. CVE stage: BLOCKED, no product/version/CPE observation")
@@ -143,21 +148,12 @@ def main(argv: list[str] | None = None) -> int:
             support.line(str(support.write_artifact(f"g16c-{_stamp()}.json", evidence)))
             return 2
 
-        support.section("4. matching: CPE + version -> candidate CVEs")
-        # ITEM 102 - WHY THE MATCHER AND FINDING PRODUCER STAY IN THIS DEMO: the product raises
-        # findings in finalize_campaign, but this demo loads the pinned NVD/KEV/EPSS slices in
-        # section 3, *after* the discovery campaign has already completed (an offline, reproducible
-        # slice - no network at campaign time). So at finalize there was no intel to match, and the
-        # matcher + finding producer are run here against the pinned slices to show the M20 slice in
-        # isolation. The product path itself is covered by the item 102 live proof (a campaign whose
-        # intel is present at finalize raises its findings with no in-process call). See the report.
-        from aegis.m20_vuln.matching import Matcher
-
-        report = Matcher(connection).run(campaign_id=campaign_id)
-        support.line("counters", json.dumps(report.as_dict(), sort_keys=True))
+        support.section("4. matching: CPE + version -> candidate CVEs (from the campaign finalize)")
+        # Item 102: the matcher ran in the campaign's finalize (M02), against the intel loaded in
+        # section 1. These candidates are what it wrote - no in-process Matcher call here.
         candidates = _candidates(connection, targetable)
         support.require(
-            candidates, "the matcher produced no candidate for the fingerprinted services"
+            candidates, "the campaign finalize produced no candidate for the fingerprinted services"
         )
         for item in candidates:
             support.line(
@@ -185,11 +181,9 @@ def main(argv: list[str] | None = None) -> int:
         support.section("6. API: GET /assets/{asset_id}/vulnerabilities")
         api_items = _api_items(targetable)
 
-        support.section("7. findings: candidate -> finding (M20), list/transition/assessment")
-        from aegis.m20_vuln.findings import FindingsEngine
-
-        findings_report = FindingsEngine(connection).run(campaign_id=campaign_id, assess=False)
-        support.line("counters", json.dumps(findings_report.as_dict(), sort_keys=True))
+        support.section("7. findings: candidate -> finding (from campaign finalize), transition")
+        # Item 102: the finding producer ran in the campaign's finalize (M02) too; these rows are
+        # what it raised. The demo reads them and exercises the list / assessment / transition API.
         finding_rows = _findings(connection, campaign_id)
         for item in finding_rows:
             support.line(
@@ -201,7 +195,7 @@ def main(argv: list[str] | None = None) -> int:
                 f"seq={item['transition_seq']}",
                 f"evidence={','.join(item['sha256'] or [])[:24]}",
             )
-        support.require(finding_rows, "the finding producer raised no finding")
+        support.require(finding_rows, "the campaign finalize raised no finding")
         api_findings = _api_findings(campaign_id)
         token = support.operator_token()
         principal_id = _principal_id(token)
@@ -215,12 +209,12 @@ def main(argv: list[str] | None = None) -> int:
             "jobs": jobs,
             "services": services,
             "intel": reports,
-            "matching": report.as_dict(),
+            "matching": {"source": "campaign finalize (M02)", "candidates": len(candidates)},
             "candidates": candidates,
             "graph": projected,
             "api": api_items,
             "findings": {
-                "producer": findings_report.as_dict(),
+                "source": "campaign finalize (M02)",
                 "rows": finding_rows,
                 "api": api_findings,
                 "transition": transition,
@@ -866,8 +860,7 @@ def _check(evidence: dict[str, Any], assets: dict[str, str]) -> None:
     rows = findings["rows"]
     support.require(
         len(rows) == len(candidates),
-        f"the finding producer raised {len(rows)} findings for {len(candidates)} candidates "
-        f"({findings['producer'].get('blocked_no_evidence')} blocked without evidence)",
+        f"the campaign finalize raised {len(rows)} findings for {len(candidates)} candidates",
     )
     support.require(
         all(item["status"] in {"CANDIDATE", "FALSE_POSITIVE"} for item in rows),
