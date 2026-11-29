@@ -34,6 +34,6 @@ class EnumerateSubdomains(BaseModel):
         description="Số đơn vị thực thi song song provider được dùng (Subfinder -t). Trần là budget.maxConcurrency của manifest đã pin; yêu cầu lớn hơn trả POLICY_DENIED. Vắng = `default` của schema (4, đúng bằng trần đó), vẫn chịu trần.",
     )
     rate_limit: confloat(le=1000.0, gt=0.0) | None = Field(
-        5,
-        description="Trần request/giây provider gửi tới nguồn thụ động (Subfinder -rl). Trần là rate_limits.requests_per_second_per_host của snapshot campaign đã pin; yêu cầu lớn hơn trả POLICY_DENIED. Vắng = `default` của schema (5).",
+        None,
+        description="Trần request/giây provider gửi tới nguồn thụ động (Subfinder -rl). Trần là rate_limits.requests_per_second_per_host của snapshot campaign đã pin; yêu cầu lớn hơn trả POLICY_DENIED.",
     )

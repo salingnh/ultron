@@ -46,11 +46,10 @@
       "default": 4
     },
     "rate_limit": {
-      "description": "Trần request/giây provider gửi tới nguồn thụ động (Subfinder -rl). Trần là rate_limits.requests_per_second_per_host của snapshot campaign đã pin; yêu cầu lớn hơn trả POLICY_DENIED. Vắng = `default` của schema (5).",
+      "description": "Trần request/giây provider gửi tới nguồn thụ động (Subfinder -rl). Trần là rate_limits.requests_per_second_per_host của snapshot campaign đã pin; yêu cầu lớn hơn trả POLICY_DENIED.",
       "type": "number",
       "exclusiveMinimum": 0,
-      "maximum": 1000,
-      "default": 5
+      "maximum": 1000
     }
   }
 }

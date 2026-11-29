@@ -62,16 +62,27 @@ def _example(subschema: dict[str, object]) -> object:
     return "example"
 
 
+# `rate_limit` (Subfinder `-rl`) is governed by the campaign's dynamic
+# `rate_limits.requests_per_second_per_host`, not by the fixed manifest budget the other caps use,
+# so it has no safe *static* schema/manifest default: a constant would exceed a lower campaign cap.
+# M05 is meant to derive an absent value from the signed campaign snapshot (that policy change is a
+# separate PR). It is therefore exempt from the static-default requirement here and given a
+# representative value so the rest of the argv still renders.
+CAP_DERIVED_FIELDS = {"rate_limit"}
+
+
 @pytest.mark.parametrize("path", MANIFESTS, ids=lambda path: path.parent.name)
 def test_a_required_only_input_renders_the_whole_argv(path: Path) -> None:
     record = _record(path)
     fields = _template_fields(record)
     merged = caps.merged_input(record, _required_only(record))
-    missing = fields - merged.keys()
+    missing = fields - merged.keys() - CAP_DERIVED_FIELDS
     assert not missing, (
         f"{path}: argsTemplate renders {sorted(missing)}, which is optional in "
         f"{record.input_schema_ref} and has neither a schema default nor a manifest inputDefault"
     )
+    for name in fields & CAP_DERIVED_FIELDS:
+        merged.setdefault(name, 1)
     schema = record.input_schema
     argv = render_args(record.spec["runtime"]["argsTemplate"], merged, schema)
     if fields:
