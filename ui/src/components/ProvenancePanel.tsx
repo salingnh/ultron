@@ -1,15 +1,28 @@
 import React from 'react';
 import { ShieldCheck, X, FileText } from 'lucide-react';
-import type { ProvenanceDetail } from '../api/types';
+import type { AssetEnrichment, ProvenanceDetail } from '../api/types';
 import { CopyableId } from './CopyableId';
 
 interface ProvenancePanelProps {
   data: ProvenanceDetail | null;
+  enrichment?: AssetEnrichment | null;
   onClose: () => void;
 }
 
-export const ProvenancePanel: React.FC<ProvenancePanelProps> = ({ data, onClose }) => {
+export const ProvenancePanel: React.FC<ProvenancePanelProps> = ({ data, enrichment, onClose }) => {
   if (!data) return null;
+
+  const hasTlsData = Boolean(
+    enrichment &&
+      (enrichment.tlsSubjectCn ||
+        enrichment.tlsIssuer ||
+        enrichment.tlsNotBefore ||
+        enrichment.tlsNotAfter ||
+        enrichment.tlsSha256 ||
+        enrichment.tlsVersion ||
+        enrichment.tlsCipher ||
+        enrichment.tlsAlpn)
+  );
 
   return (
     <aside className="provenance-panel" aria-label="Bảng điều khiển nguồn gốc">
@@ -145,7 +158,80 @@ export const ProvenancePanel: React.FC<ProvenancePanelProps> = ({ data, onClose 
         </div>
       )}
 
-      {!data.tool && !data.jobId && !data.sha256 && !(data.evidenceIds && data.evidenceIds.length > 0) && (
+      {hasTlsData && enrichment && (
+        <div
+          className="provenance-item"
+          style={{
+            borderTop: '1px solid var(--line)',
+            paddingTop: 10,
+            marginTop: 6,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+          }}
+        >
+          <span className="provenance-label">Thông tin TLS (tls.certificate / tls.server)</span>
+          {enrichment.tlsSubjectCn && (
+            <div style={{ fontSize: 'var(--text-xs)' }}>
+              <span style={{ color: 'var(--muted)' }}>Subject CN: </span>
+              <span className="mono" style={{ color: 'var(--ink)', fontWeight: 600 }}>
+                {enrichment.tlsSubjectCn}
+              </span>
+            </div>
+          )}
+          {enrichment.tlsIssuer && (
+            <div style={{ fontSize: 'var(--text-xs)' }}>
+              <span style={{ color: 'var(--muted)' }}>Issuer: </span>
+              <span className="mono" style={{ color: 'var(--ink)' }}>
+                {enrichment.tlsIssuer}
+              </span>
+            </div>
+          )}
+          {(enrichment.tlsNotBefore || enrichment.tlsNotAfter) && (
+            <div style={{ fontSize: 'var(--text-xs)' }}>
+              <span style={{ color: 'var(--muted)' }}>Hiệu lực (Validity): </span>
+              <span className="mono" style={{ color: 'var(--ink)' }}>
+                {enrichment.tlsNotBefore || '?'} → {enrichment.tlsNotAfter || '?'}
+              </span>
+            </div>
+          )}
+          {enrichment.tlsSans && enrichment.tlsSans.length > 0 && (
+            <div style={{ fontSize: 'var(--text-xs)' }}>
+              <span style={{ color: 'var(--muted)' }}>SANs: </span>
+              <span className="mono" style={{ color: 'var(--ink)', wordBreak: 'break-all' }}>
+                {enrichment.tlsSans.join(', ')}
+              </span>
+            </div>
+          )}
+          {enrichment.tlsSha256 && (
+            <div>
+              <div style={{ fontSize: 'var(--text-xs)', color: 'var(--muted)', marginBottom: 2 }}>
+                Cert SHA-256:
+              </div>
+              <CopyableId value={enrichment.tlsSha256} truncate={false} />
+            </div>
+          )}
+          {(enrichment.tlsVersion || enrichment.tlsCipher || enrichment.tlsAlpn) && (
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
+              {enrichment.tlsVersion && (
+                <span className="brand-badge">TLS: {enrichment.tlsVersion}</span>
+              )}
+              {enrichment.tlsCipher && (
+                <span className="brand-badge">Cipher: {enrichment.tlsCipher}</span>
+              )}
+              {enrichment.tlsAlpn && (
+                <span className="brand-badge">ALPN: {enrichment.tlsAlpn}</span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {!hasTlsData &&
+        !data.tool &&
+        !data.jobId &&
+        !data.sha256 &&
+        !(data.evidenceIds && data.evidenceIds.length > 0) && (
         <div className="provenance-item" style={{ color: 'var(--muted)', fontSize: 'var(--text-xs)' }}>
           Chưa có quan sát ghi nhận từ công cụ (No tool observations recorded)
         </div>

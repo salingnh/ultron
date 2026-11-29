@@ -44,6 +44,8 @@ interface GraphVulnerabilityNode {
   candidate: VulnerabilityCandidate;
   sourceAssetId: string;
   sourceAssetKey: string;
+  collapsedCount?: number;
+  collapsedExpanded?: boolean;
 }
 
 interface GraphVulnerabilityEdge {
@@ -93,10 +95,21 @@ function extractEnrichment(items: AssetHistoryItem[]): AssetEnrichment {
       };
     } else if (item.predicate === 'http.technology' && enrichment.technologies.length === 0 && Array.isArray(val)) {
       enrichment.technologies = val.filter((entry): entry is string => typeof entry === 'string');
-    } else if (item.predicate === 'tls.certificate' && !enrichment.tlsSubjectCn && val && typeof val === 'object') {
+    } else if (item.predicate === 'tls.certificate' && val && typeof val === 'object') {
       const obj = val as Record<string, unknown>;
-      if (typeof obj.subject_cn === 'string') enrichment.tlsSubjectCn = obj.subject_cn;
-      if (typeof obj.sha256 === 'string') enrichment.tlsSha256 = obj.sha256;
+      if (!enrichment.tlsSubjectCn && typeof obj.subject_cn === 'string') enrichment.tlsSubjectCn = obj.subject_cn;
+      if (!enrichment.tlsIssuer && typeof obj.issuer === 'string') enrichment.tlsIssuer = obj.issuer;
+      if (!enrichment.tlsNotBefore && typeof obj.not_before === 'string') enrichment.tlsNotBefore = obj.not_before;
+      if (!enrichment.tlsNotAfter && typeof obj.not_after === 'string') enrichment.tlsNotAfter = obj.not_after;
+      if (!enrichment.tlsSha256 && typeof obj.sha256 === 'string') enrichment.tlsSha256 = obj.sha256;
+      if (!enrichment.tlsSans && Array.isArray(obj.sans)) {
+        enrichment.tlsSans = obj.sans.filter((s): s is string => typeof s === 'string');
+      }
+    } else if (item.predicate === 'tls.server' && val && typeof val === 'object') {
+      const obj = val as Record<string, unknown>;
+      if (!enrichment.tlsVersion && typeof obj.tls_version === 'string') enrichment.tlsVersion = obj.tls_version;
+      if (!enrichment.tlsCipher && typeof obj.cipher === 'string') enrichment.tlsCipher = obj.cipher;
+      if (!enrichment.tlsAlpn && typeof obj.alpn === 'string') enrichment.tlsAlpn = obj.alpn;
     } else if (item.predicate === 'http.status' && enrichment.httpStatus === undefined && typeof val === 'number') {
       enrichment.httpStatus = val;
     } else if (item.predicate === 'http.title' && !enrichment.httpTitle && typeof val === 'string') {
@@ -147,6 +160,7 @@ export const AssetGraphScreen: React.FC = () => {
   const [provenanceData, setProvenanceData] = useState<ProvenanceDetail | null>(null);
   const [selectedVulnerability, setSelectedVulnerability] =
     useState<SelectedVulnerabilityState | null>(null);
+  const [expandedVulnAssets, setExpandedVulnAssets] = useState<Record<string, boolean>>({});
   const initialSelectedRef = useRef(false);
 
   // Load campaigns on mount
@@ -219,17 +233,19 @@ export const AssetGraphScreen: React.FC = () => {
       setGraphError(null);
       setEventsTruncated(false);
 
-      // 1. Fetch campaign assets: try GET /assets (works in mock or if implemented),
-      //    else derive from cursor-paginated GET /campaigns/{id}/events?types=asset.discovered.v2
+      // 1. Fetch campaign assets: /assets is x-aegis-status: deferred in OpenAPI v2,
+      //    so in real mode derive from cursor-paginated GET /campaigns/{id}/events?types=asset.discovered.v2
       let loadedAssets: Asset[] = [];
-      try {
-        const assetsRes = await apiClient.listAssets({
-          campaign_id: effectiveCampaignId,
-          limit: 200,
-        });
-        loadedAssets = assetsRes.items || [];
-      } catch (err) {
-        setAssetsError(toUiError(err, `/assets?campaign_id=${effectiveCampaignId}`));
+      if (apiClient.isMock) {
+        try {
+          const assetsRes = await apiClient.listAssets({
+            campaign_id: effectiveCampaignId,
+            limit: 200,
+          });
+          loadedAssets = assetsRes.items || [];
+        } catch (err) {
+          setAssetsError(toUiError(err, `/assets?campaign_id=${effectiveCampaignId}`));
+        }
       }
 
       if (loadedAssets.length === 0) {
@@ -404,7 +420,12 @@ export const AssetGraphScreen: React.FC = () => {
       if (node.kind !== 'service' && node.kind !== 'application') continue;
       const entry = vulnerabilitiesByAsset[node.asset_id];
       if (!entry?.items?.length) continue;
-      for (const candidate of entry.items) {
+      const ranked = rankCandidates(entry.items);
+      const isExpanded = Boolean(expandedVulnAssets[node.asset_id]);
+      const GRAPH_CVE_LIMIT = 5;
+      const shown = !isExpanded && ranked.length > GRAPH_CVE_LIMIT ? ranked.slice(0, GRAPH_CVE_LIMIT) : ranked;
+
+      for (const candidate of shown) {
         const vKey = `vuln:${node.asset_id}:${candidate.vulnerability_id}`;
         vNodes.push({
           id: vKey,
@@ -423,9 +444,31 @@ export const AssetGraphScreen: React.FC = () => {
           sourceAssetId: node.asset_id,
         });
       }
+
+      if (ranked.length > GRAPH_CVE_LIMIT) {
+        const moreKey = `vuln-more:${node.asset_id}`;
+        vNodes.push({
+          id: moreKey,
+          key: moreKey,
+          kind: 'vulnerability',
+          candidate: ranked[0],
+          sourceAssetId: node.asset_id,
+          sourceAssetKey: node.canonical_key,
+          collapsedCount: ranked.length - GRAPH_CVE_LIMIT,
+          collapsedExpanded: isExpanded,
+        });
+        vEdges.push({
+          id: `affected-${node.canonical_key}-more`,
+          type: 'AFFECTED_BY',
+          from: node.canonical_key,
+          to: moreKey,
+          candidate: ranked[0],
+          sourceAssetId: node.asset_id,
+        });
+      }
     }
     return { vulnNodes: vNodes, vulnEdges: vEdges };
-  }, [graphData?.nodes, vulnerabilitiesByAsset]);
+  }, [graphData?.nodes, vulnerabilitiesByAsset, expandedVulnAssets]);
 
   // Filter nodes by kindFilter and searchQuery
   const { visibleAssetNodes, visibleVulnNodes, visibleAssetEdges, visibleVulnEdges } = useMemo(() => {
@@ -878,7 +921,11 @@ export const AssetGraphScreen: React.FC = () => {
             />
           )}
           {provenanceData && !selectedVulnerability && (
-            <ProvenancePanel data={provenanceData} onClose={() => setProvenanceData(null)} />
+            <ProvenancePanel
+              data={provenanceData}
+              enrichment={selectedItem?.type === 'node' ? enrichments[selectedItem.id] : undefined}
+              onClose={() => setProvenanceData(null)}
+            />
           )}
         </div>
       ) : viewMode === 'table' ? (
@@ -982,7 +1029,11 @@ export const AssetGraphScreen: React.FC = () => {
             </div>
           </div>
           {provenanceData && !selectedVulnerability && (
-            <ProvenancePanel data={provenanceData} onClose={() => setProvenanceData(null)} />
+            <ProvenancePanel
+              data={provenanceData}
+              enrichment={selectedItem?.type === 'node' ? enrichments[selectedItem.id] : undefined}
+              onClose={() => setProvenanceData(null)}
+            />
           )}
         </div>
       ) : !graphData || graphData.nodes.length === 0 ? (
@@ -1419,6 +1470,46 @@ export const AssetGraphScreen: React.FC = () => {
                   {visibleVulnNodes.map((vn) => {
                     const pt = nodePositions[vn.key];
                     if (!pt) return null;
+                    if (typeof vn.collapsedCount === 'number') {
+                      const label = vn.collapsedExpanded
+                        ? `Thu gọn (-${vn.collapsedCount} CVE)`
+                        : `+${vn.collapsedCount} CVE khác (Nhấn để mở rộng)`;
+                      return (
+                        <g
+                          key={vn.id}
+                          transform={`translate(${pt.x - pt.width / 2}, ${pt.y - pt.height / 2})`}
+                          onClick={() =>
+                            setExpandedVulnAssets((prev) => ({
+                              ...prev,
+                              [vn.sourceAssetId]: !prev[vn.sourceAssetId],
+                            }))
+                          }
+                          style={{ cursor: 'pointer' }}
+                          role="button"
+                          aria-label={label}
+                        >
+                          <rect
+                            width={pt.width}
+                            height={pt.height}
+                            rx={8}
+                            fill="var(--subtle)"
+                            stroke="var(--accent)"
+                            strokeWidth={1.5}
+                            strokeDasharray="4 2"
+                          />
+                          <text
+                            x={pt.width / 2}
+                            y={pt.height / 2 + 4}
+                            textAnchor="middle"
+                            fontSize="11.5"
+                            fontWeight="700"
+                            fill="var(--accent)"
+                          >
+                            {label}
+                          </text>
+                        </g>
+                      );
+                    }
                     const { candidate } = vn;
                     const isSelected =
                       selectedItem?.id === `vuln-${vn.sourceAssetId}-${candidate.vulnerability_id}`;
@@ -1587,7 +1678,11 @@ export const AssetGraphScreen: React.FC = () => {
             />
           )}
           {provenanceData && !selectedVulnerability && (
-            <ProvenancePanel data={provenanceData} onClose={() => setProvenanceData(null)} />
+            <ProvenancePanel
+              data={provenanceData}
+              enrichment={selectedItem?.type === 'node' ? enrichments[selectedItem.id] : undefined}
+              onClose={() => setProvenanceData(null)}
+            />
           )}
         </div>
         </div>
