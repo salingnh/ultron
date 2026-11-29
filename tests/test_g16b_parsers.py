@@ -198,6 +198,48 @@ def test_httpx_reads_the_version_tomcat_prints_in_its_error_page(tmp_path: Path)
         "version": "9.0.30",
         "cpe": "cpe:2.3:a:apache:tomcat:9.0.30:*:*:*:*:*:*:*",
     }
+    # item 96/G1: the technology list carries the product the filled CPE named, because
+    # `-tech-detect` itself has no Tomcat entry (it reported only the versionless CPE).
+    technology = _observations(parsed, "http.technology")[0]["value"]
+    assert technology == ["tomcat:9.0.30"]
+
+
+def test_httpx_adds_only_the_cpe_product_the_response_filled(tmp_path: Path) -> None:
+    """The Tomcat 8.5 page lists geode/tomcat/tomcat_jk CPEs; only the filled one is technology.
+
+    The tool's `cpe` array is not a technology list: a blanket merge would invent `geode` and
+    `tomcat_jk_connector` for a stock Tomcat page. Only the versionless CPE whose version the
+    response printed (the title here) is added, with that version.
+    """
+    record = {
+        "input": "10.1.2.3:8080",
+        "url": "http://10.1.2.3:8080",
+        "status_code": 200,
+        "title": "Apache Tomcat/8.5.19",
+        "header": {},
+        "cpe": [
+            {
+                "product": "geode",
+                "vendor": "apache",
+                "cpe": "cpe:2.3:a:apache:geode:*:*:*:*:*:*:*:*",
+            },
+            {
+                "product": "tomcat",
+                "vendor": "apache",
+                "cpe": "cpe:2.3:a:apache:tomcat:*:*:*:*:*:*:*:*",
+            },
+            {
+                "product": "tomcat_jk_connector",
+                "vendor": "apache",
+                "cpe": "cpe:2.3:a:apache:tomcat_jk_connector:*:*:*:*:*:*:*:*",
+            },
+        ],
+    }
+    parsed = httpx.parse(_write(tmp_path, [record]), HTTPX_TASK, [])
+
+    technology = _observations(parsed, "http.technology")[0]["value"]
+    assert technology == ["tomcat:8.5.19"]
+    assert _observations(parsed, "service.product")[0]["value"]["product"] == "tomcat"
 
 
 def test_httpx_keeps_a_versionless_cpe_consistent_without_a_printed_version(
