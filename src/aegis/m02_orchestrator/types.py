@@ -71,6 +71,27 @@ class CampaignRunInput:
     continue_after_history_events: int = 10_000
     #: Safety stop for a campaign that would otherwise keep running forever (tests set it small).
     max_cycles: int = 10_000
+    #: Item 87: a SUCCEEDED job completed but its incremental finding pass has not run yet. Carried
+    #: across Continue-As-New so a pending pass is not lost when the run rolls over; a worst case of
+    #: one extra idempotent pass is harmless, and finalize is the catch-up either way.
+    findings_dirty: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class IncrementalFindings:
+    """Result of one incremental finding pass (`produce_findings`, item 87).
+
+    The pass runs the matcher and both finding producers on the campaign's current observations as
+    a SUCCEEDED job is ingested, so the findings exist (CANDIDATE, evidence, source, seq-1 +
+    `finding.changed` event) while the campaign is still RUNNING and an operator can request a
+    dynamic verification. It never assesses severity with a model (that stays the single bounded
+    pass at finalize) and never finalises the campaign. A producer failure is carried in `error`
+    (and recorded as a `blocker` ledger note), never raised, so the campaign keeps running.
+    """
+
+    matches: int = 0
+    findings: int = 0
+    error: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

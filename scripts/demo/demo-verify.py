@@ -2,23 +2,23 @@
 """`make demo-verify` - G2-B acceptance: a real finding, one approved check, one honest verdict.
 
 Every row this demo verifies is the product's own, produced by the running chain - there is no
-INSERT into any product table anywhere here (owner rule 2026-11-29). The finding comes from the
-real path on the lab verification pair:
+INSERT into any product table anywhere here, and no in-process matcher/producer call (owner rules
+2026-11-29, items 102 and 87). The finding comes from the real path on the lab verification pair:
 
-1. `POST /campaigns` seeds the two pair addresses (10.114.53.31 the vulnerable httpd 2.4.49, and
-   10.114.53.32 its patched 2.4.51 twin). The scripted lab policy, reading the objective, runs
-   naabu (`network.discover_services`) -> fingerprintx (`service.fingerprint`) -> httpx
-   (`web.probe_http`) on those addresses; M27 ingests the service assets and the `service.product`
-   observation (Apache httpd 2.4.49 on .31).
-2. The campaign is paused while the httpx job is in flight: the dispatched job still finishes and
-   M27 still ingests it, but the campaign stays non-terminal so its finding can be verified (a
-   verification needs an active campaign to dispatch the job - `m26_api/verifications.py`). No
-   state is hand-written to reach this; the campaign really ran the chain.
-3. The pinned intel slices are synced (M18) and M20's matcher + finding producer run on the
-   campaign's own observations: a `cve:CVE-2021-41773` CANDIDATE on service:10.114.53.31:80/tcp
+1. The pinned intel slices are synced (M18) first, so the catalogue is present when the product
+   matches. `POST /campaigns` then seeds the two pair addresses (10.114.53.31 the vulnerable httpd
+   2.4.49, and 10.114.53.32 its patched 2.4.51 twin). The scripted lab policy, reading the
+   objective, runs naabu (`network.discover_services`) -> fingerprintx (`service.fingerprint`) ->
+   httpx (`web.probe_http`); M27 ingests the service assets and the `service.product` observation.
+2. ITEM 87: the product raises the finding itself while the campaign is still RUNNING. After M27
+   ingests the SUCCEEDED httpx job, M02's workflow runs the matcher + finding producer
+   (`produce_findings`), so a `cve:CVE-2021-41773` CANDIDATE appears on service:10.114.53.31:80/tcp
    with its `finding_run`/`finding_source`/evidence and - unlike a hand-seeded row - a real seq 1
-   creation transition (the demo asserts the transition exists).
-4. The operator route (`POST /findings/{id}/verifications`) builds the job input and M05 signs it;
+   creation transition. The demo polls for that row and asserts it was produced legitimately; it
+   does not produce it. Then it pauses the campaign only to hold it non-terminal so the
+   verification request is deterministic (a real operator on a longer campaign needs no pause - see
+   `_hold_campaign`).
+3. The operator route (`POST /findings/{id}/verifications`) builds the job input and M05 signs it;
    on resume M02 dispatches it; M06 runs the pinned Nuclei image on the lab network against the
    positive *and* the patched twin; M21 reads the evidence, applies the decision table and writes
    the `verification_run` row and, only when the twin and the benign path did not reproduce, the
@@ -81,19 +81,24 @@ def main(argv: list[str] | None = None) -> int:
     support.line("positive", POSITIVE, "| twin", TWIN)
     support.line("canary sha256", controls["canary"]["content_sha256"][:16] + "…")
 
-    support.section("1. campaign on the pair: naabu -> fingerprintx -> httpx (real chain)")
+    support.section("1. intel sync, then the campaign: naabu -> fingerprintx -> httpx (real chain)")
+    # ITEM 87: the intel is synced BEFORE the chain runs so the catalogue is present when the
+    # product raises the finding mid-campaign (the httpx-triggered `produce_findings` matches the
+    # `service.product` observation against it). `make demo-g16c` syncs intel before discovery too.
+    _sync_intel()
     campaign_id = support.create_campaign(
         "G2-B verification demo",
         OBJECTIVE,
         targets={"ips": [POSITIVE_ADDRESS, TWIN_ADDRESS]},
     )
     support.line("campaign", campaign_id, "| seeds", POSITIVE_ADDRESS, TWIN_ADDRESS)
-    _run_discovery_then_pause(campaign_id)
 
-    support.section("2. intel sync + M20: the real CANDIDATE finding on the positive")
-    _sync_intel()
-    finding_id, finding_seq = _produce_finding(campaign_id)
+    support.section("2. the product raises the CANDIDATE finding while the campaign is RUNNING")
+    finding_id, finding_seq = _wait_for_product_finding(campaign_id)
     support.line("finding", finding_id, "| rule", RULE_ID, "| status CANDIDATE | seq", finding_seq)
+    # Hold the campaign non-terminal so the verification request is deterministic (see the function
+    # docstring: a real operator on a normal campaign needs no pause, the campaign stays active).
+    _hold_campaign(campaign_id)
 
     support.section("3. the operator's checks list")
     checks = support.api(
@@ -229,75 +234,73 @@ def _campaign_status(campaign_id: str) -> str:
     return str(body.get("status"))
 
 
-def _run_discovery_then_pause(campaign_id: str) -> None:
-    """Let the chain run, pause while httpx is in flight, then wait for its product observation.
+def _wait_for_product_finding(campaign_id: str) -> tuple[str, int]:
+    """Wait for the PRODUCT to raise the CVE finding while the campaign is still RUNNING (item 87).
 
-    Pausing a RUNNING campaign stops the agent loop (so the campaign cannot complete and strand the
-    verification), but the already-dispatched httpx job finishes and M27 ingests it. The pair's
-    product observation is therefore produced by the real job, while the campaign stays PAUSED.
+    The finding is produced by the product itself: M02's workflow runs the matcher and finding
+    producer (`produce_findings`) after M27 ingests the SUCCEEDED httpx job, while the campaign is
+    still active. Nothing is matched or inserted in-process here - the item 102 in-process
+    `Matcher`/`FindingsEngine` call is gone. This only polls for the row the running campaign
+    produced and asserts it was produced legitimately (a seq-1 creation transition, evidence, a
+    `finding_run` and a `finding_source` - what a hand-seeded row would not have).
     """
     deadline = time.monotonic() + CAMPAIGN_TIMEOUT
-    paused = False
     while time.monotonic() < deadline:
         status = _campaign_status(campaign_id)
         if status not in ACTIVE:
             raise support.DemoError(
-                f"the campaign is {status} before the httpx job ran (logs: .local/m02-*.log, "
-                ".local/m06.log); it must stay active to carry the verification"
+                f"the campaign is {status} before the product raised its finding (logs: "
+                ".local/m02-*.log, .local/m06.log); it must stay active to carry the verification"
             )
+        finding = _product_finding(campaign_id)
+        if finding is not None:
+            return _assert_finding_is_product_made(finding, campaign_id)
         connection = support.pg()
         try:
-            discover = _job(connection, campaign_id, DISCOVER)
-            fingerprint = _job(connection, campaign_id, FINGERPRINT)
-            probe = _job(connection, campaign_id, PROBE_HTTP)
+            for capability in (DISCOVER, FINGERPRINT, PROBE_HTTP):
+                job = _job(connection, campaign_id, capability)
+                if job is not None and job["status"] in {"FAILED", "CANCELLED"}:
+                    raise support.DemoError(
+                        f"the {capability} job ended {job['status']} ({job['job_id']}); "
+                        "logs: .local/m06.log"
+                    )
         finally:
             connection.close()
-        if not paused and probe is not None and probe["status"] in {"RUNNING", "SUCCEEDED"}:
-            support.api(
-                "POST",
-                f"/api/v2/campaigns/{campaign_id}/pause",
-                payload={"reason": "hold the campaign so its finding can be verified"},
-                token=support.operator_token(),
-            )
-            paused = True
-            support.line("paused", "while", PROBE_HTTP, probe["job_id"], "is", probe["status"])
-        if paused and probe is not None and probe["status"] == "SUCCEEDED":
-            if _product_seen(campaign_id):
-                support.line("discover", (discover or {}).get("status"))
-                support.line("fingerprint", (fingerprint or {}).get("status"))
-                support.line("probe_http", probe["status"], "|", POSITIVE, "product observed")
-                if _campaign_status(campaign_id) == "PAUSED":
-                    return
-                raise support.DemoError(
-                    "the campaign left PAUSED before the finding could be produced"
-                )
-        for job in (discover, fingerprint, probe):
-            if job is not None and job["status"] in {"FAILED", "CANCELLED"}:
-                raise support.DemoError(
-                    f"a discovery job ended {job['status']} ({job['job_id']}); logs: .local/m06.log"
-                )
         time.sleep(1.0)
     raise support.DemoError(
-        f"the pair's product observation did not appear within {CAMPAIGN_TIMEOUT:.0f}s "
-        "(logs: .local/m02-worker.log, .local/m02-dispatcher.log, .local/m06.log, .local/m23.log)"
+        f"the product did not raise a {RULE_ID} finding on {POSITIVE} within "
+        f"{CAMPAIGN_TIMEOUT:.0f}s (logs: .local/m02-worker.log, .local/m02-dispatcher.log, "
+        ".local/m06.log, .local/m23.log)"
     )
 
 
-def _product_seen(campaign_id: str) -> bool:
-    """True once M27 has recorded a `service.product` observation for the positive asset."""
-    connection = support.pg()
-    try:
-        row = support.one(
-            connection,
-            "SELECT o.value FROM observation o JOIN asset a ON a.asset_id = o.subject_asset_id"
-            " JOIN asset_campaign ac ON ac.asset_id = a.asset_id AND ac.campaign_id = %s"
-            " WHERE a.canonical_key = %s AND o.predicate = 'service.product'"
-            "   AND o.polarity = 'present' LIMIT 1",
-            (campaign_id, POSITIVE),
-        )
-    finally:
-        connection.close()
-    return row is not None
+def _hold_campaign(campaign_id: str) -> None:
+    """Pause the campaign so the verification request is deterministic in CI/live.
+
+    WHY A PAUSE IS STILL NEEDED: this demo's objective (discover + fingerprint the pair) is
+    satisfied in a cycle or two, so the agent would finalize the campaign moments after the finding
+    appears. Pausing freezes it non-terminal so the verification request below cannot race the
+    campaign's completion. It is NOT used to produce the finding (the product already did that while
+    RUNNING) - only to hold the already-produced finding's campaign open.
+
+    WHAT A REAL OPERATOR DOES: on a normal, longer-running campaign the operator simply clicks
+    "verify" on a finding that appeared live while the campaign is still working its surface; the
+    campaign stays active for its natural duration and no pause is required. The pause here is a
+    test-determinism device, not part of the product's verification path.
+    """
+    support.api(
+        "POST",
+        f"/api/v2/campaigns/{campaign_id}/pause",
+        payload={"reason": "hold the campaign so its already-produced finding can be verified"},
+        token=support.operator_token(),
+    )
+    support.require(
+        _campaign_status(campaign_id) == "PAUSED",
+        "the campaign did not pause; it must stay non-terminal to carry the verification",
+    )
+    support.line(
+        "paused", "to hold the verification window (the product already raised the finding)"
+    )
 
 
 def _sync_intel() -> None:
@@ -317,34 +320,15 @@ def _sync_intel() -> None:
         support.line("intel", feed, f"records={report.records}", f"written={report.written}")
 
 
-def _produce_finding(campaign_id: str) -> tuple[str, int]:
-    """Run M20's matcher + finding producer on the campaign's observations; return the .31 finding.
+def _product_finding(campaign_id: str) -> dict[str, Any] | None:
+    """The product's own `CVE-2021-41773` finding on the positive, with its provenance counts.
 
-    These are the product's own modules (the same `make demo-g16c` drives), not a copy: the
-    matcher turns the `service.product` observation of the positive into a `CVE-2021-41773`
-    candidate and the producer raises one CANDIDATE finding with evidence and a seq 1 creation
-    transition. Nothing is inserted by hand.
-
-    ITEM 102 - WHY THIS IN-PROCESS CALL STAYS (the only demo that keeps it): the product now raises
-    findings itself, but only in `finalize_campaign`, i.e. once the campaign is terminal. A dynamic
-    verification needs a *non-terminal* campaign to dispatch its `verify.check` job (the request is
-    403 on a finished campaign - `m26_api/verifications.py`, 05 §API). So this demo pauses the
-    campaign mid-chain and raises the finding here, against the PAUSED campaign, to exercise the
-    verification path. The campaign's own finalize would raise the same finding when it completes;
-    this call only moves it earlier so the finding exists while the campaign can still dispatch.
-    This is a demo-only sequencing limitation of today's product, not a product finding path - it
-    is written up for the owner in the item 102 report (operator reality).
+    Read-only: it reports what the running campaign produced, it never matches or inserts. The
+    joined counts let the caller assert the row was produced legitimately.
     """
-    from aegis.m20_vuln.findings import FindingsEngine
-    from aegis.m20_vuln.matching import Matcher
-
     connection = support.pg()
     try:
-        match = Matcher(connection).run(campaign_id=campaign_id)
-        support.line("matcher", json.dumps(match.as_dict(), sort_keys=True))
-        produced = FindingsEngine(connection).run(campaign_id=campaign_id, assess=False)
-        support.line("findings", json.dumps(produced.as_dict(), sort_keys=True))
-        finding = support.one(
+        return support.one(
             connection,
             "SELECT f.finding_id::text AS finding_id, f.status, f.transition_seq,"
             " (SELECT count(*) FROM finding_transition t WHERE t.finding_id = f.finding_id"
@@ -362,17 +346,15 @@ def _produce_finding(campaign_id: str) -> tuple[str, int]:
         )
     finally:
         connection.close()
-    support.require(
-        finding is not None,
-        f"the chain raised no {RULE_ID} finding on {POSITIVE}; the httpx probe must have reported "
-        "Apache httpd 2.4.49 (check .local/m06.log and the service.product observation)",
-    )
-    assert finding is not None
+
+
+def _assert_finding_is_product_made(finding: dict[str, Any], campaign_id: str) -> tuple[str, int]:
+    """Assert the product's finding was legitimately produced, and return its id and seq."""
     support.require(finding["status"] == "CANDIDATE", f"the finding is {finding['status']}")
     support.require(
         int(finding["transition_seq"]) == 1, f"the finding's seq is {finding['transition_seq']}"
     )
-    # The honesty assertion the old hand-seed failed: a legitimately produced finding has its seq 1
+    # The honesty assertion a hand-seed fails: a legitimately produced finding has its seq 1
     # creation transition, evidence, a finding_run and a finding_source.
     support.require(
         int(finding["creation"]) == 1,

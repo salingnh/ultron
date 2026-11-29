@@ -33,6 +33,7 @@ with workflow.unsafe.imports_passed_through():
         finalize_campaign,
         finish_campaign,
         load_campaign,
+        produce_findings,
     )
     from aegis.m02_orchestrator.types import (
         AGENT_QUEUE,
@@ -61,6 +62,11 @@ HEARTBEAT_TIMEOUT = timedelta(seconds=3)
 RETRY = RetryPolicy(maximum_attempts=5)
 TERMINAL_STATUSES = frozenset({"COMPLETED", "FAILED", "CANCELLED"})
 SESSION_ACTIVITY = "run_agent_session"
+#: Item 87: the patch marker that gates the mid-campaign finding pass. Histories recorded before
+#: this change carry no marker, so `workflow.patched` returns False on their replay and the new
+#: `produce_findings` command is skipped - the committed replay fixture stays deterministic without
+#: being regenerated. New runs record the marker and run the pass.
+INCREMENTAL_FINDINGS_PATCH = "item87-incremental-findings"
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,6 +122,10 @@ class CampaignWorkflow:
         self._wake = 0
         self._session_task: asyncio.Task[Any] | None = None
         self._stop_reason: str | None = None
+        #: Item 87: a SUCCEEDED job completed and its finding pass has not run yet. Set by the
+        #: `job_completed` signal, cleared once `produce_findings` runs; carried across
+        #: Continue-As-New so a pending pass survives a run rollover.
+        self._findings_dirty = False
 
     # --- signals -------------------------------------------------------------------------
     @workflow.signal
@@ -143,8 +153,13 @@ class CampaignWorkflow:
     @workflow.signal
     def job_completed(self, job_id: str, status: str) -> None:
         # The dispatcher delivers job.completed.v2 as a signal; a duplicate is harmless.
-        del status
         self._pending.discard(job_id)
+        # Item 87: a SUCCEEDED job may have produced new observations M27 has already ingested
+        # (ingestion runs before M06 publishes job.completed.v2), so its findings can be raised
+        # while the campaign is still RUNNING. The flag coalesces many completions into one pass
+        # per tick; a failed/cancelled job leaves nothing new to match and does not set it.
+        if status == "SUCCEEDED":
+            self._findings_dirty = True
         self._wake += 1
 
     @workflow.signal
@@ -178,6 +193,7 @@ class CampaignWorkflow:
         self._cursor = inp.cursor
         self._idle_cycles = inp.idle_cycles
         self._last_revision = inp.last_revision
+        self._findings_dirty = inp.findings_dirty
 
         snapshot: CampaignSnapshot = await workflow.execute_activity(
             load_campaign,
@@ -221,6 +237,8 @@ class CampaignWorkflow:
             self._pending = set(plan.pending)
             if plan.stop is not None:
                 return await self._stop(inp, plan)
+
+            await self._produce_findings_if_dirty(inp)
 
             if plan.claimed:
                 await self._wait_for_change(inp.tick_seconds)
@@ -386,6 +404,32 @@ class CampaignWorkflow:
             retry_policy=RETRY,
         )
 
+    async def _produce_findings_if_dirty(self, inp: CampaignRunInput) -> None:
+        """Raise the campaign's findings when a SUCCEEDED job completed since the last pass.
+
+        Item 87: the operator must see findings - and be able to request a dynamic verification -
+        while the campaign is still RUNNING, not only after it finalises. The pass is coalesced to
+        at most one run per tick (the dirty flag), idempotent (so a retry or Continue-As-New adds
+        nothing), and never raises - a producer failure is carried back and recorded as a visible
+        ledger note by the activity, and finalize stays the catch-up pass.
+
+        `workflow.patched` gates the new command so histories recorded before this change still
+        replay deterministically: their replay sees no marker, returns False and skips the call.
+        The flag is cleared before the activity so a failing pass is not retried every tick; the
+        next SUCCEEDED job (or finalize) covers anything it missed.
+        """
+        if not workflow.patched(INCREMENTAL_FINDINGS_PATCH):
+            return
+        if not self._findings_dirty:
+            return
+        self._findings_dirty = False
+        await workflow.execute_activity(
+            produce_findings,
+            inp.campaign_id,
+            start_to_close_timeout=FINALIZE_TIMEOUT,
+            retry_policy=RETRY,
+        )
+
     async def _wait_for_change(self, seconds: float) -> None:
         before = self._wake
         await workflow.wait_condition(
@@ -411,6 +455,7 @@ class CampaignWorkflow:
                 cursor=self._cursor,
                 idle_cycles=self._idle_cycles,
                 last_revision=self._last_revision,
+                findings_dirty=self._findings_dirty,
             )
         )
 
