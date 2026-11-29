@@ -145,6 +145,7 @@ def test_httpx_reads_a_product_the_response_prints(tmp_path: Path) -> None:
         "product": "tomcat",
         "version": "8.5.19",
         "cpe": "cpe:2.3:a:apache:tomcat:8.5.19:*:*:*:*:*:*:*",
+        "observed_on": "base",
     }
 
     jenkins = {
@@ -159,6 +160,7 @@ def test_httpx_reads_a_product_the_response_prints(tmp_path: Path) -> None:
         "product": "jenkins",
         "version": "2.138",
         "cpe": "cpe:2.3:a:jenkins:jenkins:2.138:*:*:*:*:*:*:*",
+        "observed_on": "base",
     }
 
 
@@ -197,6 +199,7 @@ def test_httpx_reads_the_version_tomcat_prints_in_its_error_page(tmp_path: Path)
         "product": "tomcat",
         "version": "9.0.30",
         "cpe": "cpe:2.3:a:apache:tomcat:9.0.30:*:*:*:*:*:*:*",
+        "observed_on": "base",
     }
     # item 96/G1: the technology list carries the product the filled CPE named, because
     # `-tech-detect` itself has no Tomcat entry (it reported only the versionless CPE).
@@ -271,6 +274,106 @@ def test_httpx_product_with_origin_tolerates_an_unmapped_technology(tmp_path: Pa
     technology = _observations(parsed, "http.technology")[0]["value"]
     assert technology == ["bootstrap:4.1", "nginx:1.18.0"]  # the tool's list, nothing injected
     assert _observations(parsed, "service.product")[0]["value"]["product"] == "nginx"
+
+
+def test_httpx_reads_the_product_only_the_missing_path_response_discloses(
+    tmp_path: Path,
+) -> None:
+    """Item 98: Spring answers `/` with a bare page but prints Tomcat on a forced 404.
+
+    The base `/` response names no product; the deliberately missing path returns the Tomcat error
+    page. The parser reads the product from the second response, records it on the service with
+    `observed_on` set to `missing_path`, and keeps the application's own http.status at the
+    base page's 200 (the 404 never overwrites it). Only one application asset is produced.
+    """
+    base = {
+        "input": "10.1.2.3:8080",
+        "url": "http://10.1.2.3:8080/",
+        "path": "/",
+        "status_code": 200,
+        "tech": ["Java"],
+        "header": {},
+    }
+    missing = {
+        "input": "10.1.2.3:8080",
+        "url": "http://10.1.2.3:8080/aegis-nonexistent-deadbeefcafef00d",
+        "path": "/aegis-nonexistent-deadbeefcafef00d",
+        "status_code": 404,
+        "title": "HTTP Status 404 – Not Found",
+        "body": "<html><body><h3>Apache Tomcat/8.5.77</h3></body></html>",
+        "cpe": [
+            {
+                "product": "tomcat",
+                "vendor": "apache",
+                "cpe": "cpe:2.3:a:apache:tomcat:*:*:*:*:*:*:*:*",
+            }
+        ],
+    }
+    parsed = httpx.parse(_write(tmp_path, [base, missing]), HTTPX_TASK, [])
+    assert [asset["canonical_key"] for asset in parsed["assets"]] == ["app:http://10.1.2.3:8080"]
+    assert _observations(parsed, "http.status")[0]["value"] == 200  # base page, not the 404
+    assert _observations(parsed, "http.technology")[0]["value"] == ["java"]
+    product = _observations(parsed, "service.product")[0]["value"]
+    assert product == {
+        "product": "tomcat",
+        "version": "8.5.77",
+        "cpe": "cpe:2.3:a:apache:tomcat:8.5.77:*:*:*:*:*:*:*",
+        "observed_on": "missing_path",
+    }
+
+
+def test_httpx_prefers_the_base_page_product_over_the_missing_path(tmp_path: Path) -> None:
+    """When `/` already names the product, that response wins over the forced error page."""
+    base = {
+        "input": "10.1.2.3:8080",
+        "url": "http://10.1.2.3:8080/",
+        "path": "/",
+        "status_code": 200,
+        "title": "Apache Tomcat/9.0.30",
+        "header": {},
+    }
+    missing = {
+        "input": "10.1.2.3:8080",
+        "url": "http://10.1.2.3:8080/aegis-nonexistent-0011223344556677",
+        "path": "/aegis-nonexistent-0011223344556677",
+        "status_code": 404,
+        "body": "<html><body><h3>Apache Tomcat/9.0.30</h3></body></html>",
+        "cpe": [
+            {
+                "product": "tomcat",
+                "vendor": "apache",
+                "cpe": "cpe:2.3:a:apache:tomcat:*:*:*:*:*:*:*:*",
+            }
+        ],
+    }
+    parsed = httpx.parse(_write(tmp_path, [base, missing]), HTTPX_TASK, [])
+    product = _observations(parsed, "service.product")[0]["value"]
+    assert product["observed_on"] == "base"
+    assert product["version"] == "9.0.30"
+
+
+def test_httpx_leaves_insufficient_signal_when_neither_response_discloses(
+    tmp_path: Path,
+) -> None:
+    """A plain page and a bare 404 with no server marker stay a non-claim (no product)."""
+    base = {
+        "input": "10.1.2.3:8080",
+        "url": "http://10.1.2.3:8080/",
+        "path": "/",
+        "status_code": 200,
+        "title": "welcome",
+        "header": {},
+    }
+    missing = {
+        "input": "10.1.2.3:8080",
+        "url": "http://10.1.2.3:8080/aegis-nonexistent-8899aabbccddeeff",
+        "path": "/aegis-nonexistent-8899aabbccddeeff",
+        "status_code": 404,
+        "body": "<html><body>not found</body></html>",
+    }
+    parsed = httpx.parse(_write(tmp_path, [base, missing]), HTTPX_TASK, [])
+    assert _observations(parsed, "service.product") == []
+    assert _observations(parsed, "http.status")[0]["value"] == 200
 
 
 def test_httpx_keeps_a_versionless_cpe_consistent_without_a_printed_version(

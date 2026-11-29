@@ -56,6 +56,42 @@ def test_no_ports_file_is_staged_without_an_integer_ports_input(tmp_path: Path) 
         assert not (directory / "ports.txt").exists(), input_values
 
 
+def test_a_manifest_that_reads_paths_file_gets_a_per_job_probe_list(tmp_path: Path) -> None:
+    # item 98: httpx reads `-path /in/paths.txt`, so M06 writes `/` plus one deliberately missing
+    # path. The token is random per job, generated in the runner, so it never comes from the input.
+    _write(
+        tmp_path,
+        {"targets": ["service:10.1.2.3:8080/tcp"], "ports": [8080]},
+        manifest_name="manifest.httpx.yaml",
+    )
+    lines = (tmp_path / "paths.txt").read_text(encoding="utf-8").splitlines()
+    assert lines[0] == "/"
+    assert len(lines) == 2
+    import re
+
+    assert re.fullmatch(r"/aegis-nonexistent-[0-9a-f]{16}", lines[1]), lines[1]
+
+
+def test_the_probe_path_is_random_per_job(tmp_path: Path) -> None:
+    first = tmp_path / "a"
+    second = tmp_path / "b"
+    first.mkdir()
+    second.mkdir()
+    _write(
+        first, {"targets": ["service:10.1.2.3:8080/tcp"], "ports": [8080]}, "manifest.httpx.yaml"
+    )
+    _write(
+        second, {"targets": ["service:10.1.2.3:8080/tcp"], "ports": [8080]}, "manifest.httpx.yaml"
+    )
+    assert (first / "paths.txt").read_text() != (second / "paths.txt").read_text()
+
+
+def test_no_paths_file_is_staged_for_a_manifest_that_does_not_read_one(tmp_path: Path) -> None:
+    # naabu's argv never names `/in/paths.txt`, so it must not get the probe list.
+    _write(tmp_path, {"targets": ["ip:10.114.53.211"], "ports": [80]})
+    assert not (tmp_path / "paths.txt").exists()
+
+
 def test_job_layout_sets_input_modes_independent_of_umask(tmp_path: Path) -> None:
     import os
     import stat
