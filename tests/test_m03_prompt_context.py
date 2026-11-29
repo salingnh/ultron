@@ -36,7 +36,7 @@ def test_the_context_names_the_session_objective_id() -> None:
     assert OBJECTIVE_ID in text
     assert "objective_id" in text
     # It is the session's own configuration, not untrusted data: the value sits outside the wrapper.
-    assert f"<UNTRUSTED_TOOL_OUTPUT source=\"tools/list\">" in text
+    assert '<UNTRUSTED_TOOL_OUTPUT source="tools/list">' in text
     head, _, _ = text.partition("<UNTRUSTED_TOOL_OUTPUT")
     assert OBJECTIVE_ID in head
 

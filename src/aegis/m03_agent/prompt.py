@@ -148,8 +148,7 @@ def context_message(
     # (measured, item 95: two sessions denied INPUT_INVALID before the id was in the prompt).
     parts: list[str] = [
         f"Campaign objective (cycle {cycle}):\n{objective_text[:4000]}",
-        "Session objective_id (send it as objective_id on every capability call): "
-        f"{objective_id}",
+        f"Session objective_id (send it as objective_id on every capability call): {objective_id}",
     ]
     steps_left = int(budget.get("max_steps") or 0)
     tokens = budget.get("tokens_remaining")

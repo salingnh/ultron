@@ -47,12 +47,14 @@ def _required_only(record: ManifestRecord) -> dict[str, object]:
 def _example(subschema: dict[str, object]) -> object:
     """A value of the declared type; the guard is about presence, not about scope."""
     kind = subschema.get("type")
-    if isinstance(subschema.get("enum"), list):
-        return subschema["enum"][0]
+    enum = subschema.get("enum")
+    if isinstance(enum, list):
+        return enum[0]
     if kind == "array":
         return []
     if kind == "integer":
-        return int(subschema.get("minimum", 1) or 1)
+        minimum = subschema.get("minimum", 1)
+        return minimum if isinstance(minimum, int) and minimum else 1
     if kind == "number":
         return 1.0
     if kind == "boolean":

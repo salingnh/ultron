@@ -31,7 +31,6 @@ from mcp import types
 from mcp.shared.exceptions import MCPError
 from mcp.types import INVALID_PARAMS
 
-from aegis import validation
 from aegis.contracts_gen.capability.job_submit_v2_schema import JobSubmit
 from aegis.m05_registry.errors import M05Error
 from aegis.m05_registry.manifest import ManifestRecord, schema_reference_path
