@@ -123,15 +123,17 @@ def test_acceptance_writes_decision_job_dependencies_and_a_verifiable_task() -> 
         assert decision[0] == "dns.enumerate_subdomains" and decision[1] == "subfinder"
         assert decision[2] == "approved"
         # README:89 - the decision approves the *merged* input, and the job stores the same one.
-        # M05 now merges the schema `default`s too: `concurrency` (4, = the pinned
-        # budget.maxConcurrency) and `max_results` (10000). `rate_limit` has no static default - its
-        # cap is the campaign snapshot, derived separately.
+        # M05 merges the schema defaults (`concurrency` 4 = the pinned budget.maxConcurrency,
+        # `max_results` 10000) and, because the caller omitted rate_limit, derives it from the
+        # campaign's per-host rate cap and signs it in (apply_rate_limit_from_cap).
+        rate_cap = campaign.policy["rate_limits"]["requests_per_second_per_host"]
         merged = decision[3]
         assert merged == {
             "targets": [campaign.seed_domain],
             "recursive": False,
             "concurrency": 4,
             "max_results": 10000,
+            "rate_limit": rate_cap,
         }
         assert decision[4] == job["targets"]
         assert decision[5] == [], (
@@ -614,3 +616,69 @@ def test_a_discovered_address_asset_target_binds_its_canonical_key() -> None:
             "authorized_private_cidrs": [],
         }
         assert KeyRing.dev().verify(task) == "g1-dev-1"
+
+
+def test_rate_limit_is_derived_from_the_campaign_cap_and_signed_in() -> None:
+    # A1 (item 95): a caller (a live model) omits rate_limit; M05 derives the campaign's per-host
+    # cap, signs it into the stored input, and an idempotent resubmission replays the same value.
+    with migrated_database() as dsn:
+        campaign = seed_campaign(
+            dsn,
+            policy=policy_document(
+                rate_limits={"requests_per_second_per_host": 3, "jobs_per_minute": 100}
+            ),
+        )
+        with service(dsn) as jobs:
+            first = jobs.submit(body(campaign), requested_by=OPERATOR, idempotency_key="rl-derive")
+        signed = rows(
+            dsn, "SELECT input FROM policy_decision WHERE decision_id = %s", (first.decision_id,)
+        )[0][0]
+        assert signed["rate_limit"] == 3
+        with service(dsn) as jobs:
+            again = jobs.submit(body(campaign), requested_by=OPERATOR, idempotency_key="rl-derive")
+        assert again.replayed is True
+        signed_again = rows(
+            dsn, "SELECT input FROM policy_decision WHERE decision_id = %s", (again.decision_id,)
+        )[0][0]
+        assert signed_again["rate_limit"] == 3
+
+
+def test_a_campaign_without_a_rate_cap_cannot_run_a_rate_limited_capability() -> None:
+    # cap absent: Subfinder's -rl cannot be bounded, so M05 refuses, naming the RoE field.
+    with migrated_database() as dsn:
+        policy = policy_document()
+        policy.pop("rate_limits", None)
+        campaign = seed_campaign(dsn, policy=policy)
+        with service(dsn) as jobs, pytest.raises(M05Error) as caught:
+            jobs.submit(body(campaign), requested_by=OPERATOR, idempotency_key="rl-nocap")
+        refusal = caught.value.refusal
+        assert refusal.code == "POLICY_DENIED" and refusal.rule == "rate_limit_unbounded"
+        assert "requests_per_second_per_host" in refusal.message
+
+
+def test_an_explicit_rate_limit_is_checked_against_the_cap_not_overwritten() -> None:
+    # explicit over the cap is denied (never auto-lowered); explicit under the cap is kept as sent.
+    with migrated_database() as dsn:
+        campaign = seed_campaign(
+            dsn,
+            policy=policy_document(
+                rate_limits={"requests_per_second_per_host": 5, "jobs_per_minute": 100}
+            ),
+        )
+        with service(dsn) as jobs, pytest.raises(M05Error) as caught:
+            jobs.submit(
+                body(campaign, input={"targets": [campaign.seed_domain], "rate_limit": 10}),
+                requested_by=OPERATOR,
+                idempotency_key="rl-over",
+            )
+        assert caught.value.refusal.rule == "rate_limit_cap"
+        with service(dsn) as jobs:
+            under = jobs.submit(
+                body(campaign, input={"targets": [campaign.seed_domain], "rate_limit": 2}),
+                requested_by=OPERATOR,
+                idempotency_key="rl-under",
+            )
+        signed = rows(
+            dsn, "SELECT input FROM policy_decision WHERE decision_id = %s", (under.decision_id,)
+        )[0][0]
+        assert signed["rate_limit"] == 2

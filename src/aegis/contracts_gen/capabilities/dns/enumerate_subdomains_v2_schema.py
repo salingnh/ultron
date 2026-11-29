@@ -35,5 +35,5 @@ class EnumerateSubdomains(BaseModel):
     )
     rate_limit: confloat(le=1000.0, gt=0.0) | None = Field(
         None,
-        description="Trần request/giây provider gửi tới nguồn thụ động (Subfinder -rl). Trần là rate_limits.requests_per_second_per_host của snapshot campaign đã pin; yêu cầu lớn hơn trả POLICY_DENIED.",
+        description="Trần request/giây provider gửi tới nguồn thụ động (Subfinder -rl). Trần là rate_limits.requests_per_second_per_host của snapshot campaign đã pin; yêu cầu lớn hơn trả POLICY_DENIED (không tự hạ). Vắng = M05 suy ra bằng đúng trần đó và ký vào input; campaign không khai trần thì POLICY_DENIED (không cưỡng chế được thì không chạy).",
     )

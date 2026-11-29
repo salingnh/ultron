@@ -1,6 +1,6 @@
 """Finishing a campaign: match, raise the findings, then decide whether the objective is claimed.
 
-Three questions are answered here, all about the campaign as a whole and none about the model:
+Four questions are answered here, all about the campaign as a whole and none about the model:
 
 1. **Did the matcher run, and were its findings raised?** A campaign that found a versioned
    service must produce candidates *and* the finding rows the operator sees, without anyone
@@ -25,6 +25,24 @@ complete context? M03 records a `CONTEXT_TRUNCATED` blocker when its observation
 complete service inventory was cut. That is a coverage limitation of the campaign too, so a
 campaign that saw a truncated context ends `coverage_incomplete` even if every job it proposed
 succeeded - the agent could not see the whole surface to decide about it.
+
+Item 101 adds a fourth question, the floor under all the others: was *anything* actually done?
+A live model can answer `stop / objective_met` on its first step with an empty job list and a
+fabricated summary, so the proposal alone is worthless. `objective_met` is kept only when the
+campaign has real evidence - at least one `SUCCEEDED` scan job or at least one recorded
+observation. A campaign that dispatched no successful job and produced no observation covered no
+surface, so it cannot claim the objective: it ends `no_evidence`. This is distinct from
+`coverage_incomplete` (something ran but left a hole) and from `matching_failed` (the matcher
+itself broke): here nothing ran at all. The check is a query, not a reading of the model's words.
+
+**Verdict precedence** (only an `objective_met` proposal is ever downgraded; any other proposed
+stop keeps its own name and carries the notes). When notes were raised the first that applies wins:
+`coverage_incomplete` (a failed/cancelled job, an incomplete result, or a truncated context) →
+`matching_failed` (the matcher raised) → `findings_failed` (the finding producer raised). When no
+note was raised, `no_evidence` is the floor: an `objective_met` with no `SUCCEEDED` job and no
+observation is downgraded even though the matcher and finding producer ran cleanly - they simply
+ran on nothing (no candidates, no error, no finding), so the only honest verdict is that nothing
+was done. Everything else keeps `objective_met`.
 """
 
 from __future__ import annotations
@@ -40,12 +58,15 @@ __all__ = [
     "CONTEXT_LIMITATION_SQL",
     "CONTEXT_TRUNCATED",
     "COVERAGE_INCOMPLETE",
+    "EVIDENCE_SQL",
     "FINDINGS_FAILED",
     "INCOMPLETE_COVERAGE_SQL",
     "MATCHING_FAILED",
+    "NO_EVIDENCE",
     "OBJECTIVE_MET",
     "context_limitations",
     "finalize",
+    "has_evidence",
     "run_findings",
 ]
 
@@ -56,6 +77,10 @@ MATCHING_FAILED = "matching_failed"
 #: `matching_failed`; this is the distinct reason for the step after it, so a campaign never ends
 #: `objective_met` with candidates present but no finding rows written.
 FINDINGS_FAILED = "findings_failed"
+#: Item 101: the campaign dispatched no successful scan job and recorded no observation, so there
+#: is no covered surface the objective could be claimed from. A model proposal of `objective_met`
+#: is downgraded to this when the database holds no evidence at all.
+NO_EVIDENCE = "no_evidence"
 #: The one session blocker code that describes the *decision*, not a tool result: a session whose
 #: observation window or service inventory was cut. Item 96: such a campaign must not claim
 #: `objective_met` either, because its agent never saw the whole surface even when every job it
@@ -91,6 +116,25 @@ SELECT j.job_id, j.capability, j.status, j.error->>'code' AS error_code, i.cover
         )
    )
  ORDER BY j.finished_at DESC NULLS LAST, j.job_id
+"""
+
+#: Item 101: does the campaign hold any evidence at all? Two independent existence checks, because
+#: either one is enough to say the campaign covered some surface:
+#:
+#:   * a scan job whose *current* state is `SUCCEEDED` - a tool ran and concluded, even if it
+#:     observed nothing (a port scan that found every port closed is a real, complete result);
+#:   * any `observation` row for the campaign - M27 recorded something a scan saw.
+#:
+#: Neither depends on the model's summary. When both are empty the campaign dispatched nothing that
+#: succeeded and saw nothing, so `objective_met` is vacuous and refused (`NO_EVIDENCE`).
+EVIDENCE_SQL = """
+SELECT
+    EXISTS (
+        SELECT 1 FROM scan_job WHERE campaign_id = %(campaign_id)s AND status = 'SUCCEEDED'
+    ) AS has_succeeded_job,
+    EXISTS (
+        SELECT 1 FROM observation WHERE campaign_id = %(campaign_id)s
+    ) AS has_observation
 """
 
 #: `error` fields are capped in the status reason; a frame dump is not a reason.
@@ -140,6 +184,19 @@ def context_limitations(
     """
     rows = connection.execute(CONTEXT_LIMITATION_SQL, (campaign_id, CONTEXT_TRUNCATED)).fetchall()
     return [{"seq": int(row["seq"]), "payload": dict(row["payload"] or {})} for row in rows]
+
+
+def has_evidence(connection: psycopg.Connection[Any], campaign_id: str) -> bool:
+    """True when the campaign has a `SUCCEEDED` scan job or any recorded observation.
+
+    The one fact that makes `objective_met` non-vacuous: the campaign actually ran something that
+    concluded, or saw something. Read from the database, never from the session's own summary, so a
+    model that invents findings cannot manufacture evidence (item 101).
+    """
+    row = connection.execute(EVIDENCE_SQL, {"campaign_id": campaign_id}).fetchone()
+    if row is None:  # pragma: no cover - EXISTS always returns exactly one row
+        return False
+    return bool(row["has_succeeded_job"]) or bool(row["has_observation"])
 
 
 def _failed_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -313,6 +370,13 @@ def finalize(
             reason += "; the objective is not claimed"
         else:
             reason = f"{proposed} (" + "; ".join(notes) + ")"
+    elif proposed == OBJECTIVE_MET and not has_evidence(connection, campaign_id):
+        # Nothing failed and nothing was incomplete only because nothing ran: no successful job
+        # and no observation. The objective cannot be met by an empty campaign (item 101).
+        reason = (
+            f"{NO_EVIDENCE}: the campaign dispatched no successful scan job and recorded no "
+            "observation, so no surface was covered; the objective is not claimed"
+        )
     return FinalCampaign(
         reason=reason[:2000],
         context_truncated=bool(truncated),
