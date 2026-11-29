@@ -151,3 +151,14 @@ product runner.
 ## Dịch vụ cho chuỗi discovery (G1.6)
 
 Lab có thêm các dịch vụ bản cũ (pin digest, `cap_drop: ALL`, không mở port ra host) để quét port, nhận diện version và khớp CVE: `web-legacy` (nginx 1.18.0), `app` (Tomcat 9.0.30, 8080/8009), `ssh` (OpenSSH 9.9, case âm), `cache` (Redis 6.0.5), `legacy-httpd` (Apache httpd 2.4.49); địa chỉ và CVE kỳ vọng ở `inventory.json`. Lệnh: `make lab-naabu`, `make lab-fingerprintx`, `make lab-httpx`, `make lab-httpx-proxy` (fingerprintx build bằng `make lab-build-fingerprintx`); `make lab-check` chạy cả các lệnh này. Job chỉ vào mạng lab khi RoE của campaign khai `network_profile: lab`; file profile một mình không quyết định. Redis và AJP 8009 hiện không lộ product/version (fingerprintx chưa có bản release đọc INFO; không có detector AJP) — xem backlog.
+
+## Kiểm chứng động (G2-B)
+
+`make lab-up` dựng mạng lab; `make verify-pair-up` dựng thêm cặp endpoint kiểm chứng trên chính mạng đó, trong project compose riêng `aegis-verify-pair` (chỉ checkout này tạo/xóa):
+
+- `10.114.53.31` — httpd 2.4.49 với `Alias` đã review và canary `deploy/lab/verify-canary.txt` gắn read-only tại `/srv/canary/canary.txt` (target positive của check L1);
+- `10.114.53.32` — httpd 2.4.51 cùng cấu hình, cùng canary: patched twin (đối chứng A).
+
+Canary là dữ liệu triển khai; sha256 của nó nằm trong `deploy/lab/verify-controls.json` và không bao giờ đi vào request/template. Danh sách check được duyệt của deployment là `deploy/lab/verify-approvals.json` (`{"lab":["cve-2021-41773-traversal"],"internet":[]}`), đọc qua `AEGIS_VERIFY_APPROVALS`; deployment không đặt biến này thì không check nào chạy.
+
+`make demo-verify` (sau `make run-local`) chạy nghiệm thu: yêu cầu xác minh qua API → M05 ký → M02 dispatch → M06 chạy Nuclei trên cặp endpoint → M21 quyết định (VERIFIED chỉ khi twin và benign không khớp) và ghi `verification_run` + chuyển trạng thái finding.
