@@ -21,19 +21,33 @@ import psycopg
 from temporalio import activity
 
 from . import db
-from .finalize import finalize
+from .finalize import finalize, run_incremental
 from .scheduler import PostgresScheduler
-from .types import CampaignSnapshot, CancelOutcome, DispatchPlan, FinalCampaign
+from .types import (
+    CampaignSnapshot,
+    CancelOutcome,
+    DispatchPlan,
+    FinalCampaign,
+    IncrementalFindings,
+)
 
 __all__ = [
     "ACTIVITIES",
+    "INCREMENTAL_FINDINGS_FAILED",
     "cancel_jobs",
     "configure",
     "dispatch_ready",
     "finalize_campaign",
     "finish_campaign",
     "load_campaign",
+    "produce_findings",
 ]
+
+#: The `campaign_ledger` blocker code a mid-campaign finding-production failure records (item 87).
+#: `blocker` is an existing ledger kind (0001 CHECK, append-only) and the M26 activity feed already
+#: publishes a blocker's `code`/`context`, so the failure is visible to the operator without a new
+#: contract shape. A distinct code keeps it clear of finalize's `CONTEXT_TRUNCATED` coverage read.
+INCREMENTAL_FINDINGS_FAILED = "INCREMENTAL_FINDINGS_FAILED"
 
 #: Set by the worker entry point; tests set it to the throwaway database before starting a worker.
 _dsn: str | None = None
@@ -148,6 +162,70 @@ async def finalize_campaign(campaign_id: str, proposed: str) -> FinalCampaign:
     return await asyncio.to_thread(_finalize)
 
 
+@activity.defn(name="produce_findings")
+async def produce_findings(campaign_id: str) -> IncrementalFindings:
+    """Raise the campaign's findings mid-campaign, after M27 ingests a SUCCEEDED job (item 87).
+
+    The owner decision (2026-11-29): findings must appear as job results arrive, not only at
+    finalize, so an operator can request a dynamic verification while the campaign is still active.
+    The workflow calls this after a SUCCEEDED `job_completed` signal (ingestion is done by then: M06
+    ingests through M27, then publishes `job.completed.v2`). It runs the matcher and both finding
+    producers with `assess=False` - the findings exist (CANDIDATE, evidence, source, seq-1 +
+    `finding.changed` event) while the campaign is RUNNING, but no model is called mid-campaign;
+    severity stays the single bounded pass at finalize.
+
+    Runs on one M20 connection via `asyncio.to_thread` (blocking psycopg), the same pattern as
+    `finalize_campaign`, and is idempotent (unique fingerprints, keyed rows, dedup events), so a
+    duplicate SUCCEEDED signal, a replay or a Continue-As-New pass adds nothing - and `finalize`
+    stays the catch-up pass if the signal is ever lost. A producer failure is never raised: it is
+    carried back to the workflow and recorded as a `blocker` ledger note (visible in the M26 feed),
+    so the campaign keeps scheduling and finalize still downgrades to `findings_failed` if the
+    producer is still broken.
+    """
+    from aegis.m20_vuln.matching import connect as matcher_connect
+
+    dsn = _dsn_or_env()
+
+    def _produce() -> IncrementalFindings:
+        connection = matcher_connect(dsn)
+        try:
+            result = run_incremental(connection, campaign_id)
+        finally:
+            connection.close()
+        if result.error is not None:
+            _record_findings_failure(dsn, campaign_id, result.error)
+        return result
+
+    return await asyncio.to_thread(_produce)
+
+
+def _record_findings_failure(dsn: str, campaign_id: str, error: str) -> None:
+    """Record a mid-campaign finding-production failure as a visible `blocker`, never silently.
+
+    Logged loudly and appended to `campaign_ledger` as a `blocker` (code
+    `INCREMENTAL_FINDINGS_FAILED`, the error text in `context`), so the operator sees it in the M26
+    activity feed. Deduplicated by (code, context) so a retried activity does not flood the ledger.
+    Recording the note must never take the campaign down, so a ledger error is itself only logged.
+    """
+    logger.warning(
+        "incremental finding production failed mid-campaign; the campaign keeps running",
+        extra={"campaign_id": campaign_id, "error": error},
+    )
+    from aegis.m03_agent import ledger as ledger_module
+
+    payload = {"code": INCREMENTAL_FINDINGS_FAILED, "context": error[:200]}
+    try:
+        ledger = ledger_module.PostgresCampaignLedger(lambda: ledger_module.connect(dsn))
+        if ledger.find(campaign_id, "blocker", match=payload) is not None:
+            return
+        ledger.append(campaign_id, "blocker", payload)
+    except Exception as note_error:  # noqa: BLE001 - a note must not take the campaign down
+        logger.warning(
+            "could not record the incremental finding-production blocker note",
+            extra={"campaign_id": campaign_id, "error": f"{type(note_error).__name__}"},
+        )
+
+
 def decide_verifications(campaign_id: str) -> list[dict[str, Any]]:
     """Decide the campaign's completed-but-undecided `verify.check` jobs (M21).
 
@@ -199,4 +277,5 @@ ACTIVITIES: list[Callable[..., Any]] = [
     cancel_jobs,
     finalize_campaign,
     finish_campaign,
+    produce_findings,
 ]

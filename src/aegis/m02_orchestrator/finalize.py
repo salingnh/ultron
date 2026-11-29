@@ -52,7 +52,7 @@ from typing import Any
 import psycopg
 
 from aegis.common.ports import ModelClient
-from aegis.m02_orchestrator.types import FinalCampaign
+from aegis.m02_orchestrator.types import FinalCampaign, IncrementalFindings
 
 __all__ = [
     "CONTEXT_LIMITATION_SQL",
@@ -68,6 +68,7 @@ __all__ = [
     "finalize",
     "has_evidence",
     "run_findings",
+    "run_incremental",
 ]
 
 OBJECTIVE_MET = "objective_met"
@@ -246,6 +247,7 @@ def run_findings(
     connection: psycopg.Connection[Any],
     campaign_id: str,
     *,
+    assess: bool = True,
     model: ModelClient | None = None,
     provider: str | None = None,
     model_name: str | None = None,
@@ -258,8 +260,16 @@ def run_findings(
     scanner candidates M27 stored (the artifact chain, G2-D). Both run on the matcher's own
     connection with the same per-finding transaction discipline, and both are idempotent (unique
     fingerprint, keyed runs/sources, dedup events), so a retried or Continue-As-New finalize adds
-    nothing. Severity is assessed as the engines raise each finding (C07/G2-C): the deployment's
-    model when one is configured, else UNRATED with the stored reason.
+    nothing.
+
+    `assess` controls severity. At finalize it is `True`: each finding is assessed as the engine
+    raises it (C07/G2-C), with the deployment's model when one is configured else UNRATED. The
+    incremental pass (item 87) sets it `False`: the findings appear while the campaign is RUNNING
+    with their evidence/source/seq-1 transition and `finding.changed` event, but no model is called
+    mid-campaign - severity stays the single bounded pass at finalize, which spends only the
+    campaign's existing M04 LLM budget (`severity.assess_pending` keys on the finding's input
+    revision, so a finding left unassessed by an incremental pass is assessed exactly once there,
+    and never twice).
 
     Like `run_matcher`, a failure is returned rather than raised, so the campaign still finishes -
     the caller turns it into `findings_failed`, never a silent `objective_met` with no finding rows.
@@ -271,16 +281,45 @@ def run_findings(
     created = 0
     try:
         cpe = FindingsEngine(connection).run(
-            campaign_id=campaign_id, model=model, provider=provider, model_name=model_name
+            campaign_id=campaign_id,
+            assess=assess,
+            model=model,
+            provider=provider,
+            model_name=model_name,
         )
         created += cpe.findings_created
         scanner = CandidateFindingsEngine(connection).run(
-            campaign_id=campaign_id, model=model, provider=provider, model_name=model_name
+            campaign_id=campaign_id,
+            assess=assess,
+            model=model,
+            provider=provider,
+            model_name=model_name,
         )
         created += scanner.findings_created
     except Exception as error:  # noqa: BLE001 - the campaign must still finish, honestly
         return created, f"{type(error).__name__}: {error}"[:MAX_ERROR_CHARS]
     return created, None
+
+
+def run_incremental(connection: psycopg.Connection[Any], campaign_id: str) -> IncrementalFindings:
+    """Match and raise the campaign's findings mid-campaign, without assessing or finalising.
+
+    Item 87: run after M27 has ingested a SUCCEEDED job so the findings exist while the campaign is
+    still RUNNING and an operator can request a dynamic verification. It is `finalize` without the
+    verdict: the matcher turns the new observations into candidates and both producers raise the
+    finding rows (`assess=False`, so no model call mid-campaign). Both steps are idempotent, so a
+    duplicate SUCCEEDED signal or a retried activity creates nothing new, and `finalize` remains the
+    catch-up pass if the signal is ever lost.
+
+    A matcher failure skips the producer (there are no fresh candidates to turn into findings); a
+    producer failure keeps the matcher's candidates. Either failure is carried in `error`, never
+    raised, so the campaign's scheduling loop keeps running (the caller records the note).
+    """
+    matches, _retractions, error = run_matcher(connection, campaign_id)
+    if error is not None:
+        return IncrementalFindings(matches=matches, findings=0, error=error)
+    created, findings_error = run_findings(connection, campaign_id, assess=False)
+    return IncrementalFindings(matches=matches, findings=created, error=findings_error)
 
 
 def _notes(
