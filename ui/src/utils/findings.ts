@@ -72,13 +72,10 @@ export function getAllowedOperatorTransitions(status: FindingStatus): FindingSta
 export function getLatestTransitionSeq(
   history: Pick<FindingHistoryResponse, 'transitions'> | null | undefined
 ): number {
-  if (!history) {
+  if (!history || !history.transitions || history.transitions.length === 0) {
     return 0;
   }
-  if (!history.transitions || history.transitions.length === 0) {
-    return 1;
-  }
-  return history.transitions.reduce((max, item) => Math.max(max, item.seq), 1);
+  return history.transitions.reduce((max, item) => Math.max(max, item.seq), 0);
 }
 
 export function isSafeHttpUrl(url: string | undefined): url is string {

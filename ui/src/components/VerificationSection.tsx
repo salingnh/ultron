@@ -70,7 +70,7 @@ export const VerificationSection: React.FC<VerificationSectionProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedCheckId || historyLoading || historyError || submitting) return;
+    if (!selectedCheckId || historyLoading || historyError || currentSeq <= 0 || submitting) return;
 
     setSubmitError(null);
     setStaleSeqConflict(false);
@@ -267,12 +267,29 @@ export const VerificationSection: React.FC<VerificationSectionProps> = ({
             </div>
           )}
 
+          {!historyLoading && !historyError && currentSeq <= 0 && (
+            <div
+              role="status"
+              style={{
+                padding: '8px 10px',
+                borderRadius: 'var(--radius-sm)',
+                backgroundColor: 'var(--warning-bg)',
+                border: '1px solid var(--warning)',
+                color: 'var(--warning)',
+                fontSize: 'var(--text-xs)',
+                fontWeight: 600,
+              }}
+            >
+              Không đọc được seq của finding (lịch sử chưa có transition nào).
+            </div>
+          )}
+
           {checks.length > 0 && (
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
               <button
                 type="submit"
                 className="btn btn-sm btn-primary"
-                disabled={!selectedCheckId || submitting}
+                disabled={!selectedCheckId || historyLoading || Boolean(historyError) || currentSeq <= 0 || submitting}
               >
                 {submitting ? 'Đang gửi...' : 'Gửi yêu cầu xác minh'}
               </button>

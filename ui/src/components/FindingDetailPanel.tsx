@@ -158,7 +158,7 @@ export const FindingDetailPanel: React.FC<FindingDetailPanelProps> = ({
 
   const handleTransitionSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!targetStatus || historyLoading || historyError) return;
+    if (!targetStatus || historyLoading || historyError || currentSeq <= 0) return;
 
     const trimmedReason = reason.trim();
     if (trimmedReason.length < 3) {
@@ -1019,6 +1019,10 @@ export const FindingDetailPanel: React.FC<FindingDetailPanelProps> = ({
             </span>
           ) : historyError && !history ? (
             <span className="brand-badge">Chưa rõ seq</span>
+          ) : currentSeq <= 0 ? (
+            <span className="brand-badge" style={{ color: 'var(--warning)' }}>
+              Không đọc được seq của finding
+            </span>
           ) : (
             <span className="brand-badge">
               <Clock size={11} style={{ marginRight: 3 }} /> seq hiện tại: #{currentSeq}
@@ -1132,7 +1136,7 @@ export const FindingDetailPanel: React.FC<FindingDetailPanelProps> = ({
               <button
                 type="submit"
                 className="btn btn-primary"
-                disabled={submitting || historyLoading || Boolean(historyError) || !targetStatus}
+                disabled={submitting || historyLoading || Boolean(historyError) || currentSeq <= 0 || !targetStatus}
               >
                 {submitting ? 'Đang cập nhật...' : 'Xác nhận chuyển trạng thái'}
               </button>
