@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { ApiError, apiClient, toUiError } from '../api/client';
 import { createCoalescedRefresh } from '../api/sse';
+import { useCampaignStatusPoll } from '../hooks/useCampaignStatusPoll';
 import type {
   Campaign,
   Finding,
@@ -36,7 +37,7 @@ import {
 } from '../utils/findings';
 
 const PAGE_LIMIT = 20;
-const FINDINGS_SSE_TYPES = ['finding.changed.v2'];
+const FINDINGS_SSE_TYPES = ['finding.changed.v2', 'job.completed.v2'];
 
 export const FindingsScreen: React.FC = () => {
   const { findingId: routeFindingId } = useParams<{ findingId?: string }>();
@@ -321,6 +322,10 @@ export const FindingsScreen: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
 
+  useCampaignStatusPoll(campaignList, loadCampaigns);
+
+  const loadCampaignsRef = useRef(loadCampaigns);
+  loadCampaignsRef.current = loadCampaigns;
   const loadFindingsRef = useRef(loadFindings);
   loadFindingsRef.current = loadFindings;
   const loadDetailRef = useRef(loadFindingDetailAndHistory);
@@ -337,6 +342,7 @@ export const FindingsScreen: React.FC = () => {
 
     let hadDisconnect = false;
     const refresher = createCoalescedRefresh(() => {
+      loadCampaignsRef.current();
       void loadFindingsRef.current(false);
       if (selectedIdRef.current) {
         void loadDetailRef.current(selectedIdRef.current);

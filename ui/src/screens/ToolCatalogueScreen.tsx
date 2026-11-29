@@ -11,6 +11,8 @@ import { apiClient, toUiError } from '../api/client';
 import type { CapabilityItem, Campaign, UiError } from '../api/types';
 import { StatusChip } from '../components/StatusChip';
 import { ErrorDisplay } from '../components/ErrorDisplay';
+import { createCoalescedRefresh } from '../api/sse';
+import { useCampaignStatusPoll } from '../hooks/useCampaignStatusPoll';
 
 export const ToolCatalogueScreen: React.FC = () => {
   const [capabilities, setCapabilities] = useState<CapabilityItem[]>([]);
@@ -54,6 +56,36 @@ export const ToolCatalogueScreen: React.FC = () => {
       mounted = false;
     };
   }, []);
+
+  const sseCampaignId = selectedCampaignId || campaigns[0]?.campaign_id || '';
+  useCampaignStatusPoll(campaigns, () => {
+    apiClient
+      .listCampaigns()
+      .then((res) => setCampaigns(res.items))
+      .catch(() => {});
+  });
+  useEffect(() => {
+    if (!sseCampaignId) return;
+    const refresher = createCoalescedRefresh(() => {
+      apiClient
+        .listCampaigns()
+        .then((res) => setCampaigns(res.items))
+        .catch(() => {});
+    }, 300);
+    const sub = apiClient.subscribeCampaignEvents({
+      campaignId: sseCampaignId,
+      types: ['job.completed.v2'],
+      onEvent: (event) => {
+        if (event.type === 'job.completed.v2') {
+          refresher.trigger();
+        }
+      },
+    });
+    return () => {
+      refresher.cancel();
+      sub.close();
+    };
+  }, [sseCampaignId]);
 
   return (
     <div>

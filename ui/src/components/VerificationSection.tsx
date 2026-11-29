@@ -99,6 +99,27 @@ export const VerificationSection: React.FC<VerificationSectionProps> = ({
       onRefreshAll();
     } catch (err: unknown) {
       const uiErr = toUiError(err, `/findings/${finding.finding_id}/verifications`);
+      if (
+        err instanceof ApiError &&
+        err.status === 403 &&
+        err.code === 'POLICY_DENIED' &&
+        /campaign is (COMPLETED|CANCELLED|FAILED|terminal|ended)|needs an active campaign/i.test(
+          err.message
+        )
+      ) {
+        const rawParts = [
+          err.message,
+          uiErr.field ? `field: ${uiErr.field}` : '',
+          uiErr.next_action ? `next_action: ${uiErr.next_action}` : '',
+          uiErr.technical_cause || '',
+        ].filter(Boolean);
+        uiErr.message =
+          'Chiến dịch đã kết thúc — chỉ có thể gửi yêu cầu xác minh động khi chiến dịch đang chạy (RUNNING) hoặc tạm dừng (PAUSED).';
+        uiErr.technical_cause = rawParts.join(' · ');
+        uiErr.field = undefined;
+        uiErr.next_action = undefined;
+        uiErr.next_action_detail = undefined;
+      }
       setSubmitError(uiErr);
       if (err instanceof ApiError && err.status === 409) {
         const isStale =
