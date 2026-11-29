@@ -144,6 +144,13 @@ def main(argv: list[str] | None = None) -> int:
             return 2
 
         support.section("4. matching: CPE + version -> candidate CVEs")
+        # ITEM 102 - WHY THE MATCHER AND FINDING PRODUCER STAY IN THIS DEMO: the product raises
+        # findings in finalize_campaign, but this demo loads the pinned NVD/KEV/EPSS slices in
+        # section 3, *after* the discovery campaign has already completed (an offline, reproducible
+        # slice - no network at campaign time). So at finalize there was no intel to match, and the
+        # matcher + finding producer are run here against the pinned slices to show the M20 slice in
+        # isolation. The product path itself is covered by the item 102 live proof (a campaign whose
+        # intel is present at finalize raises its findings with no in-process call). See the report.
         from aegis.m20_vuln.matching import Matcher
 
         report = Matcher(connection).run(campaign_id=campaign_id)

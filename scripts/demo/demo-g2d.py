@@ -18,9 +18,10 @@ What it does, in the order an operator would:
 5. asserts what M27 recorded: Syft's and Trivy's SBOM/package inventory (one `package` asset per
    installed package, `CONTAINS_PACKAGE` from the image, `package.installed` per provider), the same
    rows in Neo4j, and at least one package reported by **all three** tools;
-6. runs the M20 producers and asserts findings where **Trivy and Grype** report the same
-   package+CVE: one finding, two `finding_source` rows, one fingerprint; `GET /findings` returns the
-   same set with the provider list and evidence;
+6. asserts the findings the campaign's finalize (M02) raised from the scanner candidates - item
+   102: the product produces findings, so this demo no longer runs the M20 producers in process -
+   where **Trivy and Grype** report the same package+CVE: one finding, two `finding_source` rows,
+   one fingerprint; `GET /findings` returns the same set with the provider list and evidence;
 7. writes every number and the sample rows to `.local/demo/g2d-<timestamp>.json`.
 
 Exit codes: 0 = every check passed, 1 = a check failed (the failing line is printed).
