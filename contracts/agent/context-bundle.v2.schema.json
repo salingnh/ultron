@@ -91,6 +91,56 @@
         }
       }
     },
+    "services": {
+      "description": "Danh sách ĐẦY ĐỦ dịch vụ đang mở của chiến dịch, đọc từ read model M27/M05 (không phải cửa sổ observations bị cắt): agent chọn target fingerprint/probe từ đây, nên một context bị cắt không làm mất dịch vụ. `services_omitted` (khi có) nghĩa là chính danh sách này cũng bị cắt — phiên phải ghi hạn chế phủ.",
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "protocol",
+          "fingerprint",
+          "probe"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "description": "Khóa chuẩn của dịch vụ (service asset đã mở).",
+            "type": "string",
+            "maxLength": 2048,
+            "pattern": "^service:(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(?:\\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}|\\[(?=[0-9a-f:]*:)[0-9a-f:]+\\]):(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])/(?:tcp|udp)$",
+            "format": "aegis-canonical-key"
+          },
+          "protocol": {
+            "description": "Giao thức ứng dụng đã biết (http, https, ssh, redis, ...); tcp khi chưa có nguồn nào nhận diện.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "fingerprint": {
+            "$ref": "#/$defs/ServiceCoverage"
+          },
+          "fingerprint_job_id": {
+            "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+          },
+          "fingerprint_reason": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "probe": {
+            "$ref": "#/$defs/ServiceCoverage"
+          },
+          "probe_job_id": {
+            "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+          },
+          "probe_reason": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      }
+    },
     "open_hypotheses": {
       "type": "array",
       "maxItems": 50,
@@ -178,6 +228,18 @@
           "type": "integer"
         }
       }
+    }
+  },
+  "$defs": {
+    "ServiceCoverage": {
+      "description": "Trạng thái phủ của một dịch vụ đã mở: none = chưa có job nào nhắm tới, pending = job đang chạy/chờ, done = có kết quả SUCCEEDED của job nhắm tới nó, failed = job nhắm tới nó đã FAILED/CANCELLED (mã lỗi ở reason).",
+      "type": "string",
+      "enum": [
+        "none",
+        "pending",
+        "done",
+        "failed"
+      ]
     }
   }
 }

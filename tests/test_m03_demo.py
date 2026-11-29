@@ -18,12 +18,13 @@ session's bundle contains them and the policy proposes DNSx with `depends_on`.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 from aegis.m03_agent.config import SessionConfig
 from aegis.m03_agent.fake_policy import (
+    DISCOVER,
     ENUMERATE,
     FINGERPRINT,
     GENERATE_SBOM,
@@ -48,6 +49,17 @@ from tests.m03_support import (
 SEED = "internal.example"
 
 
+def _default_seed_targets() -> list[Mapping[str, Any]]:
+    return [
+        {
+            "target_id": "01934f6a-0000-7000-8000-0000000000e1",
+            "kind": "domain",
+            "raw_value": SEED,
+            "canonical_key": f"dns:{SEED}",
+        }
+    ]
+
+
 @dataclass
 class Demo:
     """The demo's stand-ins for M06/M27: the jobs M05 accepted and the observations M27 recorded."""
@@ -63,30 +75,35 @@ class Demo:
     observations: list[Mapping[str, Any]] = field(default_factory=list)
     #: The objective text the bundle carries; the policy reads it to decide how far to go.
     objective: str = "Discover the lab domain's subdomains and resolve them"
+    #: The campaign's seed targets as `build_context` turns them into seed observations; the
+    #: default is the one domain seed. `build_context` caps seeds + observations at 30, so a
+    #: campaign with many seeds is where the observation window overflows (item 96).
+    seed_targets: Sequence[Mapping[str, Any]] = ()
     bundles: list[Any] = field(default_factory=list, init=False)
 
     def __post_init__(self) -> None:
         self.store = InMemoryStore(self.ledger)
 
     def context(self) -> Any:
-        """What `build_context` reads: the campaign's jobs (M05) and the M27 rows."""
+        """What `build_context` reads: the campaign's jobs (M05), the M27 rows and the inventory."""
+        from aegis.m03_agent.context import service_inventory
         from tests.m03_support import FakeContext
 
         jobs = [
-            {"job_id": row["job_id"], "capability": row["capability"], "status": row["status"]}
+            {
+                "job_id": row["job_id"],
+                "capability": row["capability"],
+                "status": row["status"],
+                "targets": row.get("targets") or (),
+                "error_code": row.get("error_code"),
+            }
             for row in _job_rows(self.job_service)
         ]
         return FakeContext(
             observations=self.observations,
             jobs=jobs,
-            targets=[
-                {
-                    "target_id": "01934f6a-0000-7000-8000-0000000000e1",
-                    "kind": "domain",
-                    "raw_value": SEED,
-                    "canonical_key": f"dns:{SEED}",
-                }
-            ],
+            services=service_inventory(self._open_service_rows(), jobs),
+            targets=self.seed_targets or _default_seed_targets(),
             graph_revision=len(self.observations),
             objective_text=self.objective,
         )
@@ -101,6 +118,22 @@ class Demo:
             config=_config(),
         )
         return run(run_session(session_request(session_id=_label(cycle), cycle=cycle), deps.deps))
+
+    def record_job(
+        self, capability: str, *, targets: Sequence[str] = (), status: str = "SUCCEEDED"
+    ) -> str:
+        """A job a previous cycle proposed and M06 finished (the read model sees it as a result)."""
+        job_id = f"01934f6a-0000-7000-8000-{len(self.job_service.jobs.jobs) + 500:012d}"
+        self.job_service.jobs.jobs[job_id] = {
+            "job_id": job_id,
+            "campaign_id": "01934f6a-0000-7000-8000-000000000001",
+            "capability": capability,
+            "provider": "fixture",
+            "status": status,
+            "targets": list(targets),
+            "depends_on": [],
+        }
+        return job_id
 
     def record_open(self, *keys: str) -> None:
         for index, key in enumerate(keys):
@@ -126,6 +159,33 @@ class Demo:
                 "confidence": 1.0,
             }
         )
+
+    def _open_service_rows(self) -> list[dict[str, Any]]:
+        """The read model's service rows, from the observations the fixture recorded (newest wins).
+
+        The production query is `context.py`'s SQL; this is the test's stand-in for its two
+        `DISTINCT ON` reads - an open service and its newest non-transport protocol.
+        """
+        newest: dict[str, dict[str, Any]] = {}
+        for observation in self.observations:
+            subject = str(observation["subject"])
+            predicate = str(observation["predicate"])
+            if not subject.startswith("service:") or predicate not in (
+                "net.port_state",
+                "service.protocol",
+            ):
+                continue
+            entry = newest.setdefault(subject, {"key": subject, "open": False, "protocol": "tcp"})
+            value = str(observation["value"]).lower()
+            if predicate == "net.port_state" and value == "open":
+                entry["open"] = True
+            elif predicate == "service.protocol" and value != "tcp":
+                entry["protocol"] = value
+        return [
+            {"key": entry["key"], "protocol": entry["protocol"]}
+            for entry in newest.values()
+            if entry["open"]
+        ]
 
     def record_discovered(self, *names: str) -> None:
         for index, name in enumerate(names):
@@ -259,6 +319,152 @@ def test_after_ports_the_policy_fingerprints_every_open_service_then_probes_http
     fifth = demo.session(4)
     assert fifth.outcome.job_ids == ()
     assert (fifth.result or {})["decision"] == "stop"
+
+
+def _service_keys(count: int) -> list[str]:
+    return [f"service:10.114.53.{10 + index}:80/tcp" for index in range(count)]
+
+
+def _ip_seed_targets(count: int) -> list[dict[str, Any]]:
+    return [
+        {
+            "target_id": f"01934f6a-0000-7000-8000-{index + 1:012d}",
+            "kind": "ip",
+            "raw_value": f"10.1.0.{index + 1}",
+            "canonical_key": f"ip:10.1.0.{index + 1}",
+        }
+        for index in range(count)
+    ]
+
+
+def _services_objective() -> str:
+    return (
+        "Discover which ports and services the campaign's addresses expose, fingerprint every "
+        "open service and probe HTTP for the technology behind it"
+    )
+
+
+def test_every_open_service_is_targeted_when_the_observation_window_overflows() -> None:
+    """Item 96: targets come from the complete `services` inventory, never from the window.
+
+    The campaign carries 12 seed targets and 30 observations; `build_context` keeps only 30
+    observations (the seeds take 12 of the slots). The old policy read open services from that
+    window and could only see a fraction of them; the inventory is a separate, complete read, so
+    the fingerprint call names all 15 - and the cut decision context is recorded as a coverage
+    limitation instead of disappearing.
+    """
+    keys = _service_keys(15)
+    demo = Demo(objective=_services_objective(), seed_targets=_ip_seed_targets(12))
+    demo.record_job(DISCOVER)  # the port step already ran; the inventory is what matters here
+    demo.record_open(*keys)
+    for key in keys:
+        demo.record_protocol(key, "http")
+
+    session = demo.session(0)
+
+    call = _call(demo.policy.responses[-1])
+    assert call["name"] == FINGERPRINT
+    assert call["arguments"]["input"]["targets"] == keys
+    assert len(session.outcome.job_ids) == 1
+
+    bundle = demo.policy.bundles[str(session.ref.session_id)]
+    assert len(bundle.observations) == 30  # the window overflowed: 12 seeds + 30 observations
+    limitations = [
+        entry
+        for entry in demo.ledger.entries_by_campaign[session.ref.campaign_id]
+        if entry["kind"] == "blocker" and entry["payload"].get("code") == "CONTEXT_TRUNCATED"
+    ]
+    assert len(limitations) == 1
+    assert limitations[0]["payload"]["observations_omitted"] == 12
+
+
+def test_a_partial_fingerprint_result_does_not_count_as_full_coverage() -> None:
+    """A partial job is not coverage: the policy targets exactly the services it missed."""
+    keys = _service_keys(6)
+    demo = Demo(objective=_services_objective(), seed_targets=_ip_seed_targets(1))
+    demo.record_job(DISCOVER)
+    demo.record_open(*keys)
+    for key in keys:
+        demo.record_protocol(key, "http")
+    demo.record_job(FINGERPRINT, targets=keys[:2])  # a previous partial fingerprint job
+
+    demo.session(0)
+
+    call = _call(demo.policy.responses[-1])
+    assert call["name"] == FINGERPRINT
+    assert call["arguments"]["input"]["targets"] == keys[2:]
+    assert call["arguments"]["input"]["ports"] == [80]
+
+
+def test_the_policy_stops_only_when_every_service_has_a_fingerprint_and_probe_result() -> None:
+    keys = _service_keys(3)
+    demo = Demo(objective=_services_objective(), seed_targets=_ip_seed_targets(1))
+    demo.record_job(DISCOVER)
+    demo.record_open(*keys)
+    for key in keys:
+        demo.record_protocol(key, "http")
+    demo.record_job(FINGERPRINT, targets=keys)
+
+    probe_session = demo.session(0)
+
+    probe_call = _call(demo.policy.responses[-1])
+    assert probe_call["name"] == PROBE_HTTP
+    assert probe_call["arguments"]["input"]["targets"] == keys
+
+    # the probe result arrives; only now is the objective claimed
+    _complete(demo, probe_session.outcome.job_ids[0], "SUCCEEDED")
+    finished = demo.session(1)
+
+    assert finished.outcome.job_ids == ()
+    assert finished.outcome.stop_reason == "objective_met"
+
+
+def test_service_coverage_comes_from_the_newest_job_that_named_the_service() -> None:
+    """`done` / `pending` / `failed` are read from job targets, so an empty result still counts."""
+    from aegis.m03_agent.context import service_inventory
+
+    key = "service:10.114.53.21:8080/tcp"
+    jobs = [
+        {
+            "job_id": "01934f6a-0000-7000-8000-000000000201",
+            "capability": "service.fingerprint",
+            "status": "SUCCEEDED",
+            "targets": [key],
+        },
+        {
+            "job_id": "01934f6a-0000-7000-8000-000000000202",
+            "capability": "service.fingerprint",
+            "status": "FAILED",
+            "targets": [key],
+            "error_code": "TOOL_ERROR",
+        },
+        {
+            "job_id": "01934f6a-0000-7000-8000-000000000203",
+            "capability": "web.probe_http",
+            "status": "FAILED",
+            "targets": [key],
+            "error_code": "EXECUTION_TIMEOUT",
+        },
+        {
+            "job_id": "01934f6a-0000-7000-8000-000000000204",
+            "capability": "web.probe_http",
+            "status": "RUNNING",
+            "targets": ["service:10.114.53.22:80/tcp"],
+        },
+    ]
+
+    [item] = service_inventory([{"key": key, "protocol": "http"}], jobs)
+
+    assert item["fingerprint"] == "done"  # the newest job naming it succeeded
+    assert item["fingerprint_job_id"] == "01934f6a-0000-7000-8000-000000000201"
+    assert item["probe"] == "failed"  # the probe job naming it failed
+    assert item["probe_reason"] == "EXECUTION_TIMEOUT"
+    assert "probe_job_id" in item
+
+    [pending] = service_inventory(
+        [{"key": "service:10.114.53.22:80/tcp", "protocol": "http"}], jobs
+    )
+    assert pending["probe"] == "pending"
 
 
 def test_no_open_service_means_no_fingerprint_job() -> None:

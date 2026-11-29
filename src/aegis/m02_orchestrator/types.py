@@ -163,6 +163,10 @@ class FinalCampaign:
     """
 
     reason: str
+    #: True when at least one session cycle saw a cut decision context (`CONTEXT_TRUNCATED` in
+    #: `campaign_ledger`): the agent could not see the whole surface, so `objective_met` is refused
+    #: even when every job it could see completed (item 96).
+    context_truncated: bool = False
     #: Campaign jobs whose current result reports `coverage.complete = false`, with their codes.
     incomplete_jobs: tuple[str, ...] = ()
     #: `EGRESS_PACED`, `EGRESS_CAPPED`, ... that made those jobs incomplete.

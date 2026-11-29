@@ -15,6 +15,12 @@ Two questions are answered here, both about the campaign as a whole and neither 
 The verdict is computed from the database, not from the model's own summary: the session's stop
 reason is the proposal, `FinalCampaign.reason` is the verified outcome, and M02 records the latter
 on the campaign row (`status_reason`) through `finish_campaign`.
+
+Item 96 adds a third question, about the *decision* rather than a result: did every session see a
+complete context? M03 records a `CONTEXT_TRUNCATED` blocker when its observation window or the
+complete service inventory was cut. That is a coverage limitation of the campaign too, so a
+campaign that saw a truncated context ends `coverage_incomplete` even if every job it proposed
+succeeded - the agent could not see the whole surface to decide about it.
 """
 
 from __future__ import annotations
@@ -26,16 +32,24 @@ import psycopg
 from aegis.m02_orchestrator.types import FinalCampaign
 
 __all__ = [
+    "CONTEXT_LIMITATION_SQL",
+    "CONTEXT_TRUNCATED",
     "COVERAGE_INCOMPLETE",
     "INCOMPLETE_COVERAGE_SQL",
     "MATCHING_FAILED",
     "OBJECTIVE_MET",
+    "context_limitations",
     "finalize",
 ]
 
 OBJECTIVE_MET = "objective_met"
 COVERAGE_INCOMPLETE = "coverage_incomplete"
 MATCHING_FAILED = "matching_failed"
+#: The one session blocker code that describes the *decision*, not a tool result: a session whose
+#: observation window or service inventory was cut. Item 96: such a campaign must not claim
+#: `objective_met` either, because its agent never saw the whole surface even when every job it
+#: could see completed.
+CONTEXT_TRUNCATED = "CONTEXT_TRUNCATED"
 
 #: The campaign's jobs that leave a hole in its surface, by *current* state.
 #:
@@ -71,6 +85,18 @@ SELECT j.job_id, j.capability, j.status, j.error->>'code' AS error_code, i.cover
 #: `error` fields are capped in the status reason; a frame dump is not a reason.
 MAX_ERROR_CHARS = 300
 
+#: Session cycles whose decision context was cut (`CONTEXT_TRUNCATED`). The ledger is append-only
+#: and `blocker` is the existing kind M03 writes for such events; the payload carries the counts so
+#: the reason can say what was missing. A later complete cycle cannot erase an earlier cut one.
+CONTEXT_LIMITATION_SQL = """
+SELECT seq, payload
+  FROM campaign_ledger
+ WHERE campaign_id = %s
+   AND kind = 'blocker'
+   AND payload->>'code' = %s
+ ORDER BY seq
+"""
+
 
 def incomplete_jobs(connection: psycopg.Connection[Any], campaign_id: str) -> list[dict[str, Any]]:
     """The campaign's jobs that leave a hole in its surface, newest first.
@@ -93,6 +119,18 @@ def incomplete_jobs(connection: psycopg.Connection[Any], campaign_id: str) -> li
     ]
 
 
+def context_limitations(
+    connection: psycopg.Connection[Any], campaign_id: str
+) -> list[dict[str, Any]]:
+    """The campaign's recorded `CONTEXT_TRUNCATED` decision limitations, oldest first.
+
+    M03 writes one per session whose bundle dropped observations or services. The rows are read
+    here, not inferred: a database cannot reconstruct what a session actually saw.
+    """
+    rows = connection.execute(CONTEXT_LIMITATION_SQL, (campaign_id, CONTEXT_TRUNCATED)).fetchall()
+    return [{"seq": int(row["seq"]), "payload": dict(row["payload"] or {})} for row in rows]
+
+
 def _failed_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [row for row in rows if row["status"] in ("FAILED", "CANCELLED")]
 
@@ -106,7 +144,7 @@ def _failure_groups(rows: list[dict[str, Any]]) -> list[tuple[str, str]]:
     return sorted({(row["capability"], row["error_code"]) for row in rows})
 
 
-def _limitation_codes(rows: list[dict[str, Any]]) -> list[str]:
+def _limitation_codes(rows: list[dict[str, Any]], truncated: list[dict[str, Any]]) -> list[str]:
     codes: set[str] = set()
     for row in rows:
         coverage = row.get("coverage")
@@ -114,6 +152,8 @@ def _limitation_codes(rows: list[dict[str, Any]]) -> list[str]:
         for item in limitations or []:
             if isinstance(item, dict) and item.get("code"):
                 codes.add(str(item["code"]))
+    if truncated:
+        codes.add(CONTEXT_TRUNCATED)
     return sorted(codes)
 
 
@@ -134,9 +174,34 @@ def run_matcher(
     return len(report.matches), int(report.retracted), None
 
 
-def _notes(incomplete: list[dict[str, Any]], codes: list[str], error: str | None) -> list[str]:
+def _notes(
+    incomplete: list[dict[str, Any]],
+    codes: list[str],
+    error: str | None,
+    truncated: list[dict[str, Any]] | None = None,
+) -> list[str]:
     """The human half of the reason: what left a hole, and whether matching failed."""
     notes: list[str] = []
+    if truncated:
+        payloads = [row["payload"] for row in truncated if isinstance(row.get("payload"), dict)]
+        # One limitation per cut cycle: report the largest cut, not a sum of the same rows.
+        omitted = max(
+            (int(payload.get("observations_omitted") or 0) for payload in payloads), default=0
+        )
+        services = max(
+            (int(payload.get("services_omitted") or 0) for payload in payloads), default=0
+        )
+        detail: list[str] = []
+        if omitted:
+            detail.append(f"up to {omitted} observation(s)")
+        if services:
+            detail.append(f"up to {services} service(s)")
+        what = " and ".join(detail) or "observations"
+        notes.append(
+            f"{len(truncated)} session cycle(s) saw a truncated decision context ({what} "
+            "omitted each); targets came from the complete inventory, but the decision never "
+            "saw the whole surface"
+        )
     covered = _coverage_rows(incomplete)
     if covered:
         named = ", ".join(sorted({row["capability"] for row in covered})[:5])
@@ -164,19 +229,21 @@ def finalize(connection: psycopg.Connection[Any], campaign_id: str, proposed: st
     the campaign stopped.
     """
     incomplete = incomplete_jobs(connection, campaign_id)
-    codes = _limitation_codes(incomplete)
+    truncated = context_limitations(connection, campaign_id)
+    codes = _limitation_codes(incomplete, truncated)
     matches, retractions, error = run_matcher(connection, campaign_id)
-    notes = _notes(incomplete, codes, error)
+    notes = _notes(incomplete, codes, error, truncated)
     reason = proposed
     if notes:
         if proposed == OBJECTIVE_MET:
-            code = COVERAGE_INCOMPLETE if incomplete else MATCHING_FAILED
+            code = COVERAGE_INCOMPLETE if (incomplete or truncated) else MATCHING_FAILED
             reason = f"{code}: " + "; ".join(notes)
             reason += "; the objective is not claimed"
         else:
             reason = f"{proposed} (" + "; ".join(notes) + ")"
     return FinalCampaign(
         reason=reason[:2000],
+        context_truncated=bool(truncated),
         incomplete_jobs=tuple(row["job_id"] for row in incomplete),
         limitation_codes=tuple(codes),
         failure_codes=tuple(sorted({row["error_code"] for row in _failed_rows(incomplete)})),
