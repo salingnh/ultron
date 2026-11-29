@@ -494,6 +494,12 @@ table.findings-table .copyable-field .mono {
   gap: 8px;
 }
 
+.verify-evidence-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
 .timeline-item {
   padding: 8px 10px;
   border-radius: var(--radius-md);
@@ -910,7 +916,8 @@ table.findings-table .copyable-field .mono {
     display: none;
   }
 
-  .stats-grid-2 {
+  .stats-grid-2,
+  .verify-evidence-grid {
     grid-template-columns: 1fr;
   }
 

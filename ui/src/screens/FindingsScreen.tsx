@@ -21,6 +21,8 @@ import type {
   ListFindingsParams,
   ProvenanceDetail,
   UiError,
+  VerificationCheckItem,
+  VerificationRun,
 } from '../api/types';
 import { CopyableId } from '../components/CopyableId';
 import { ErrorDisplay } from '../components/ErrorDisplay';
@@ -72,6 +74,13 @@ export const FindingsScreen: React.FC = () => {
   const [provenance, setProvenance] = useState<ProvenanceDetail | null>(null);
   const [provenanceLoading, setProvenanceLoading] = useState(false);
   const [provenanceError, setProvenanceError] = useState<UiError | null>(null);
+
+  const [verificationChecks, setVerificationChecks] = useState<VerificationCheckItem[]>([]);
+  const [verificationChecksLoading, setVerificationChecksLoading] = useState(false);
+  const [verificationChecksError, setVerificationChecksError] = useState<UiError | null>(null);
+  const [verificationRuns, setVerificationRuns] = useState<VerificationRun[]>([]);
+  const [verificationRunsLoading, setVerificationRunsLoading] = useState(false);
+  const [verificationRunsError, setVerificationRunsError] = useState<UiError | null>(null);
 
   const [sseConnected, setSseConnected] = useState(false);
   const [lastLiveEvent, setLastLiveEvent] = useState<{ type: string; time: string } | null>(null);
@@ -212,11 +221,17 @@ export const FindingsScreen: React.FC = () => {
     setHistoryError(null);
     setProvenanceLoading(true);
     setProvenanceError(null);
+    setVerificationChecksLoading(true);
+    setVerificationChecksError(null);
+    setVerificationRunsLoading(true);
+    setVerificationRunsError(null);
 
     try {
-      const [detailRes, historyRes] = await Promise.allSettled([
+      const [detailRes, historyRes, checksRes, verificationsRes] = await Promise.allSettled([
         apiClient.getFinding(findingId),
         apiClient.getFindingHistory(findingId),
+        apiClient.listVerificationChecks(findingId),
+        apiClient.listVerifications(findingId),
       ]);
 
       if (!mountedRef.current) return;
@@ -238,6 +253,26 @@ export const FindingsScreen: React.FC = () => {
       }
       setHistoryLoading(false);
 
+      if (checksRes.status === 'fulfilled') {
+        setVerificationChecks(checksRes.value.items);
+      } else {
+        setVerificationChecks([]);
+        setVerificationChecksError(
+          toUiError(checksRes.reason, `/findings/${findingId}/verification-checks`)
+        );
+      }
+      setVerificationChecksLoading(false);
+
+      if (verificationsRes.status === 'fulfilled') {
+        setVerificationRuns(verificationsRes.value.items);
+      } else {
+        setVerificationRuns([]);
+        setVerificationRunsError(
+          toUiError(verificationsRes.reason, `/findings/${findingId}/verifications`)
+        );
+      }
+      setVerificationRunsLoading(false);
+
       if (activeAssetId) {
         try {
           const prov = await apiClient.getProvenance(activeAssetId);
@@ -257,6 +292,8 @@ export const FindingsScreen: React.FC = () => {
       if (!mountedRef.current) return;
       setHistoryLoading(false);
       setProvenanceLoading(false);
+      setVerificationChecksLoading(false);
+      setVerificationRunsLoading(false);
       setHistoryError(toUiError(err, `/findings/${findingId}/history`));
     }
   }, []);
@@ -268,6 +305,10 @@ export const FindingsScreen: React.FC = () => {
       setHistoryError(null);
       setProvenance(null);
       setProvenanceError(null);
+      setVerificationChecks([]);
+      setVerificationChecksError(null);
+      setVerificationRuns([]);
+      setVerificationRunsError(null);
       return;
     }
 
@@ -408,7 +449,12 @@ export const FindingsScreen: React.FC = () => {
           <button
             type="button"
             className="btn btn-sm"
-            onClick={() => void loadFindings(true)}
+            onClick={() => {
+              void loadFindings(findings.length === 0);
+              if (selectedId) {
+                void loadFindingDetailAndHistory(selectedId);
+              }
+            }}
             disabled={loading}
           >
             <RefreshCw size={13} /> Làm mới
@@ -771,6 +817,12 @@ export const FindingsScreen: React.FC = () => {
               provenance={provenance}
               provenanceLoading={provenanceLoading}
               provenanceError={provenanceError}
+              verificationChecks={verificationChecks}
+              verificationChecksLoading={verificationChecksLoading}
+              verificationChecksError={verificationChecksError}
+              verificationRuns={verificationRuns}
+              verificationRunsLoading={verificationRunsLoading}
+              verificationRunsError={verificationRunsError}
               campaignId={campaignFilter !== 'ALL' ? campaignFilter : undefined}
               onRetryHistory={() => void loadFindingDetailAndHistory(selectedFinding.finding_id)}
               onRefreshFinding={() => void loadFindingDetailAndHistory(selectedFinding.finding_id)}

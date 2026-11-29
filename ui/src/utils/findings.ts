@@ -3,6 +3,7 @@ import type {
   FindingHistoryResponse,
   FindingSeverity,
   FindingStatus,
+  VerificationOutcome,
 } from '../api/types';
 
 export type ChipVariant = 'success' | 'warning' | 'accent' | 'danger' | 'neutral';
@@ -71,10 +72,13 @@ export function getAllowedOperatorTransitions(status: FindingStatus): FindingSta
 export function getLatestTransitionSeq(
   history: Pick<FindingHistoryResponse, 'transitions'> | null | undefined
 ): number {
-  if (!history || !history.transitions || history.transitions.length === 0) {
+  if (!history) {
     return 0;
   }
-  return history.transitions.reduce((max, item) => Math.max(max, item.seq), 0);
+  if (!history.transitions || history.transitions.length === 0) {
+    return 1;
+  }
+  return history.transitions.reduce((max, item) => Math.max(max, item.seq), 1);
 }
 
 export function isSafeHttpUrl(url: string | undefined): url is string {
@@ -109,6 +113,22 @@ const TRIGGER_LABELS: Record<string, string> = {
 export function formatAssessmentTrigger(trigger: string): string {
   return TRIGGER_LABELS[trigger] || trigger;
 }
+
+export const VERIFICATION_OUTCOME_META: Record<
+  VerificationOutcome,
+  { label: string; variant: ChipVariant }
+> = {
+  VERIFIED: { label: 'Đã xác minh (VERIFIED)', variant: 'success' },
+  OBSERVED: { label: 'Đã quan sát (OBSERVED)', variant: 'accent' },
+  NOT_REPRODUCED: {
+    label: 'Không tái hiện — không phải FIXED, không phải FALSE_POSITIVE',
+    variant: 'warning',
+  },
+  INCONCLUSIVE: {
+    label: 'Chưa đủ căn cứ — máy chủ trả lời giống nhau cho đường dẫn thật và đường dẫn không tồn tại',
+    variant: 'neutral',
+  },
+};
 
 export interface ResolvedSourceRefLink {
   type: 'external' | 'anchor';

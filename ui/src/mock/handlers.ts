@@ -38,6 +38,11 @@ import type {
   FindingHistoryResponse,
   TransitionFindingRequest,
   FindingStatus,
+  VerificationChecksResponse,
+  VerificationRunsResponse,
+  VerificationRequest,
+  ListVerificationsParams,
+  VerificationRun,
 } from '../api/types';
 import { ApiError } from '../api/client';
 import { buildBudgetFromPolicy } from '../utils/campaignStats';
@@ -589,5 +594,150 @@ export const mockHandlers = {
     const cloned = JSON.parse(JSON.stringify(found)) as Finding;
     idempotencyStore.set(storeKey, { fingerprint, response: cloned });
     return JSON.parse(JSON.stringify(cloned)) as Finding;
+  },
+
+  async listVerificationChecks(findingId: string): Promise<VerificationChecksResponse> {
+    await new Promise((r) => setTimeout(r, 80));
+    const found = findings.find((f) => f.finding_id === findingId);
+    if (!found) {
+      throw makeError(404, 'INPUT_INVALID', `Finding ${findingId} not found`, 'FIX_INPUT');
+    }
+    return {
+      items: [
+        {
+          check_id: 'cve-2021-41773-traversal',
+          title: 'Apache HTTP Server 2.4.49 Path Traversal (L1)',
+          class: 'L1',
+          lab_only: true,
+          available: true,
+        },
+        {
+          check_id: 'config.http.version-header',
+          title: 'HTTP Server Version Header (E1)',
+          class: 'E1',
+          lab_only: false,
+          available: false,
+          unavailable_reason: 'Chưa được duyệt trong AEGIS_VERIFY_APPROVALS',
+        },
+      ],
+    };
+  },
+
+  async listVerifications(
+    findingId: string,
+    params?: ListVerificationsParams
+  ): Promise<VerificationRunsResponse> {
+    await new Promise((r) => setTimeout(r, 80));
+    const found = findings.find((f) => f.finding_id === findingId);
+    if (!found) {
+      throw makeError(404, 'INPUT_INVALID', `Finding ${findingId} not found`, 'FIX_INPUT');
+    }
+    if (findingId === '01934f6a-0000-7000-8000-00000000f101') {
+      const sampleRun: VerificationRun = {
+        verification_id: '01934f6a-0000-7000-8000-00000000v101',
+        finding_id: findingId,
+        campaign_id: mockFindingCampaignMap[findingId] || '01934f6a-0000-7000-8000-00000000c001',
+        job_id: '01934f6a-0000-7000-8000-00000000j101',
+        check_id: 'cve-2021-41773-traversal',
+        check_class: 'L1',
+        network_profile: 'lab',
+        check_pack_sha256: 'a'.repeat(64),
+        target: {
+          asset_id: found.asset_id,
+          canonical_key: found.asset_key,
+          address: '10.114.53.31',
+          port: 80,
+        },
+        controls: [
+          {
+            role: 'patched_twin',
+            address: '10.114.53.32',
+            port: 80,
+            asset_id: null,
+          },
+        ],
+        outcome: 'NOT_REPRODUCED',
+        matched: {
+          positive: false,
+          control_a: false,
+          control_b: false,
+          discriminating: true,
+          reason: 'Positive target did not return canary marker; patched twin did not match.',
+        },
+        requests_sent: 4,
+        request_cap: 4,
+        evidence: {
+          positive: '01934f6a-0000-7000-8000-00000000e004',
+          control_a: '01934f6a-0000-7000-8000-00000000e099',
+          control_b: null,
+        },
+        transition_seq: null,
+        requested_by: { kind: 'operator', id: 'op-mock-1' },
+        decided_by: { kind: 'module', id: 'M21' },
+        started_at: '2026-11-20T08:30:00Z',
+        finished_at: '2026-11-20T08:30:05Z',
+      };
+      const limit = params?.limit ?? 50;
+      return { items: [sampleRun].slice(0, limit) };
+    }
+    return { items: [] };
+  },
+
+  async requestVerification(
+    findingId: string,
+    payload: VerificationRequest,
+    idempotencyKey: string
+  ): Promise<ScanJob> {
+    await new Promise((r) => setTimeout(r, 80));
+    const found = findings.find((f) => f.finding_id === findingId);
+    if (!found) {
+      throw makeError(404, 'INPUT_INVALID', `Finding ${findingId} not found`, 'FIX_INPUT');
+    }
+    const storeKey = `verify:${findingId}:${idempotencyKey}`;
+    const fingerprint = JSON.stringify(payload);
+    const prev = idempotencyStore.get(storeKey);
+    if (prev) {
+      if (prev.fingerprint === fingerprint) {
+        return JSON.parse(JSON.stringify(prev.response)) as ScanJob;
+      }
+      throw makeError(
+        409,
+        'IDEMPOTENCY_CONFLICT',
+        'Idempotency-Key was already used with a different request body',
+        'FIX_INPUT'
+      );
+    }
+    const history = findingHistoryMap[findingId] || { runs: [], transitions: [], assessments: [] };
+    const currentSeq = history.transitions.reduce((max, t) => Math.max(max, t.seq), 0);
+    if (payload.expected_seq !== currentSeq) {
+      throw makeError(
+        409,
+        'INPUT_INVALID',
+        `expected_seq ${payload.expected_seq} is stale; current transition seq is ${currentSeq}`,
+        'RETRY',
+        '/expected_seq'
+      );
+    }
+    if (payload.check_id !== 'cve-2021-41773-traversal') {
+      throw makeError(
+        403,
+        'POLICY_DENIED',
+        `Check ${payload.check_id} is not approved for this campaign profile`,
+        'FIX_INPUT'
+      );
+    }
+    const job: ScanJob = {
+      ...mockJobs[0],
+      job_id: '01934f6a-0000-7000-8000-00000000j999',
+      campaign_id: mockFindingCampaignMap[findingId] || '01934f6a-0000-7000-8000-00000000c001',
+      capability: 'verify.check',
+      provider: 'nuclei-verify',
+      priority: 50,
+      depends_on: [],
+      status: 'QUEUED',
+      created_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    };
+    idempotencyStore.set(storeKey, { fingerprint, response: job });
+    return JSON.parse(JSON.stringify(job)) as ScanJob;
   },
 };
