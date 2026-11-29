@@ -648,6 +648,8 @@ def test_campaign_list_and_detail_return_counters_and_budget(dsn: str, client: T
         "network_profile": "lab",
         "max_parallel_jobs": 2,
         "max_duration_hours": 10,
+        # this campaign seeds a Subfinder job, which M05 bounds by the per-host rate cap (item 95).
+        "rate_limits": {"requests_per_second_per_host": 5},
         "budget": {
             "max_llm_cost_usd": 5.0,
             "max_llm_tokens": 2000,

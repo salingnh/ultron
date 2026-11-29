@@ -61,6 +61,7 @@ from aegis.m01_campaign.audit import record_audit
 from aegis.m05_registry.canonical import job_fingerprint, sha256_hex
 from aegis.m05_registry.caps import (
     CampaignPolicy,
+    apply_rate_limit_from_cap,
     check_campaign_address_budget,
     check_campaign_caps,
     merge_input,
@@ -446,6 +447,10 @@ class PostgresJobService:
                         "internet task without it"
                         + (f": {platform_error}" if platform_error else ""),
                     )
+            # An omitted rate_limit is derived from the campaign cap here, so the signed input the
+            # runner renders is bounded by the RoE for a live model too (it comes before the cap
+            # check and before the input is signed/stored, so a retry reuses the same value).
+            merged_input = apply_rate_limit_from_cap(record, merged_input, policy=campaign)
             check_campaign_caps(
                 conn,
                 policy=campaign,
