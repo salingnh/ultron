@@ -28,6 +28,9 @@ health_state=$(podman inspect --format '{{if .State.Health}}{{.State.Health.Stat
 log "project $PROJECT  container $CONTAINER  state $status  health $health_state"
 log "loopback $BASE_URL  image ${AEGIS_LLM_GATEWAY_IMAGE#*:}"
 
+if container_dead_but_running "$CONTAINER"; then
+  die "$(stack_ghost_line "$CONTAINER")"
+fi
 if ! container_running; then
   podman logs --tail 20 "$CONTAINER" >&2 || true
   die "the container is not running"

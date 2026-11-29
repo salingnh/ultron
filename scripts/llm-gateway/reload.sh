@@ -35,7 +35,7 @@ if ! container_running; then
 fi
 
 log "recreating $CONTAINER with the edited configuration (ultron keeps running)"
-compose up -d --force-recreate gateway
+compose_up --force-recreate gateway
 record_gateway_stack_identity
 wait_ready 240
 

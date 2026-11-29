@@ -38,11 +38,11 @@ require_disk_space "$storage_root"
 log "compose project $DEV_PROJECT: starting"
 # Temporal needs its schema before it starts. The order is kept here: podman-compose does not wait
 # for a one-shot service to complete, or notice that it failed.
-compose up -d pg
+compose_up pg
 wait_healthy 300 "$PG_CONTAINER"
 log "temporal: creating or updating its schema (temporal-sql-tool)"
 temporal_admin setup-schema.sh
-compose up -d
+compose_up
 
 wait_healthy 300 "$PG_CONTAINER" "$SEAWEEDFS_CONTAINER" "$NEO4J_CONTAINER" "$TEMPORAL_CONTAINER"
 log "temporal: waiting for cluster health, registering the default namespace"

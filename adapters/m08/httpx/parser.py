@@ -200,6 +200,15 @@ def _emit_response_observations(
     if headers:
         observations.append(_observation(application_key, "http.headers", headers, HTTP_CONFIDENCE))
     technologies = _technologies(record)
+    product, origin = _product_with_origin(record)
+    if product is not None and origin == "cpe_filled":
+        # Item 96: the tool named the product only in a versionless CPE and the response itself
+        # printed the version that filled it. That is the same claim `service.product` makes, so the
+        # technology list carries it too (Tomcat is the case: `-tech-detect` has no entry). This
+        # enrichment is on the base response, where the application's http.technology lives.
+        filled = f"{product['product'].lower()}:{product['version']}"
+        if len(technologies) < MAX_TECHNOLOGIES and filled not in technologies:
+            technologies.append(filled)
     if technologies:
         observations.append(
             _observation(application_key, "http.technology", technologies, HTTP_CONFIDENCE)
@@ -232,7 +241,7 @@ def _service_product(
         (record, OBSERVED_ON_MISSING_PATH) for _line, record in records if record is not base_record
     ]
     for record, observed_on in ordered:
-        product = _product(record)
+        product, _origin = _product_with_origin(record)
         if product is not None:
             return {**product, "observed_on": observed_on}
     return None
@@ -456,8 +465,16 @@ def _timestamp(value: Any, line_number: int, field: str) -> str | None:
     return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _product(record: dict[str, Any]) -> dict[str, Any] | None:
-    """`{product, version, cpe}` from the first CPE with a concrete version, else None."""
+def _product_with_origin(
+    record: dict[str, Any],
+) -> tuple[dict[str, Any] | None, str | None]:
+    """`({product, version, cpe}, origin)` of the product claim, if the response supports one.
+
+    The origin is `cpe_filled` only when the product came from a versionless CPE whose version the
+    response itself printed (the one path the caller also adds to `http.technology`). Every other
+    product claim - a versioned CPE, a versioned `tech` entry, or a reviewed header/title/body
+    marker - returns a non-`cpe_filled` origin and is left out of the technology list.
+    """
     raw = record.get("cpe")
     for entry in raw if isinstance(raw, list) else []:
         if not isinstance(entry, dict):
@@ -470,11 +487,14 @@ def _product(record: dict[str, Any]) -> dict[str, Any] | None:
         normalised = _normalise_version(version) if version not in {"", "*", "-"} else None
         if not normalised or not _CPE_PART.match(product):
             continue
-        return {
-            "product": product.lower(),
-            "version": normalised,
-            "cpe": ":".join(parts[:13]),
-        }
+        return (
+            {
+                "product": product.lower(),
+                "version": normalised,
+                "cpe": ":".join(parts[:13]),
+            },
+            "cpe",
+        )
     printed = _printed_versions(record)
     if raw:
         for entry in raw if isinstance(raw, list) else []:
@@ -487,12 +507,18 @@ def _product(record: dict[str, Any]) -> dict[str, Any] | None:
             printed_version = printed.get(product)
             if printed_version is None:
                 continue
-            return {
-                "product": product,
-                "version": printed_version,
-                "cpe": f"cpe:2.3:a:{vendor}:{product}:{printed_version}:*:*:*:*:*:*:*",
-            }
-    return _product_from_technology(record)
+            return (
+                {
+                    "product": product,
+                    "version": printed_version,
+                    "cpe": f"cpe:2.3:a:{vendor}:{product}:{printed_version}:*:*:*:*:*:*:*",
+                },
+                "cpe_filled",
+            )
+    technology = _product_from_technology(record)
+    if technology is not None:
+        return technology, "technology"
+    return None, None
 
 
 def _printed_versions(record: dict[str, Any]) -> dict[str, str]:

@@ -29,7 +29,7 @@ other:*)
 *)
   generate_lab_tls
   log "compose project $LAB_PROJECT: starting (network $LAB_NETWORK, internal only, no published ports)"
-  compose up -d
+  compose_up
   ;;
 esac
 

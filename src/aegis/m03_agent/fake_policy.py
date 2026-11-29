@@ -27,10 +27,12 @@ The demo it drives (card G1.2c, G1.5c, G1.6a, G1.6b):
    `depends_on = [<the enumerate job id>]` (DNSx after Subfinder);
 3. an objective that asks for services/ports -> `network.discover_services` on the `ip:` refs the
    resolution recorded, with `depends_on = [<the resolve job id>]` (naabu after DNSx);
-4. G1.6b: services the bundle reports as open (`net.port_state` = open, written by the port
-   scanner) -> `service.fingerprint` on **every** open service, with their ports (fingerprintx);
-5. G1.6b: services the bundle reports as `service.protocol` http/https -> `web.probe_http` on
-   them, with `depends_on = [<the fingerprint job id>]` (httpx);
+4. services the bundle's complete inventory reports as open -> `service.fingerprint` on **every**
+   one without a result, with their ports (fingerprintx);
+5. G1.6b: every open service without a fingerprint result -> `service.fingerprint`; then every
+   http(s) service without a probe result -> `web.probe_http`, with `depends_on = [<a fingerprint
+   job id>]` (httpx). Targets come from the bundle's complete `services` inventory, never from the
+   observation window (`bundle.observations` is a bounded slice: it is the bug item 96 fixed);
 6. MVP plug & play: HTTPS endpoints the bundle reports (`service.protocol` https, or an
    `app:https://…` the HTTP probe recorded with its certificate) -> `tls.fingerprint` on them when
    the objective asks for TLS/certificate data, with `depends_on` = the http probe job (tlsx);
@@ -39,8 +41,9 @@ The demo it drives (card G1.2c, G1.5c, G1.6a, G1.6b):
 
 A campaign may also start from **address** seeds instead of a domain (the vulnlab cases do): there
 is nothing to enumerate or resolve, so the same objective that asks for services starts at the port
-step on those addresses. Steps 4 and 5 read observations, never a list: a service is fingerprinted
-because the bundle says it is open, not because a fixture knows the lab.
+step on those addresses. Steps 4 and 5 read the bundle's `services` inventory, never a list: a
+service is fingerprinted because the campaign's rows say it is open, not because a fixture knows
+the lab - and never because it happened to be inside the observation window.
 
 The service step is gated on the *objective text*, the one thing a live model reads that the
 generated bundle carries verbatim. `make demo-g1` keeps its two-job chain (its objective names
@@ -232,28 +235,28 @@ def _observation_value(item: Any) -> Any:
         return str(raw)
 
 
-def open_services(bundle: ContextBundle) -> list[str]:
-    """Canonical keys of the services the bundle reports as open (`net.port_state` = open)."""
-    keys = {
-        subject
-        for predicate, subject, value in bundle_observations(bundle)
-        if predicate == "net.port_state"
-        and subject.startswith("service:")
-        and str(value).lower() == "open"
-    }
-    return sorted(keys)
+def bundle_services(bundle: ContextBundle) -> list[dict[str, Any]]:
+    """The campaign's complete open-service inventory, as `context-bundle.v2.services` carries it.
 
-
-def http_services(bundle: ContextBundle) -> list[str]:
-    """Canonical keys of the services whose `service.protocol` is http or https."""
-    keys = {
-        subject
-        for predicate, subject, value in bundle_observations(bundle)
-        if predicate == "service.protocol"
-        and subject.startswith("service:")
-        and str(value).lower() in HTTP_PROTOCOLS
-    }
-    return sorted(keys)
+    This is the only target source for `service.fingerprint` and `web.probe_http`: the observation
+    window is capped (30) and paginated (20 from the graph), so deriving a work list from it
+    silently drops services (the item 96 defect). A service with `fingerprint == "none"` or, for
+    http(s), `probe == "none"` has no result and no recorded failure yet.
+    """
+    return [
+        {
+            "key": str(item.key),
+            "protocol": str(item.protocol),
+            "fingerprint": str(item.fingerprint),
+            # `Id` is a contract RootModel (`plain`); `str()` would give "root='<uuid>'".
+            "fingerprint_job_id": (
+                None if item.fingerprint_job_id is None else str(plain(item.fingerprint_job_id))
+            ),
+            "probe": str(item.probe),
+            "probe_job_id": (None if item.probe_job_id is None else str(plain(item.probe_job_id))),
+        }
+        for item in (bundle.services or ())
+    ]
 
 
 def https_services(bundle: ContextBundle) -> list[str]:
@@ -495,11 +498,12 @@ class ScriptedLabPolicy:
             if resolved:
                 call["depends_on"] = [resolved[0][1]]
             return self._tool_call(request, DISCOVER, ["network-discover-services"], call)
-        fingerprinted = [job for job in jobs if job[0] == FINGERPRINT]
-        probed = [job for job in jobs if job[0] == PROBE_HTTP]
-        services = open_services(bundle)
-        if services and not fingerprinted:
-            targets = services[:100]
+        services = bundle_services(bundle)
+        # The ledger's `pending_job_ids` already made this session wait when a job is in flight, so
+        # "none" here means no job ever named the service: the complete inventory says which ones.
+        to_fingerprint = [item for item in services if item["fingerprint"] == "none"]
+        if to_fingerprint:
+            targets = [item["key"] for item in to_fingerprint][:100]
             return self._tool_call(
                 request,
                 FINGERPRINT,
@@ -515,9 +519,13 @@ class ScriptedLabPolicy:
                     "priority": 55,
                 },
             )
-        http = http_services(bundle)
-        if http and fingerprinted and not probed:
-            targets = http[:100]
+        to_probe = [
+            item
+            for item in services
+            if item["protocol"].lower() in HTTP_PROTOCOLS and item["probe"] == "none"
+        ]
+        if to_probe:
+            targets = [item["key"] for item in to_probe][:100]
             probe: dict[str, Any] = {
                 "input": {
                     "targets": targets,
@@ -531,8 +539,12 @@ class ScriptedLabPolicy:
                 ),
                 "priority": 50,
             }
-            if fingerprinted[0][1]:
-                probe["depends_on"] = [fingerprinted[0][1]]
+            fingerprint_job = next(
+                (item["fingerprint_job_id"] for item in services if item["fingerprint_job_id"]),
+                None,
+            )
+            if fingerprint_job:
+                probe["depends_on"] = [fingerprint_job]
             return self._tool_call(request, PROBE_HTTP, ["web-probe"], probe)
         tls = [job for job in jobs if job[0] == TLS_FINGERPRINT]
         https = https_services(bundle)
@@ -552,9 +564,22 @@ class ScriptedLabPolicy:
                 ),
                 "priority": 45,
             }
-            if probed and probed[0][1]:
-                fingerprint_tls["depends_on"] = [probed[0][1]]
+            probe_job = next(
+                (item["probe_job_id"] for item in services if item["probe_job_id"]),
+                None,
+            )
+            if probe_job:
+                fingerprint_tls["depends_on"] = [probe_job]
             return self._tool_call(request, TLS_FINGERPRINT, ["tls-fingerprint"], fingerprint_tls)
+        if services:
+            return self._decision(
+                request,
+                "stop",
+                "every open service has a fingerprint result (or a recorded failure), every "
+                "http(s) service has a probe result (or a recorded failure), and every https "
+                "service has a TLS fingerprint when the objective asks for it; the campaign "
+                "objective is met",
+            )
         return self._decision(
             request,
             "stop",

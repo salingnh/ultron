@@ -345,11 +345,22 @@ compose() {
   AEGIS_VULNLAB_PROJECT="$VULNLAB_PROJECT" podman-compose "${args[@]}" "$@"
 }
 
+# Start the origins detached from the agent session (item 97), so they outlive this shell. Same
+# args as compose() plus the podman --timeout; AEGIS_VULNLAB_PROJECT is forwarded by stack_run_detached.
+compose_up() { # [compose up args...]
+  local args=(-p "$VULNLAB_PROJECT" -f "$COMPOSE_FILE" --podman-run-args "--timeout $VULNLAB_TTL_SECONDS")
+  if tunnel_enabled; then
+    args+=(--profile tunnel)
+  fi
+  AEGIS_VULNLAB_PROJECT="$VULNLAB_PROJECT" STACK_DETACH_WORKDIR="$REPO_ROOT" \
+    stack_run_detached vulnlab -- podman-compose "${args[@]}" up -d "$@"
+}
+
 container_exists() { podman container exists "$1" 2>/dev/null; }
 
-container_running() {
-  container_exists "$1" && [ "$(podman inspect --format '{{.State.Running}}' "$1")" = true ]
-}
+# "Running" means genuinely alive, not just podman's State.Running: a container whose monitor was
+# killed with an agent session stays marked Running with a dead pid (item 97, scripts/lib/stack.sh).
+container_running() { container_alive "$1"; }
 
 require_rootless() {
   if ! podman info --format '{{.Host.Security.Rootless}}' | grep -qx true; then

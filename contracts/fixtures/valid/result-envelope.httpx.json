@@ -326,6 +326,20 @@
         "observed_at": "2026-11-25T00:30:00Z"
       },
       {
+        "subject": "app:http://10.114.53.212:8080",
+        "predicate": "http.technology",
+        "value": [
+          "tomcat:9.0.30"
+        ],
+        "confidence": 1.0,
+        "evidence_refs": [
+          {
+            "local_ref": "raw"
+          }
+        ],
+        "observed_at": "2026-11-25T00:30:00Z"
+      },
+      {
         "subject": "service:10.114.53.212:8080/tcp",
         "predicate": "service.product",
         "value": {
