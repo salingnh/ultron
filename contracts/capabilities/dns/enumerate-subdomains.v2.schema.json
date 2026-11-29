@@ -39,10 +39,11 @@
       "default": 10000
     },
     "concurrency": {
-      "description": "Số đơn vị thực thi song song provider được dùng (Subfinder -t). Trần là budget.maxConcurrency của manifest đã pin; yêu cầu lớn hơn trả POLICY_DENIED. Vắng = mặc định của provider, vẫn chịu trần đó.",
+      "description": "Số đơn vị thực thi song song provider được dùng (Subfinder -t). Trần là budget.maxConcurrency của manifest đã pin; yêu cầu lớn hơn trả POLICY_DENIED. Vắng = `default` của schema (4, đúng bằng trần đó), vẫn chịu trần.",
       "type": "integer",
       "minimum": 1,
-      "maximum": 64
+      "maximum": 64,
+      "default": 4
     },
     "rate_limit": {
       "description": "Trần request/giây provider gửi tới nguồn thụ động (Subfinder -rl). Trần là rate_limits.requests_per_second_per_host của snapshot campaign đã pin; yêu cầu lớn hơn trả POLICY_DENIED.",

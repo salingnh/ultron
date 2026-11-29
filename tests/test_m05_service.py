@@ -123,8 +123,16 @@ def test_acceptance_writes_decision_job_dependencies_and_a_verifiable_task() -> 
         assert decision[0] == "dns.enumerate_subdomains" and decision[1] == "subfinder"
         assert decision[2] == "approved"
         # README:89 - the decision approves the *merged* input, and the job stores the same one.
+        # M05 now merges the schema `default`s too: `concurrency` (4, = the pinned
+        # budget.maxConcurrency) and `max_results` (10000). `rate_limit` has no static default - its
+        # cap is the campaign snapshot, derived separately.
         merged = decision[3]
-        assert merged == {"targets": [campaign.seed_domain], "recursive": False}
+        assert merged == {
+            "targets": [campaign.seed_domain],
+            "recursive": False,
+            "concurrency": 4,
+            "max_results": 10000,
+        }
         assert decision[4] == job["targets"]
         assert decision[5] == [], (
             "every target is a keyword-capable seed, so the projection is empty"

@@ -30,8 +30,8 @@ class EnumerateSubdomains(BaseModel):
         description="Trần số kết quả adapter giữ lại sau khi thu thập. Giới hạn này thuộc schema, không thuộc budget thực thi; vượt quá giới hạn schema là INPUT_INVALID.",
     )
     concurrency: conint(ge=1, le=64) | None = Field(
-        None,
-        description="Số đơn vị thực thi song song provider được dùng (Subfinder -t). Trần là budget.maxConcurrency của manifest đã pin; yêu cầu lớn hơn trả POLICY_DENIED. Vắng = mặc định của provider, vẫn chịu trần đó.",
+        4,
+        description="Số đơn vị thực thi song song provider được dùng (Subfinder -t). Trần là budget.maxConcurrency của manifest đã pin; yêu cầu lớn hơn trả POLICY_DENIED. Vắng = `default` của schema (4, đúng bằng trần đó), vẫn chịu trần.",
     )
     rate_limit: confloat(le=1000.0, gt=0.0) | None = Field(
         None,
