@@ -1,10 +1,74 @@
 {
   "captures": {
+    "e1/cert-control-a.json": "049031b980fe3e250ad1f12cc181103ef132ca27c245969a05087ed06daa1467",
+    "e1/cert-control-b.json": "1e8cd58c5ab57318b2a9ed568474905aa15acc1d0f60d51aa00656954b97569c",
+    "e1/cert-positive.json": "904837a25eedfb75b0f76abe64c4cfbaa5f3d93de58bc8cc6af5c289de05f4e9",
+    "e1/hdr-catchall-evil.json": "ddf5ee1f76e6d2733f7701b2a95772f74cb225f53ca9504cd87d650dc2546c41",
+    "e1/hdr-catchall-plain.json": "8ef53db0a79654c4c57a25c717044d4a359afcc1e02229dd3d2ab5a3951417fa",
+    "e1/hdr-control-a.json": "6e99ea09ab4933954bcaacc8a66789fbf9c24f4fab905c4d90f8fa087bc59b41",
+    "e1/hdr-control-b.json": "4e2c8e7725275f3ffe12808670fc890d8ff3e40e5363ece2dfdcaba8b6ab6444",
+    "e1/hdr-positive.json": "ed8c4126e274df561dd7a03554d03fae8b1eaf91b3a30fded55da677d4976dca",
+    "e1/list-catchall-evil.json": "8fa61076cd6cf69a5c5e0b5cc6c6c91540e534b11c955618b841588529aff6d7",
+    "e1/list-catchall-plain.json": "728fc14c155d1baa5f11233473b8bf488f5892bd3709d05d2a17993672beec78",
+    "e1/list-control-a.json": "00651ccb019319216994c63670f24b71caf411bf16410623d253a4166e57f384",
+    "e1/list-control-b.json": "0b1ef05217e2e794f25c719c38d6ef94101becdf2da8933b859e3d3e7eb027ca",
+    "e1/list-positive.json": "8591653fdce2e272934721e945539b9a1a4f34efe2778f8eee3d610056af41d9",
+    "e1/ss-control-a.json": "6cc1ea0bf03d12e45551b8b48fc7c017c8fbdadd6564898e3e7c9d2f5c6520ff",
+    "e1/ss-control-b.json": "9aa8d783d435728fd1e06cb7ffa2a21e5b24da877626caf6da52d6e56ced9772",
+    "e1/ss-positive.json": "b4bb6f471e5f8f010ad92a47c89a9db3d64f6abcf1337d01a2d09dcb7b72874b",
+    "e1/tls-control-a.json": "36a9aef434d3218c0e5f799f5ef7f4f8146fc0dbdb231a6546e372c9856fb8cf",
+    "e1/tls-control-b.json": "7fd4c7f03d15faac02ea19bc57167aad907fd2c874feeff6ac7bc2044c9f7d8b",
+    "e1/tls-positive.json": "fa8a6bf23584a239b6147ad0e023af309427a9afbf939c01bc3d84549f138597",
     "nuclei/catchall.jsonl": "432af42400866c3e9e9a9a19bdf3f62212783bcf256b0244a2f7889b1f4b26f5",
     "nuclei/pair.jsonl": "721602aff84bdda68ea5bb78d33cb58e143c433bde2169c8999b98fb3a1e2d88",
     "nuclei/stock.jsonl": "7137cced373d9715bc8cb8cd7160d7ce6f3e5bd5b33a886310d137e9e523c4bd"
   },
+  "e1": {
+    "e1-result/certificate-expired.json": {
+      "benign": "cert-control-b",
+      "check_id": "config.tls.certificate",
+      "finding": {},
+      "positive": "cert-positive",
+      "twin": "cert-control-a"
+    },
+    "e1-result/certificate-self-signed.json": {
+      "benign": "ss-control-b",
+      "check_id": "config.tls.certificate",
+      "finding": {},
+      "positive": "ss-positive",
+      "twin": "ss-control-a"
+    },
+    "e1-result/directory-listing.json": {
+      "benign": "list-control-b",
+      "check_id": "config.http.directory-listing",
+      "finding": {},
+      "positive": "list-positive",
+      "twin": "list-control-a"
+    },
+    "e1-result/tls-deprecated.json": {
+      "benign": "tls-control-b",
+      "check_id": "config.tls.protocol",
+      "finding": {},
+      "positive": "tls-positive",
+      "twin": "tls-control-a"
+    },
+    "e1-result/version-header.json": {
+      "benign": "hdr-control-b",
+      "check_id": "config.http.version-header",
+      "finding": {
+        "product": "nginx",
+        "version": "1.18.0"
+      },
+      "positive": "hdr-positive",
+      "twin": "hdr-control-a"
+    }
+  },
   "results": {
+    "e1-result/certificate-expired.json": "046cf715b8250093ce80db925de672713d226f2274f391e7cf234c9c980426dd",
+    "e1-result/certificate-self-signed.json": "82edd8937035c44ab6b3792a8c92c5f86a7b5964d522da663b90a8bff91633cc",
+    "e1-result/directory-listing.json": "076619efe5a63f789da97b06eb7b6748ce70334fe21b78301db65cff2c441279",
+    "e1-result/tls-deprecated.json": "f11c454ce3064d4bc53b65aef0f83525b608f796b74d962102b91b0c4c1fc9c0",
+    "e1-result/version-header.json": "f3e0a494bade584e0c18382063cadbf11ac7fe9663aa01d51087de6c04abf5c2",
     "result/benign_matched.json": "7818a579b29aef7dd9e968e5bc6d368b44f032b43cdb4f1278bca5833e1f19e3",
     "result/catch_all.json": "e0eeb07444484314d0c8554740f57e4c45e822ffde9ed1ee497b0895af21253a",
     "result/foreign_canary.json": "3ee82fc907079e05e32d8abdc195343f8613f856104260d0a1b42a996023edd4",

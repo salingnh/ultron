@@ -12,8 +12,7 @@
     "finding_id",
     "targets",
     "ports",
-    "controls",
-    "benign_path"
+    "controls"
   ],
   "additionalProperties": false,
   "properties": {
@@ -49,13 +48,13 @@
       "$ref": "../../common/ids.v2.schema.json#/$defs/Id"
     },
     "targets": {
-      "description": "Khóa chuẩn của các target đã ký: asset của finding đứng đầu, sau đó các endpoint đối chứng (patched twin). Mỗi phần tử phải là asset/target của campaign, nếu không M05 trả POLICY_DENIED `verification_target_not_in_scope`. Tối đa 2 vì mỗi check có đúng một positive và một patched twin.",
+      "description": "Khóa chuẩn của các target đã ký: asset của finding đứng đầu, sau đó các endpoint đối chứng (patched twin). Mỗi phần tử phải là asset/target của campaign, nếu không M05 trả POLICY_DENIED `verification_target_not_in_scope`. Tối đa 3: positive, patched twin và (chỉ E1 ở lab) endpoint benign.",
       "type": "array",
       "items": {
         "$ref": "../../common/ids.v2.schema.json#/$defs/CanonicalKey"
       },
       "minItems": 1,
-      "maxItems": 2,
+      "maxItems": 3,
       "uniqueItems": true
     },
     "ports": {
@@ -67,11 +66,11 @@
         "maximum": 65535
       },
       "minItems": 1,
-      "maxItems": 2,
+      "maxItems": 3,
       "uniqueItems": true
     },
     "controls": {
-      "description": "Vai của từng endpoint đối chứng, trỏ tới một phần tử của `targets`. `benign` vắng mặt nghĩa là đối chứng âm là một path trên chính host positive (`benign_path`).",
+      "description": "Vai của từng endpoint đối chứng, trỏ tới một phần tử của `targets`. Với L1 `benign` vắng mặt: đối chứng âm là một path trên chính host positive (`benign_path`). Với E1 ở lab cả hai endpoint có mặt; E1 trên internet không có đối chứng (chỉ positive).",
       "type": "array",
       "maxItems": 2,
       "items": {
@@ -96,11 +95,30 @@
       }
     },
     "benign_path": {
-      "description": "Đường dẫn của đối chứng âm trên host positive (ví dụ một tệp không tồn tại). Adapter gán request này cho vai benign; M21 so nó với canary/đối chứng của deployment.",
+      "description": "Đường dẫn của đối chứng âm trên host positive, chỉ dùng cho check L1 (`cve-2021-41773-traversal`); bắt buộc khi check_id là check đó và bị từ chối khi có với check E1.",
       "type": "string",
       "minLength": 1,
       "maxLength": 2000,
       "pattern": "^/"
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "check_id": {
+            "const": "cve-2021-41773-traversal"
+          }
+        },
+        "required": [
+          "check_id"
+        ]
+      },
+      "then": {
+        "required": [
+          "benign_path"
+        ]
+      }
+    }
+  ]
 }

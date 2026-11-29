@@ -41,6 +41,24 @@
         "HOME": "/tmp"
       },
       "connectTimeoutMs": 1000
+    },
+    {
+      "imageDigest": "sha256:c431184429d0d7447d31507fa773ef216935b943371e4a4c1f769e763b193954",
+      "args": [],
+      "env": {
+        "HOME": "/tmp"
+      },
+      "mounts": [
+        {
+          "source": "../internet/verify",
+          "target": "/opt/verify"
+        }
+      ],
+      "verify": {
+        "pack": "../internet/verify",
+        "target": "/opt/verify",
+        "sha256": "f7554d942b59d2a7fb45c39082866dec85f0a23036f3aad39c632c48d3b352f4"
+      }
     }
   ]
 }

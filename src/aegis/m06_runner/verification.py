@@ -91,7 +91,10 @@ def check_verification(
         )
     try:
         actual = pack_sha256(pack.pack)
-        checks = load_checks(pack.pack / "templates")
+        # An E1-only pack (internet) has no templates/: the registry declares no template there,
+        # so only a pack that carries one is verified file by file.
+        templates = pack.pack / "templates"
+        checks = load_checks(templates if templates.is_dir() else None)
     except (OSError, ValueError) as error:
         raise _refuse(
             "DEPENDENCY_MISSING", f"the verification pack is unusable: {error}"

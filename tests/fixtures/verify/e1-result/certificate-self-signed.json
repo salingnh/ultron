@@ -1,0 +1,77 @@
+{
+  "check_id": "config.tls.certificate",
+  "errors": [],
+  "requests_sent": 3,
+  "schema_version": "1.0",
+  "targets": [
+    {
+      "address": "10.114.59.20",
+      "answered": true,
+      "observed": {
+        "certificate_sha256": "4069e8c61b6533019ecd596a2f3a3e23be93af12e6a50ba91e857123ef4a9a99",
+        "expired": false,
+        "issuer": "commonName=web.lab.aegis.test",
+        "negotiated_cipher": "TLS_AES_256_GCM_SHA384",
+        "negotiated_version": "TLSv1.3",
+        "not_after": "Dec 28 05:57:54 2026 GMT",
+        "not_after_epoch": 1798437474.0,
+        "not_before": "Nov 28 05:57:54 2026 GMT",
+        "self_signed": true,
+        "subject": "commonName=web.lab.aegis.test"
+      },
+      "port": 9543,
+      "requests": [
+        {
+          "path": "certificate"
+        }
+      ],
+      "role": "positive"
+    },
+    {
+      "address": "10.114.59.20",
+      "answered": true,
+      "observed": {
+        "certificate_sha256": "f6afa40a19e8473e9974a84156ddd8fde3d3be71d4c400af185b62856f75252f",
+        "expired": false,
+        "issuer": "commonName=Aegis G2-B Lab CA",
+        "negotiated_cipher": "TLS_AES_256_GCM_SHA384",
+        "negotiated_version": "TLSv1.3",
+        "not_after": "Dec 28 05:57:54 2026 GMT",
+        "not_after_epoch": 1798437474.0,
+        "not_before": "Nov 28 05:57:54 2026 GMT",
+        "self_signed": false,
+        "subject": "commonName=web.lab.aegis.test"
+      },
+      "port": 9443,
+      "requests": [
+        {
+          "path": "certificate"
+        }
+      ],
+      "role": "patched_twin"
+    },
+    {
+      "address": "10.114.59.20",
+      "answered": true,
+      "observed": {
+        "certificate_sha256": "3e63fb5b053991180c9c36f80ad93c1fa598ddc87948256b88aeca62c798cb44",
+        "expired": true,
+        "issuer": "commonName=Aegis G2-B Lab CA",
+        "negotiated_cipher": "TLS_AES_256_GCM_SHA384",
+        "negotiated_version": "TLSv1.3",
+        "not_after": "Jan  1 00:00:00 2025 GMT",
+        "not_after_epoch": 1735689600.0,
+        "not_before": "Jan  1 00:00:00 2024 GMT",
+        "self_signed": false,
+        "subject": "commonName=web.lab.aegis.test"
+      },
+      "port": 9643,
+      "requests": [
+        {
+          "path": "certificate"
+        }
+      ],
+      "role": "benign"
+    }
+  ]
+}

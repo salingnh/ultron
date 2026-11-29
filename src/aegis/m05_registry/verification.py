@@ -130,7 +130,7 @@ def _derived(
     campaign: CampaignPolicy,
     profile: str,
     check: VerificationCheck,
-    mapping: ControlMap,
+    mapping: ControlMap | None,
     finding_id: str,
 ) -> dict[str, Any]:
     finding = _finding(connection, finding_id)
@@ -165,30 +165,64 @@ def _derived(
         raise M05Error.policy_denied(
             "verification_target_not_in_scope", str(error), field="/input/targets"
         ) from error
-    controls = controls_for(mapping, check.check_id)
-    if controls is None or controls.patched_twin is None or controls.benign_path is None:
-        raise M05Error.dependency_missing(
-            f"the deployment has no control map for check {check.check_id!r}"
-        )
-    twin_key = service_key(controls.patched_twin.address, controls.patched_twin.port)
-    targets = [canonical, twin_key] if twin_key != canonical else [canonical]
+    twin: Any = None
+    benign: Any = None
+    benign_path: str | None = None
+    if check.lab_only:
+        assert mapping is not None  # the caller loads it for a lab-only check
+        controls = controls_for(mapping, check.check_id)
+        if controls is None or controls.patched_twin is None or controls.benign_path is None:
+            raise M05Error.dependency_missing(
+                f"the deployment has no control map for check {check.check_id!r}"
+            )
+        twin = controls.patched_twin
+        benign_path = controls.benign_path
+    elif profile == "lab":
+        # E1 in the lab needs both endpoints: the patched twin and a benign endpoint that must not
+        # show the condition (a third address, not the positive's path).
+        assert mapping is not None  # the caller loads it for a lab run
+        controls = controls_for(mapping, check.check_id)
+        if controls is None or controls.patched_twin is None or controls.benign is None:
+            raise M05Error.dependency_missing(
+                f"the deployment has no E1 control map for check {check.check_id!r}"
+            )
+        twin = controls.patched_twin
+        benign = controls.benign
+    # An internet E1 run has no twin at all (the pack is E1-only and the outcome is OBSERVED).
+    target_keys = [canonical]
+    control_entries: list[dict[str, str]] = []
+    ports = {port}
+    if twin is not None:
+        twin_key = service_key(twin.address, twin.port)
+        if twin_key != canonical:
+            target_keys.append(twin_key)
+        control_entries.append({"role": "patched_twin", "target": twin_key})
+        ports.add(twin.port)
+    if benign is not None:
+        benign_key = service_key(benign.address, benign.port)
+        if benign_key not in target_keys:
+            target_keys.append(benign_key)
+        control_entries.append({"role": "benign", "target": benign_key})
+        ports.add(benign.port)
     try:
         pack = pack_sha256(repository_root() / "deploy" / profile / "verify")
     except ValueError as error:
         raise M05Error.dependency_missing(
             f"the {profile} verification pack is unusable: {error}"
         ) from error
-    return {
+    document: dict[str, Any] = {
         "check_id": check.check_id,
         "check_pack_sha256": pack,
         "expected_seq": int(finding["transition_seq"]),
         "request_cap": check.request_cap,
         "finding_id": finding_id,
-        "targets": targets,
-        "ports": sorted({port, controls.patched_twin.port}),
-        "controls": [{"role": "patched_twin", "target": twin_key}],
-        "benign_path": controls.benign_path,
+        "targets": target_keys,
+        "ports": sorted(ports),
+        "controls": control_entries,
     }
+    if benign_path is not None:
+        document["benign_path"] = benign_path
+    return document
 
 
 def check_request(
@@ -223,7 +257,10 @@ def check_request(
             f"check {check.check_id!r} is lab-only; the campaign's signed profile is {profile}",
             field="/input/check_id",
         )
-    mapping = control_map if control_map is not None else cached_controls()
+    needs_controls = check.lab_only or profile == "lab"
+    mapping = None
+    if needs_controls:
+        mapping = control_map if control_map is not None else cached_controls()
     finding_id = submitted.get("finding_id")
     if not isinstance(finding_id, str):
         raise M05Error.input_invalid("finding_id is required", field="/input/finding_id")

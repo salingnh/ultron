@@ -1,0 +1,24 @@
+{
+ "check_id": "config.tls.protocol",
+ "endpoint": "10.114.59.20:443",
+ "expected": {
+  "deprecated_accepted": true
+ },
+ "started_at": 1795846612.5515115,
+ "requests_sent": 4,
+ "error": null,
+ "observed": {
+  "accepted": [
+   "TLSv1"
+  ],
+  "attempts": {
+   "TLSv1": "accepted",
+   "TLSv1.1": "refused: SSLError",
+   "TLSv1.2": "refused: SSLError",
+   "TLSv1.3": "refused: SSLError"
+  },
+  "deprecated_accepted": true
+ },
+ "matched": true,
+ "finished_at": 1795846612.571527
+}

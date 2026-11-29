@@ -1,0 +1,68 @@
+{
+  "schema_version": "2.0",
+  "event_id": "01934f6a-0000-7000-8000-00000000e009",
+  "dedup_key": "job:01934f6a-0000-7000-8000-00000000d009:envelope",
+  "job_id": "01934f6a-0000-7000-8000-00000000d009",
+  "campaign_id": "01934f6a-0000-7000-8000-000000000001",
+  "scope_id": "01934f6a-0000-7000-8000-0000000000a1",
+  "capability": "verify.check",
+  "provider": {
+    "name": "config-verify",
+    "version": "v1.0.0",
+    "adapter_version": "1.0.0",
+    "image_digest": "sha256:c431184429d0d7447d31507fa773ef216935b943371e4a4c1f769e763b193954"
+  },
+  "policy_version": "roe-1",
+  "status": "succeeded",
+  "coverage": {
+    "subjects": [
+      "service:10.114.59.20:443/tcp",
+      "service:10.114.59.20:4433/tcp",
+      "service:10.114.59.20:4443/tcp"
+    ],
+    "complete": true
+  },
+  "results": {
+    "assets": [],
+    "observations": [],
+    "relationships": [],
+    "findings": []
+  },
+  "evidence": [
+    {
+      "local_ref": "raw",
+      "sha256": "f11c454ce3064d4bc53b65aef0f83525b608f796b74d962102b91b0c4c1fc9c0",
+      "uri": "s3://evidence/01934f6a-0000-7000-8000-000000000001/01934f6a-0000-7000-8000-00000000d009/f11c454ce3064d4bc53b65aef0f83525b608f796b74d962102b91b0c4c1fc9c0",
+      "size_bytes": 1954,
+      "media_type": "application/x-ndjson",
+      "classification": "INTERNAL",
+      "kind": "raw_output"
+    }
+  ],
+  "errors": [],
+  "provenance": {
+    "input_fingerprint": "b4f5cd88614428e135a735c2ad5fcd0b3ab8cf538e288267960c5403ac9c931c",
+    "started_at": "2026-11-28T00:00:00Z",
+    "finished_at": "2026-11-28T00:00:05Z",
+    "seed_targets": [
+      {
+        "canonical_key": "service:10.114.59.20:443/tcp"
+      },
+      {
+        "canonical_key": "service:10.114.59.20:4443/tcp"
+      },
+      {
+        "canonical_key": "service:10.114.59.20:4433/tcp"
+      }
+    ],
+    "exit_code": 0
+  },
+  "trace": {
+    "trace_id": "ffffffffffffffffffffffffffffffff",
+    "campaign_id": "01934f6a-0000-7000-8000-000000000001",
+    "job_id": "01934f6a-0000-7000-8000-00000000d009",
+    "capability_id": "verify.check",
+    "provider_version": "v1.0.0",
+    "policy_version": "roe-1"
+  }
+}

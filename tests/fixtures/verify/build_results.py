@@ -33,6 +33,7 @@ from adapters.m21.nuclei_verify.parser import result_document  # noqa: E402
 
 PACK_SHA = "0" * 64  # the result document echoes the task's pack pin; the replay does not check it
 CHECK = "cve-2021-41773-traversal"
+E1_TASKS_KEY = "e1"
 CANARY_PATH = "/static/.%2e/.%2e/srv/canary/canary.txt"
 BENIGN_PATH = "/static/.%2e/.%2e/srv/canary/absent.txt"
 
@@ -114,8 +115,132 @@ def _capture(captures: tuple[str, ...], keep: tuple[str, ...] | None) -> bytes:
     return b"\n".join(chunks) + b"\n"
 
 
+#: E1 cases: (check, positive, twin, benign) recordings from the feasibility lab. The recorded
+#: `observed` values are converted to the verifier's raw shape (RFC 4514 names, the contract's
+#: `certificate_sha256`, `accepted_versions`); nothing is re-measured.
+E1_CASES: dict[str, tuple[str, str, str, str, dict[str, Any]]] = {
+    "certificate-expired": (
+        "config.tls.certificate",
+        "cert-positive",
+        "cert-control-a",
+        "cert-control-b",
+        {},
+    ),
+    "certificate-self-signed": (
+        "config.tls.certificate",
+        "ss-positive",
+        "ss-control-a",
+        "ss-control-b",
+        {},
+    ),
+    "tls-deprecated": ("config.tls.protocol", "tls-positive", "tls-control-a", "tls-control-b", {}),
+    "version-header": (
+        "config.http.version-header",
+        "hdr-positive",
+        "hdr-control-a",
+        "hdr-control-b",
+        {"product": "nginx", "version": "1.18.0"},
+    ),
+    "directory-listing": (
+        "config.http.directory-listing",
+        "list-positive",
+        "list-control-a",
+        "list-control-b",
+        {},
+    ),
+}
+
+
+def _endpoint(record: dict[str, Any]) -> tuple[str, int]:
+    address, _, port = str(record["endpoint"]).rpartition(":")
+    return address, int(port)
+
+
+def _observed(check: str, record: dict[str, Any]) -> dict[str, Any]:
+    observed = dict(record.get("observed") or {})
+    if check == "config.tls.certificate":
+        subject = observed.pop("subject", None)
+        issuer = observed.pop("issuer", None)
+        checksum = observed.pop("sha256", None)
+        return {
+            **observed,
+            "subject": _name(subject),
+            "issuer": _name(issuer),
+            "certificate_sha256": checksum,
+        }
+    if check == "config.tls.protocol":
+        attempts = observed.get("attempts") or {}
+        accepted = [
+            name.replace("TLSv1_1", "TLSv1.1")
+            for name in ("TLSv1", "TLSv1.1", "TLSv1.2", "TLSv1.3")
+            if attempts.get(name) == "accepted"
+        ]
+        return {"accepted_versions": accepted, "attempts": attempts}
+    if check == "config.http.version-header":
+        return {
+            "status": observed.get("status"),
+            "server": observed.get("server"),
+            "x_powered_by": observed.get("x_powered_by"),
+            "product": observed.get("product"),
+            "version": observed.get("version"),
+        }
+    return {
+        "status": observed.get("status"),
+        "listing": observed.get("listing"),
+        "files": observed.get("files") or [],
+    }
+
+
+def _name(value: Any) -> str:
+    if not value:
+        return ""
+    parts: list[str] = []
+    for rdn in value:
+        for key, item in rdn:
+            parts.append(f"{key}={item}")
+    return ",".join(parts)
+
+
+def _e1_raw(check: str, positive: str, twin: str, benign: str) -> dict[str, Any]:
+    roles = (("positive", positive), ("patched_twin", twin), ("benign", benign))
+    targets = []
+    requests_sent = 0
+    for role, name in roles:
+        record = json.loads((ROOT / "e1" / f"{name}.json").read_text(encoding="utf-8"))
+        address, port = _endpoint(record)
+        observed = _observed(check, record)
+        requests = (
+            [{"path": f"tls:{index}"} for index in range(4)]
+            if check == "config.tls.protocol"
+            else [{"path": "certificate" if check == "config.tls.certificate" else "/"}]
+        )
+        requests_sent += len(requests)
+        targets.append(
+            {
+                "role": role,
+                "address": address,
+                "port": port,
+                "answered": True,
+                "requests": requests,
+                "observed": observed,
+            }
+        )
+    return {
+        "schema_version": "1.0",
+        "check_id": check,
+        "targets": targets,
+        "requests_sent": requests_sent,
+        "errors": [],
+    }
+
+
 def build() -> dict[Path, bytes]:
     written: dict[Path, bytes] = {}
+    for name, (check, positive, twin, benign, _f) in E1_CASES.items():
+        raw = _e1_raw(check, positive, twin, benign)
+        written[ROOT / "e1-result" / f"{name}.json"] = (
+            json.dumps(raw, indent=2, sort_keys=True) + "\n"
+        ).encode()
     for name, (captures, task_document, keep) in CASES.items():
         document = result_document(_capture(captures, keep), task_document)
         written[ROOT / "result" / f"{name}.json"] = (
@@ -124,6 +249,18 @@ def build() -> dict[Path, bytes]:
     index: dict[str, Any] = {"captures": {}, "results": {}, "task": {}}
     for path in sorted((ROOT / "nuclei").glob("*.jsonl")):
         index["captures"][f"nuclei/{path.name}"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    for path in sorted((ROOT / "e1").glob("*.json")):
+        index["captures"][f"e1/{path.name}"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    for name, (check, positive, twin, benign, facts) in E1_CASES.items():
+        key = f"e1-result/{name}.json"
+        index["results"][key] = hashlib.sha256(written[ROOT / key]).hexdigest()
+        index.setdefault("e1", {})[key] = {
+            "check_id": check,
+            "positive": positive,
+            "twin": twin,
+            "benign": benign,
+            "finding": facts,
+        }
     for name, (captures, task_document, _keep) in CASES.items():
         key = f"result/{name}.json"
         index["results"][key] = hashlib.sha256(

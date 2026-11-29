@@ -206,11 +206,11 @@ def test_a_silent_target_is_not_a_negative() -> None:
     assert "did not answer" in decision.reason
 
 
-def test_an_oracle_without_an_implementation_is_refused_by_name() -> None:
-    # The E1 oracles arrive with the config-verify provider (slice S4); until then a config check
-    # raises by name instead of producing a weaker verdict.
+def test_an_unknown_oracle_is_refused_by_name() -> None:
+    # The decision never guesses: an oracle the registry names but no code implements raises by
+    # name instead of producing a weaker verdict.
     expectation = _expectation("verified")
-    with pytest.raises(oracle.OracleError, match="not implemented"):
+    with pytest.raises(oracle.OracleError, match="unknown E1 oracle"):
         oracle._e1(_document("verified"), expectation)
 
 

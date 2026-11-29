@@ -1,0 +1,58 @@
+{
+  "check_id": "config.http.directory-listing",
+  "errors": [],
+  "requests_sent": 3,
+  "schema_version": "1.0",
+  "targets": [
+    {
+      "address": "10.114.59.20",
+      "answered": true,
+      "observed": {
+        "files": [
+          "aegis-canary-785a1a04cb0431695f06d905821eb00c.txt"
+        ],
+        "listing": true,
+        "status": 200
+      },
+      "port": 8000,
+      "requests": [
+        {
+          "path": "/"
+        }
+      ],
+      "role": "positive"
+    },
+    {
+      "address": "10.114.59.20",
+      "answered": true,
+      "observed": {
+        "files": [],
+        "listing": false,
+        "status": 200
+      },
+      "port": 8001,
+      "requests": [
+        {
+          "path": "/"
+        }
+      ],
+      "role": "patched_twin"
+    },
+    {
+      "address": "10.114.59.20",
+      "answered": true,
+      "observed": {
+        "files": [],
+        "listing": true,
+        "status": 200
+      },
+      "port": 8002,
+      "requests": [
+        {
+          "path": "/"
+        }
+      ],
+      "role": "benign"
+    }
+  ]
+}

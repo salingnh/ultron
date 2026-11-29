@@ -59,22 +59,22 @@ class Check(BaseModel):
     )
     targets: list[ids_v2_schema.CanonicalKey] = Field(
         ...,
-        description="Khóa chuẩn của các target đã ký: asset của finding đứng đầu, sau đó các endpoint đối chứng (patched twin). Mỗi phần tử phải là asset/target của campaign, nếu không M05 trả POLICY_DENIED `verification_target_not_in_scope`. Tối đa 2 vì mỗi check có đúng một positive và một patched twin.",
-        max_length=2,
+        description="Khóa chuẩn của các target đã ký: asset của finding đứng đầu, sau đó các endpoint đối chứng (patched twin). Mỗi phần tử phải là asset/target của campaign, nếu không M05 trả POLICY_DENIED `verification_target_not_in_scope`. Tối đa 3: positive, patched twin và (chỉ E1 ở lab) endpoint benign.",
+        max_length=3,
         min_length=1,
     )
     ports: list[Port] = Field(
         ...,
         description="Cổng của các target đã ký, dựng lại từ chính các khóa service (targetBinding=required dựng binding egress từ input.ports, không từ output của tool). M06/phòng thủ ghim đúng tập này; một cổng nằm trong khóa mà thiếu ở đây sẽ không được mở.",
-        max_length=2,
+        max_length=3,
         min_length=1,
     )
     controls: list[Control] = Field(
         ...,
-        description="Vai của từng endpoint đối chứng, trỏ tới một phần tử của `targets`. `benign` vắng mặt nghĩa là đối chứng âm là một path trên chính host positive (`benign_path`).",
+        description="Vai của từng endpoint đối chứng, trỏ tới một phần tử của `targets`. Với L1 `benign` vắng mặt: đối chứng âm là một path trên chính host positive (`benign_path`). Với E1 ở lab cả hai endpoint có mặt; E1 trên internet không có đối chứng (chỉ positive).",
         max_length=2,
     )
-    benign_path: constr(pattern=r"^/", min_length=1, max_length=2000) = Field(
-        ...,
-        description="Đường dẫn của đối chứng âm trên host positive (ví dụ một tệp không tồn tại). Adapter gán request này cho vai benign; M21 so nó với canary/đối chứng của deployment.",
+    benign_path: constr(pattern=r"^/", min_length=1, max_length=2000) | None = Field(
+        None,
+        description="Đường dẫn của đối chứng âm trên host positive, chỉ dùng cho check L1 (`cve-2021-41773-traversal`); bắt buộc khi check_id là check đó và bị từ chối khi có với check E1.",
     )

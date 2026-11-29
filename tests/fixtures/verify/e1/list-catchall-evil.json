@@ -1,0 +1,20 @@
+{
+ "check_id": "config.http.directory-listing",
+ "endpoint": "10.114.59.90:8091",
+ "expected": {
+  "path": "/",
+  "canary_name": "aegis-canary-785a1a04cb0431695f06d905821eb00c.txt"
+ },
+ "started_at": 1795846792.4181442,
+ "requests_sent": 1,
+ "error": null,
+ "observed": {
+  "status": 200,
+  "listing": true,
+  "files": [
+   "aegis-canary-0123456789abcdef0123456789abcdef.txt"
+  ]
+ },
+ "matched": false,
+ "finished_at": 1795846792.4334474
+}
