@@ -33,6 +33,13 @@ with open(sys.argv[2], "w", encoding="utf-8") as handle:
     handle.write("\n".join(targets) + "\n")
 print(" ".join(targets))
 PY
+
+# item 98: mirror the pinned manifest - probe `/` and one deliberately missing path. M06 writes
+# this file per job from the trusted runner; here the lab verification mints the same shape so the
+# recorded fixture is the real two-request output. The token is random so the path cannot exist.
+probe_token=$(python3 -c "import secrets; print(secrets.token_hex(8))")
+printf '/\n/aegis-nonexistent-%s\n' "$probe_token" >"$run_dir/paths.txt"
+
 cat >"$run_dir/command.txt" <<EOF
 # aegis-lab httpx run ($(date -u +%Y-%m-%dT%H:%M:%SZ))
 image:    $AEGIS_LAB_HTTPX_IMAGE
@@ -40,7 +47,8 @@ network:  $LAB_NETWORK (internal, no route off this host)
 targets:  HTTP(S) lab services as host:port, no scheme (runtime.targetsFormat=host_port; httpx
           probes HTTPS then HTTP)
 args:     -l /in/targets.txt -json -silent -o /out/result.jsonl -tech-detect -cpe -tls-grab
-          -irh -irr -threads 4 -timeout 10 -no-color
+          -irh -irr -path /in/paths.txt -threads 4 -timeout 10 -no-color
+probe:    -path /in/paths.txt = { /, /aegis-nonexistent-$probe_token } (item 98, 2 requests/app)
 limits:   --cap-drop ALL --security-opt no-new-privileges --read-only --pids-limit 256
           --memory 256m --cpus 0.5 --timeout 180 (httpx manifest budget)
 EOF
@@ -55,7 +63,7 @@ if ! podman run --rm --name aegis-lab-httpx-run --label "$RUN_LABEL" \
   --userns=keep-id --user "$(id -u):$(id -g)" -e HOME=/tmp \
   -v "$run_dir:/in:ro,z" -v "$run_dir/out:/out:Z" \
   "$AEGIS_LAB_HTTPX_IMAGE" -l /in/targets.txt -json -silent -o /out/result.jsonl \
-  -tech-detect -cpe -tls-grab -irh -irr -threads 4 -timeout 10 -no-color \
+  -tech-detect -cpe -tls-grab -irh -irr -path /in/paths.txt -threads 4 -timeout 10 -no-color \
   >"$run_dir/stdout.jsonl" 2>"$run_dir/stderr.txt"; then
   tail -20 "$run_dir/stderr.txt" >&2 || true
   die "httpx run failed (evidence: $run_dir)"

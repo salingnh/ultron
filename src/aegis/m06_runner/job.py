@@ -21,6 +21,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import logging
+import secrets
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -60,6 +61,31 @@ DB_STATUS = {
 }
 TERMINAL_FAILURES = {"oom": "RESOURCE_LIMIT", "timeout": "EXECUTION_TIMEOUT"}
 logger = logging.getLogger("aegis.m06.job")
+
+#: Item 98: the input file httpx reads with `-path`; a manifest that references it opts into the
+#: error-page probe. The marker is the served container path, matched literally in `argsTemplate`.
+PROBE_PATHS_FILE = "/in/paths.txt"
+#: The base request every application already gets, kept first so the normal page is still probed.
+PROBE_BASE_PATH = "/"
+#: Prefix of the deliberately missing path; the random token is appended per job.
+PROBE_MISSING_PREFIX = "/aegis-nonexistent-"
+
+
+def _wants_probe_paths(manifest: ProviderManifest) -> bool:
+    """True when the pinned manifest's argv reads `/in/paths.txt` (opts into the item-98 probe)."""
+    runtime = manifest.spec.runtime
+    template = runtime.argsTemplate or []
+    return PROBE_PATHS_FILE in [str(element) for element in template]
+
+
+def _probe_paths() -> list[str]:
+    """`/` plus one fresh random missing path, minted in the trusted runner (never from a caller).
+
+    The token is `secrets.token_hex`, so the second path cannot exist or act and differs per job;
+    because it is generated at run time it never enters `input` and so never shifts the X-1 job
+    fingerprint.
+    """
+    return [PROBE_BASE_PATH, f"{PROBE_MISSING_PREFIX}{secrets.token_hex(8)}"]
 
 
 class JobError(RuntimeError):
@@ -577,7 +603,20 @@ class JobRunner:
         one argument (`-ports-file /in/ports.txt`); the file is the same kind of tool input as
         `targets.txt`, and nothing about the port set comes from the tool's output or from a
         manifest constant.
+
+        `/in/paths.txt` (item 98) is a platform-generated input file, not an operator/agent one:
+        a manifest whose `argsTemplate` reads it (httpx `-path /in/paths.txt`) asks every
+        application to be probed on `/` and on one deliberately missing path. The missing path is a
+        fresh random token per job (`/aegis-nonexistent-<token>`), minted here in the trusted
+        runner so it never reaches the agent, never appears in the job input and so cannot change
+        the job fingerprint (X-1) or dedup. Randomness is what keeps the path missing and inert (a
+        GET to a resource that cannot exist or act); no free-form path is ever accepted from a
+        caller.
         """
+        if _wants_probe_paths(manifest):
+            paths_path = input_dir / "paths.txt"
+            paths_path.write_text("\n".join(_probe_paths()) + "\n", encoding="utf-8")
+            paths_path.chmod(0o644)
         targets = input_values.get("targets")
         if isinstance(targets, list) and all(isinstance(item, str) for item in targets):
             name = specs.targets_format(manifest)

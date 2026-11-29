@@ -68,8 +68,15 @@ log "compose project $VULNLAB_PROJECT: starting $(tunnel_enabled && printf 'with
 log "tunnel: $(tunnel_state)"
 log "auto-stop armed: every container stops after ${VULNLAB_TTL_MINUTES} min (podman --timeout ${VULNLAB_TTL_SECONDS}s)"
 
-compose up -d
+compose_up
 record_vulnlab_stack_identity
+
+# A container podman still reports "running" but whose pid is gone (item 97) would never serve, and
+# the readiness wait below would only time out. Fail now, naming the container.
+while IFS= read -r container; do
+  [ -n "$container" ] || continue
+  ! container_dead_but_running "$container" || die "$(stack_ghost_line "$container")"
+done < <(project_containers)
 
 mkdir -p "$RUN_DIR"
 log "waiting for every origin to serve its documented page (probe on $LAB_NETWORK)"

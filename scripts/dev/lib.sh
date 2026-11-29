@@ -84,6 +84,12 @@ load_env() {
 
 compose() { podman-compose -p "$DEV_PROJECT" -f "$COMPOSE_FILE" "$@"; }
 
+# Start the dev containers detached from the agent session (item 97), so they outlive this shell.
+compose_up() { # [services...]
+  STACK_DETACH_WORKDIR="$REPO_ROOT" stack_run_detached dev -- \
+    podman-compose -p "$DEV_PROJECT" -f "$COMPOSE_FILE" up -d "$@"
+}
+
 # Everything one checkout writes for itself lives here (pids, logs, tokens, stack identity).
 STATE_DIR="${AEGIS_STATE_DIR:-$REPO_ROOT/.local}"
 # What this checkout started, and with which configuration (scripts/lib/stack.sh reads it back).
@@ -158,6 +164,7 @@ wait_healthy() {
     local pending=0
     for name in "${containers[@]}"; do
       container_exists "$name" || die "container $name is gone (see: make dev-logs)"
+      ! container_dead_but_running "$name" || die "$(stack_ghost_line "$name")"
       status=$(podman inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$name")
       case $status in
       healthy) ;;

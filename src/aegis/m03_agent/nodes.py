@@ -54,6 +54,7 @@ from aegis.m03_agent import prompt
 from aegis.m03_agent.config import MAX_STEPS, SessionConfig
 from aegis.m03_agent.context import (
     MAX_OBSERVATIONS,
+    MAX_SERVICES,
     UNBOUNDED,
     CampaignContext,
     ContextSource,
@@ -337,7 +338,21 @@ class SessionNodes:
             for job in loaded.jobs
             if str(job["status"]) in terminal
         ]
-        observations = (_seed_observations(loaded.targets) + observations)[:MAX_OBSERVATIONS]
+        seeds = _seed_observations(loaded.targets)
+        window = (seeds + observations)[:MAX_OBSERVATIONS]
+        # The observation window is a slice: the seed observations take slots, and the graph answer
+        # is paginated. It can therefore drop rows a decision might need. The service inventory
+        # below is NOT taken from this field, but every decision that saw a cut context records the
+        # limitation, so M02's finalize refuses `objective_met` for the campaign (item 96).
+        observations_omitted = len(seeds) + len(observations) - len(window)
+        services = [dict(item) for item in loaded.services][:MAX_SERVICES]
+        services_omitted = max(0, loaded.services_total - len(services))
+        if observations_omitted or services_omitted:
+            self._record_context_limitation(
+                observations_omitted=observations_omitted,
+                services_omitted=services_omitted,
+            )
+        observations = window
         bundle = ContextBundle.model_validate(
             {
                 "campaign_id": self.request.campaign_id,
@@ -357,6 +372,7 @@ class SessionNodes:
                 "graph_revision": graph_revision,
                 "previous_revision": int(state.get("cursor") or 0),
                 "observations": observations,
+                "services": services,
                 "ledger": {
                     "completed_objectives": completed[:200],
                     "blockers": [] if graph_detail is None else [graph_detail],
@@ -374,10 +390,12 @@ class SessionNodes:
             prompt.system_message(),
             prompt.context_message(
                 objective_text=loaded.objective_text,
+                objective_id=self.ref.objective_id,
                 cycle=self.request.cycle,
                 budget=budget,
                 capabilities=capabilities,
                 observations=[dict(item) for item in observations],
+                services=services,
                 pending_job_ids=pending,
                 completed_objectives=completed,
                 idle_cycles=loaded.idle_cycles,
@@ -408,6 +426,40 @@ class SessionNodes:
             "capabilities": capabilities,
             "messages": messages,
         }
+
+    def _record_context_limitation(
+        self, *, observations_omitted: int, services_omitted: int
+    ) -> None:
+        """Record a cut decision context in the campaign ledger (read by M02's finalize).
+
+        The code is `CONTEXT_TRUNCATED`: a coverage limitation of the *decision*, not of a tool
+        result. It is written on every session whose context was cut, so a later cycle cannot erase
+        it (the ledger is append-only) and the campaign can never claim `objective_met` for a
+        decision that could not see the whole surface. The inventory is what keeps the pipeline
+        useful despite the cut: targets come from `services`, not from the window.
+        """
+        pieces: list[str] = []
+        if observations_omitted:
+            pieces.append(
+                f"{observations_omitted} observation(s) dropped from the "
+                f"{MAX_OBSERVATIONS}-item window"
+            )
+        if services_omitted:
+            pieces.append(f"{services_omitted} open service(s) beyond the {MAX_SERVICES}-item cap")
+        self.ledger.append(
+            self.request.campaign_id,
+            "blocker",
+            {
+                "session_id": self.ref.session_id,
+                "code": "CONTEXT_TRUNCATED",
+                "context": "decision context",
+                "observations_omitted": max(0, observations_omitted),
+                "services_omitted": max(0, services_omitted),
+                "window": MAX_OBSERVATIONS,
+                "services_cap": MAX_SERVICES,
+                "detail": "; ".join(pieces)[:1000],
+            },
+        )
 
     async def _observations(
         self, loaded: CampaignContext, meta: CallMeta

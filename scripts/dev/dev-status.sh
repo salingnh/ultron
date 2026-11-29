@@ -10,7 +10,11 @@ require_cmd podman
 status=0
 printf '%-26s %-11s %s\n' CONTAINER HEALTH PORTS
 for container in "$PG_CONTAINER" "$NEO4J_CONTAINER" "$SEAWEEDFS_CONTAINER" "$TEMPORAL_CONTAINER"; do
-  if container_exists "$container"; then
+  if container_dead_but_running "$container"; then
+    printf '%-26s %-11s %s\n' "$container" DEAD \
+      "podman reports running but pid $(container_state_pid "$container") is gone (item 97) - down then up"
+    status=1
+  elif container_exists "$container"; then
     health=$(podman inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$container")
     ports=$(podman port "$container" | tr '\n' ' ')
     printf '%-26s %-11s %s\n' "$container" "$health" "${ports:-none}"

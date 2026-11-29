@@ -98,6 +98,7 @@ def _request(deployment: Any, tools: list[dict[str, Any]]) -> Any:
                 "G1.6 smoke: decide the next capability for the lab domain internal.example, or "
                 "answer wait when this session cannot make progress"
             ),
+            objective_id="01934f6a-0000-7000-8000-000000000003",
             cycle=0,
             budget={"max_steps": 30, "tokens_remaining": None, "cost_remaining": None},
             capabilities=capabilities,

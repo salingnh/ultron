@@ -22,7 +22,7 @@ Every field a session puts in front of the model is either typed data or text th
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -30,8 +30,10 @@ __all__ = [
     "CampaignContext",
     "ContextSource",
     "ContextSourceError",
+    "MAX_SERVICES",
     "PostgresContextSource",
     "UNBOUNDED",
+    "service_inventory",
 ]
 
 #: `Budget.remaining_tokens`/`remaining_cost_usd` are plain numbers (M04); a policy that sets no
@@ -41,6 +43,11 @@ UNBOUNDED = 1_000_000_000
 MAX_OBSERVATIONS = 30
 MAX_UNTRUSTED = 2000
 MAX_SUMMARY = 1000
+#: The complete open-service inventory carried beside the observation window: the agent selects
+#: fingerprint/probe targets from it, so a cut observation window cannot drop a service. Over this
+#: cap the session records a `CONTEXT_TRUNCATED` coverage limitation (M02 finalize refuses
+#: `objective_met` for it).
+MAX_SERVICES = 256
 
 
 class ContextSourceError(RuntimeError):
@@ -61,6 +68,11 @@ class CampaignContext:
     #: M27 observations (newest first): [{"observation_id", "subject", "predicate", "value",
     #: "revision", "confidence"}]
     observations: tuple[Mapping[str, Any], ...] = ()
+    #: The campaign's complete open-service inventory with its fingerprint/probe coverage
+    #: (`service_inventory`). Never derived from the observation window.
+    services: tuple[Mapping[str, Any], ...] = ()
+    #: How many open services exist; > len(services) means the inventory itself was cut.
+    services_total: int = 0
     #: M05 jobs of the campaign: [{"job_id", "capability", "status"}]
     jobs: tuple[Mapping[str, Any], ...] = ()
     spent_tokens: int = 0
@@ -130,10 +142,41 @@ class PostgresContextSource:
             ).fetchone()
             jobs = conn.execute(
                 """
-                SELECT job_id, capability, status FROM scan_job
+                SELECT job_id, capability, status, targets, error->>'code' AS error_code
+                  FROM scan_job
                  WHERE campaign_id = %s ORDER BY created_at DESC, job_id DESC LIMIT 200
                 """,
                 (campaign_id,),
+            ).fetchall()
+            service_rows = conn.execute(
+                """
+                WITH latest_port AS (
+                    SELECT DISTINCT ON (o.subject_asset_id)
+                           o.subject_asset_id, o.value #>> '{}' AS value
+                      FROM observation o
+                     WHERE o.campaign_id = %s AND o.predicate = 'net.port_state'
+                     ORDER BY o.subject_asset_id, o.revision DESC, o.observed_at DESC,
+                              o.observation_id DESC
+                ), latest_protocol AS (
+                    SELECT DISTINCT ON (o.subject_asset_id)
+                           o.subject_asset_id, o.value #>> '{}' AS value
+                      FROM observation o
+                     WHERE o.campaign_id = %s AND o.predicate = 'service.protocol'
+                     ORDER BY o.subject_asset_id, o.revision DESC,
+                              CASE WHEN o.value #>> '{}' = 'tcp' THEN 1 ELSE 0 END,
+                              o.observed_at DESC, o.observation_id DESC
+                )
+                SELECT a.canonical_key AS key,
+                       coalesce(lp.value, 'tcp') AS protocol,
+                       count(*) OVER () AS total
+                  FROM latest_port lo
+                  JOIN asset a ON a.asset_id = lo.subject_asset_id
+                  LEFT JOIN latest_protocol lp ON lp.subject_asset_id = lo.subject_asset_id
+                 WHERE lo.value = 'open'
+                 ORDER BY a.canonical_key
+                 LIMIT %s
+                """,
+                (campaign_id, campaign_id, MAX_SERVICES),
             ).fetchall()
             spend = conn.execute(
                 """
@@ -187,14 +230,86 @@ class PostgresContextSource:
                     "job_id": str(row["job_id"]),
                     "capability": str(row["capability"]),
                     "status": str(row["status"]),
+                    "targets": [str(item) for item in (row["targets"] or ())],
+                    "error_code": None if row["error_code"] is None else str(row["error_code"]),
                 }
                 for row in jobs
             ),
+            services=tuple(
+                service_inventory(
+                    [
+                        {"key": str(row["key"]), "protocol": str(row["protocol"])}
+                        for row in service_rows
+                    ],
+                    jobs,
+                )
+            ),
+            services_total=int(service_rows[0]["total"]) if service_rows else 0,
             spent_tokens=int(spend["tokens"]) if spend else 0,
             spent_cost_usd=float(spend["cost"]) if spend else 0.0,
             sessions_used=int(sessions["n"]) if sessions else 0,
             idle_cycles=_trailing_idle(idle),
         )
+
+
+def service_inventory(
+    open_services: Sequence[Mapping[str, Any]],
+    jobs: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """The complete open-service inventory with its current fingerprint/probe coverage.
+
+    Target selection must not come from the observation window (30 items): the window is a slice of
+    the newest rows and cuts real services, especially when the campaign has many seeds. This
+    inventory is read from the campaign's own rows - every service whose newest `net.port_state` is
+    `open`, its newest application protocol, and the newest `service.fingerprint` / `web.probe_http`
+    job that names it (job `targets` are the service keys, so a result exists even when the tool
+    emitted no observation, e.g. AJP):
+
+    * `done`    - the newest job naming it SUCCEEDED (a result exists, even an empty one);
+    * `pending` - that job is still QUEUED/VALIDATING/RUNNING (the policy waits, never re-queues);
+    * `failed`  - it FAILED/CANCELLED; `reason` carries the `error.v2` code (or the status);
+    * `none`    - no job ever named it: the policy must propose one.
+
+    The inventory is a cap (`MAX_SERVICES`); the caller compares `services_total` to detect it.
+    """
+    rows: list[dict[str, Any]] = []
+    for service in open_services:
+        key = str(service["key"])
+        fingerprint = _coverage(key, "service.fingerprint", jobs)
+        probe = _coverage(key, "web.probe_http", jobs)
+        item: dict[str, Any] = {
+            "key": key,
+            "protocol": str(service.get("protocol") or "tcp")[:32],
+            "fingerprint": fingerprint[0],
+            "probe": probe[0],
+        }
+        for prefix, state in (("fingerprint", fingerprint), ("probe", probe)):
+            if state[1] is not None:
+                item[f"{prefix}_job_id"] = state[1]
+            if state[2] is not None:
+                item[f"{prefix}_reason"] = state[2][:200]
+        rows.append(item)
+    return rows
+
+
+def _coverage(
+    key: str, capability: str, jobs: Sequence[Mapping[str, Any]]
+) -> tuple[str, str | None, str | None]:
+    """`(state, job_id, reason)` of the newest `capability` job naming `key` (jobs newest first)."""
+    for job in jobs:
+        if str(job.get("capability")) != capability:
+            continue
+        if key not in [str(target) for target in (job.get("targets") or ())]:
+            continue
+        job_id = str(job["job_id"])
+        status = str(job.get("status"))
+        if status == "SUCCEEDED":
+            return "done", job_id, None
+        if status in ("FAILED", "CANCELLED"):
+            reason = job.get("error_code") or status
+            return "failed", job_id, str(reason)
+        return "pending", job_id, None
+    return "none", None, None
 
 
 def _trailing_idle(rows: list[Mapping[str, Any]]) -> int:

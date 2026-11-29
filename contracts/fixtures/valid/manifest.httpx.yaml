@@ -2,7 +2,7 @@ apiVersion: aegis.io/v2
 kind: CapabilityProvider
 metadata:
   name: httpx
-  version: 1.0.2
+  version: 1.1.0
   module: M08
   license: MIT
   upstream: https://github.com/projectdiscovery/httpx
@@ -29,6 +29,12 @@ spec:
     - -tls-grab
     - -irh
     - -irr
+    # item 98: probe every application on `/` and on one deliberately missing path. The path list
+    # is /in/paths.txt, which M06 writes per job (`/` plus a fresh random `/aegis-nonexistent-<token>`);
+    # the token never comes from the operator or the agent. Stacks that disclose their server only
+    # on an error page (Spring -> `Apache Tomcat/8.5.77` on a 404) are then read on the product path.
+    - -path
+    - /in/paths.txt
     - -threads
     - ${input.concurrency}
     - -timeout
@@ -52,6 +58,11 @@ spec:
     targetPorts: from_input
     rawSocket: false
   budget:
+    # item 98: the `-path` list makes httpx send 2 requests per application (base `/` + 1 missing
+    # path), so the per-app request count doubles. Concurrency (`-threads` <= maxConcurrency) and the
+    # per-request timeout are unchanged, and the per-host rate/connection caps stay the campaign RoE's
+    # (enforced by the egress broker), so doubling the count only lengthens the run: timeoutSeconds
+    # keeps the headroom. The extra path is one small GET; maxOutputMb already bounds the bodies.
     timeoutSeconds: 180
     maxConcurrency: 8
     cpu: 0.5

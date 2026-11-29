@@ -30,7 +30,7 @@ if ! podman image exists "$AEGIS_LLM_GATEWAY_IMAGE"; then
   log "pulling the pinned image (digest-pinned; this is a one-time ~1.3 GB download)"
 fi
 
-compose up -d
+compose_up
 record_gateway_stack_identity
 wait_ready 240
 

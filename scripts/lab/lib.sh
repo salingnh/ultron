@@ -85,6 +85,12 @@ load_images() {
 
 compose() { podman-compose -p "$LAB_PROJECT" -f "$COMPOSE_FILE" "$@"; }
 
+# Start the lab containers detached from the agent session (item 97), so they outlive this shell.
+compose_up() { # [compose up args...]
+  STACK_DETACH_WORKDIR="$REPO_ROOT" stack_run_detached lab -- \
+    podman-compose -p "$LAB_PROJECT" -f "$COMPOSE_FILE" up -d "$@"
+}
+
 # Ownership of the lab project on a shared host (scripts/lib/stack.sh): the checkout that created it
 # owns it, and only that checkout removes or recreates it.
 LAB_IDENTITY="$RUN_DIR/identity"
@@ -124,9 +130,10 @@ record_lab_stack_identity() {
 
 container_exists() { podman container exists "$1" 2>/dev/null; }
 
-container_running() {
-  container_exists "$1" && [ "$(podman inspect --format '{{.State.Running}}' "$1")" = true ]
-}
+# "Running" on this host means genuinely alive, not just podman's State.Running: a container whose
+# monitor (conmon) was killed with an agent session is still marked Running but its main pid is gone
+# (item 97, scripts/lib/stack.sh). container_alive catches that; a ghost is never treated as up.
+container_running() { container_alive "$1"; }
 
 require_lab_up() {
   container_running "$DNS_CONTAINER" ||
@@ -257,6 +264,7 @@ wait_passive_healthy() { # <timeout-seconds>
   deadline=$((SECONDS + timeout))
   while ((SECONDS < deadline)); do
     container_exists "$PASSIVE_CONTAINER" || die "$PASSIVE_CONTAINER is gone (see: make lab-status)"
+    ! container_dead_but_running "$PASSIVE_CONTAINER" || die "$(stack_ghost_line "$PASSIVE_CONTAINER")"
     status=$(podman inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$PASSIVE_CONTAINER")
     case $status in
     healthy) return 0 ;;

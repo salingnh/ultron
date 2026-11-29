@@ -77,7 +77,8 @@ proposing capability runs through the platform, one step at a time.
 
 Rules that the platform enforces in code, not in this prompt:
 - only the tools in this request are callable; a call to anything else is refused;
-- every call must carry a rationale and use targets from the campaign scope;
+- every call must carry a rationale and the session's objective_id (both are in this context) and
+  use targets from the campaign scope;
 - the session has a step limit and the campaign has a token/cost budget; when either is spent the
   session stops, whatever you answer;
 - job acceptance, policy and target scope belong to the platform: a refusal is final for that call.
@@ -129,9 +130,52 @@ def _capability_lines(capabilities: Sequence[Mapping[str, Any]]) -> list[str]:
     return lines
 
 
+#: `http`/`https` are the protocols `web.probe_http` accepts; the inventory block asks for a probe
+#: only for those (a non-HTTP service has no probe to make).
+HTTP_PROTOCOLS = frozenset({"http", "https"})
+MAX_SERVICE_LINES = 60
+
+
+def _needs_work(service: Mapping[str, Any]) -> bool:
+    if str(service.get("fingerprint")) != "done":
+        return True
+    if (
+        str(service.get("protocol")).lower() in HTTP_PROTOCOLS
+        and str(service.get("probe")) != "done"
+    ):
+        return True
+    return False
+
+
+def _service_lines(services: Sequence[Mapping[str, Any]]) -> list[str]:
+    """The complete open-service inventory, one line per service still needing work.
+
+    It is the one place the model learns the campaign's full service surface (the observation
+    window is a slice). Values are typed fields, not untrusted text; the list is bounded and the
+    tail is summarised rather than silently dropped.
+    """
+    outstanding = [service for service in services if _needs_work(service)]
+    header = f"Open services (complete inventory): {len(services)} total"
+    if not outstanding:
+        return [header + ", every service has a fingerprint result and, for http(s), a probe."]
+    lines = [header + f", {len(outstanding)} needing a fingerprint/probe or carrying a failure:"]
+    for service in outstanding[:MAX_SERVICE_LINES]:
+        lines.append(
+            f"- {service.get('key')} protocol={service.get('protocol')} "
+            f"fingerprint={service.get('fingerprint')} probe={service.get('probe')}"
+        )
+    if len(outstanding) > MAX_SERVICE_LINES:
+        lines.append(
+            f"- ... {len(outstanding) - MAX_SERVICE_LINES} more (the bundle carries "
+            f"all {len(services)})"
+        )
+    return lines
+
+
 def context_message(
     *,
     objective_text: str,
+    objective_id: str,
     cycle: int,
     budget: Mapping[str, Any],
     capabilities: Sequence[Mapping[str, Any]],
@@ -139,9 +183,16 @@ def context_message(
     pending_job_ids: Sequence[str],
     completed_objectives: Sequence[str],
     idle_cycles: int,
+    services: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """The first user turn: the objective and a bounded, wrapped slice of the campaign's context."""
-    parts: list[str] = [f"Campaign objective (cycle {cycle}):\n{objective_text[:4000]}"]
+    # The capability tool schema requires `objective_id`, and the session - not the model - assigns
+    # it: without this line a live model can only invent one, and every such call is refused
+    # (measured, item 95: two sessions denied INPUT_INVALID before the id was in the prompt).
+    parts: list[str] = [
+        f"Campaign objective (cycle {cycle}):\n{objective_text[:4000]}",
+        f"Session objective_id (send it as objective_id on every capability call): {objective_id}",
+    ]
     steps_left = int(budget.get("max_steps") or 0)
     tokens = budget.get("tokens_remaining")
     cost = budget.get("cost_remaining")
@@ -154,6 +205,8 @@ def context_message(
             idle=idle_cycles,
         )
     )
+    if services:
+        parts.append("\n".join(_service_lines(services)))
     if observations:
         rendered = []
         for observation in observations[:30]:

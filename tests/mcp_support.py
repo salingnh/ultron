@@ -71,6 +71,7 @@ MANIFESTS = (
     "manifest.trivy.yaml",
     "manifest.syft.yaml",
     "manifest.grype.yaml",
+    "manifest.tlsx.yaml",
 )
 PROVIDERS = {
     ENUMERATE: "subfinder",
@@ -78,6 +79,7 @@ PROVIDERS = {
     DISCOVER: "naabu",
     "service.fingerprint": "fingerprintx",
     "web.probe_http": "httpx",
+    "tls.fingerprint": "tlsx",
     "vuln.scan_artifact": "trivy",
     "sbom.generate": "syft",
 }
@@ -185,6 +187,13 @@ class FakeJobService:
             "proposed_by": None if proposed_by is None else dict(proposed_by),
             "priority": 50,
             "depends_on": [],
+            # M05 resolves the input targets into TargetRefs; the tests read the keys back the way
+            # M03's context read model reads `scan_job.targets` (service coverage, item 96).
+            "targets": [
+                str(item)
+                for item in (plain(request.input).get("targets") or ())
+                if isinstance(item, str)
+            ],
         }
         self.jobs[job_id] = job
         self._by_key[key] = {

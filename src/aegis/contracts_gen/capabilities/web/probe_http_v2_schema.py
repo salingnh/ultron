@@ -4,7 +4,7 @@
 from pydantic import BaseModel, ConfigDict, Field, RootModel, conint, constr
 
 
-class Target291(RootModel[str]):
+class Target301(RootModel[str]):
     model_config = ConfigDict(
         regex_engine="python-re",
     )
@@ -18,7 +18,7 @@ class Target291(RootModel[str]):
     )
 
 
-class Target292(RootModel[str]):
+class Target302(RootModel[str]):
     model_config = ConfigDict(
         regex_engine="python-re",
     )
@@ -32,7 +32,7 @@ class Target292(RootModel[str]):
     )
 
 
-class Target293(RootModel[str]):
+class Target303(RootModel[str]):
     model_config = ConfigDict(
         regex_engine="python-re",
     )
@@ -46,7 +46,7 @@ class Target293(RootModel[str]):
     )
 
 
-class Target294(
+class Target304(
     RootModel[
         constr(
             pattern=r"^app:(?:http|https)://[^/?#\s]+:(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$",
@@ -64,7 +64,7 @@ class Target294(
     )
 
 
-class Target295(
+class Target305(
     RootModel[
         constr(
             pattern=r"^url:(?:http|https)://[^/?#\s]+:(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])/[^#\s]*$",
@@ -82,7 +82,7 @@ class Target295(
     )
 
 
-class Target296(
+class Target306(
     RootModel[constr(pattern=r"^email:[^@\s]+@[a-z0-9.-]+$", max_length=2048)]
 ):
     root: constr(pattern=r"^email:[^@\s]+@[a-z0-9.-]+$", max_length=2048) = Field(
@@ -92,7 +92,7 @@ class Target296(
     )
 
 
-class Target297(
+class Target307(
     RootModel[constr(pattern=r"^oci:sha256:[0-9a-f]{64}$", max_length=2048)]
 ):
     root: constr(pattern=r"^oci:sha256:[0-9a-f]{64}$", max_length=2048) = Field(
@@ -102,7 +102,7 @@ class Target297(
     )
 
 
-class Target298(RootModel[constr(pattern=r"^repo:[^@\s]+$", max_length=2048)]):
+class Target308(RootModel[constr(pattern=r"^repo:[^@\s]+$", max_length=2048)]):
     root: constr(pattern=r"^repo:[^@\s]+$", max_length=2048) = Field(
         ...,
         description="Khóa định danh chuẩn (tab Dữ liệu mục 2). Mỗi tiền tố ứng với một AssetKind. M07 là nơi duy nhất sinh khóa; adapter dùng thư viện chuẩn hóa chung. Bắt buộc kiểm format aegis-canonical-key theo contracts/validation.py; regex chỉ kiểm cấu trúc.",
@@ -110,7 +110,7 @@ class Target298(RootModel[constr(pattern=r"^repo:[^@\s]+$", max_length=2048)]):
     )
 
 
-class Target299(
+class Target309(
     RootModel[constr(pattern=r"^git:[^@\s]+@[0-9a-f]{40}$", max_length=2048)]
 ):
     root: constr(pattern=r"^git:[^@\s]+@[0-9a-f]{40}$", max_length=2048) = Field(
@@ -120,7 +120,7 @@ class Target299(
     )
 
 
-class Target2910(
+class Target3010(
     RootModel[constr(pattern=r"^artifact:sha256:[0-9a-f]{64}$", max_length=2048)]
 ):
     root: constr(pattern=r"^artifact:sha256:[0-9a-f]{64}$", max_length=2048) = Field(
@@ -130,7 +130,7 @@ class Target2910(
     )
 
 
-class Target2911(
+class Target3011(
     RootModel[constr(pattern=r"^purl:pkg:[a-z0-9.+-]+/.+$", max_length=2048)]
 ):
     root: constr(pattern=r"^purl:pkg:[a-z0-9.+-]+/.+$", max_length=2048) = Field(
@@ -140,7 +140,7 @@ class Target2911(
     )
 
 
-class Target2912(
+class Target3012(
     RootModel[
         constr(
             pattern=r"^cloud:[a-z0-9-]+:[^:\s]+:[^:\s]*:[^/\s]+/.+$", max_length=2048
@@ -156,7 +156,7 @@ class Target2912(
     )
 
 
-class Target2913(
+class Target3013(
     RootModel[
         constr(pattern=r"^k8s:[^/\s]+/[^/\s]+/[A-Za-z]+/[^/\s]+$", max_length=2048)
     ]
@@ -170,16 +170,16 @@ class Target2913(
     )
 
 
-class Target2914(BaseModel):
+class Target3014(BaseModel):
     pass
 
 
-class Target2915(Target2914):
+class Target3015(Target3014):
     pass
 
 
-class Target(RootModel[Target2915]):
-    root: Target2915
+class Target(RootModel[Target3015]):
+    root: Target3015
 
 
 class Port(RootModel[conint(ge=1, le=65535)]):

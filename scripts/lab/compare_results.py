@@ -9,6 +9,7 @@ network or zone file, so a mismatch is always a mismatch between the two artifac
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -70,9 +71,13 @@ def compare_subfinder(expected: dict, actual: list[dict]) -> list[str]:
     got = sorted({record.get("host", "") for record in actual})
     for record in actual:
         if record.get("input") != expected["zone"]:
-            problems.append(f"{record.get('host')}: input {record.get('input')!r}, expected {expected['zone']!r}")
+            problems.append(
+                f"{record.get('host')}: input {record.get('input')!r}, expected {expected['zone']!r}"
+            )
         if record.get("source") != expected["source"]:
-            problems.append(f"{record.get('host')}: source {record.get('source')!r}, expected {expected['source']!r}")
+            problems.append(
+                f"{record.get('host')}: source {record.get('source')!r}, expected {expected['source']!r}"
+            )
     if got != want:
         missing = sorted(set(want) - set(got))
         extra = sorted(set(got) - set(want))
@@ -85,7 +90,9 @@ def compare_subfinder(expected: dict, actual: list[dict]) -> list[str]:
 def compare_naabu(expected: dict, actual: list[dict]) -> list[str]:
     """Open (address, port, transport) triples against the inventory-derived expectation."""
     problems: list[str] = []
-    want = {(str(item["ip"]), int(item["port"]), str(item["protocol"])) for item in expected["open"]}
+    want = {
+        (str(item["ip"]), int(item["port"]), str(item["protocol"])) for item in expected["open"]
+    }
     got: set[tuple[str, int, str]] = set()
     targets = set(expected["targets"])
     for record in actual:
@@ -95,7 +102,7 @@ def compare_naabu(expected: dict, actual: list[dict]) -> list[str]:
             continue
         try:
             triple = (ip, int(record.get("port")), str(record.get("protocol")))
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             problems.append(f"{record!r}: not an open-port record")
             continue
         if triple in got:
@@ -165,20 +172,36 @@ def compare_fingerprintx(expected: dict, actual: list[dict]) -> list[str]:
     return problems
 
 
+def _httpx_origin_and_path(url: str) -> tuple[str, str]:
+    """Split an httpx URL into its origin (`scheme://host:port`) and the request path (`/` default)."""
+    match = re.match(r"(?P<origin>https?://[^/?#\s]+)(?P<path>/[^?#\s]*)?", url.strip())
+    if match is None:
+        return url, "/"
+    return match.group("origin"), match.group("path") or "/"
+
+
 def compare_httpx(expected: dict, actual: list[dict]) -> list[str]:
-    """Compare the run with the inventory's web origins and the status each one answers."""
+    """Compare the run with the inventory's web origins and the status each one answers.
+
+    Item 98: httpx probes `/` and one deliberately missing path per origin, so each web endpoint has
+    two records. The inventory expectation is about the application's own page, so it is matched
+    against the base (`/`) record; the extra record is the probe and must be a `/aegis-nonexistent-`
+    path (anything else is an unexpected URL).
+    """
     problems: list[str] = []
     # The inventory names the application canonical key (`app:<scheme>://host:port`); httpx reports
     # the URL, which is the same origin without the contract prefix.
     wanted = {entry["key"].removeprefix("app:"): entry for entry in expected["applications"]}
-    seen: dict[str, dict] = {}
+    base: dict[str, dict] = {}
     for record in actual:
-        url = str(record.get("url") or "")
-        if url not in seen:
-            seen[url] = record
-    for url, entry in wanted.items():
+        origin, path = _httpx_origin_and_path(str(record.get("url") or ""))
+        if path in {"", "/"}:
+            base.setdefault(origin, record)
+        elif not path.startswith("/aegis-nonexistent-"):
+            problems.append(f"{record.get('url')!r}: unexpected probed path (not base or missing-path)")
+    for origin, entry in wanted.items():
         key = entry["key"]
-        record = seen.get(url)
+        record = base.get(origin)
         if record is None:
             problems.append(f"{key}: missing from httpx output")
             continue
@@ -192,18 +215,60 @@ def compare_httpx(expected: dict, actual: list[dict]) -> list[str]:
         if missing:
             problems.append(f"{key}: technologies missing {missing} (got {sorted(technologies)})")
         print(f"  {key}: {status} tech={sorted(technologies)}")
-    for url in sorted(seen):
-        if url not in wanted:
-            problems.append(f"{url}: not in the expected application list")
+    for origin in sorted(base):
+        if origin not in wanted:
+            problems.append(f"{origin}: not in the expected application list")
     if not actual:
         problems.append("httpx produced no output")
+    return problems
+
+
+def compare_tlsx(expected: dict, actual: list[dict]) -> list[str]:
+    """Compare the run with the certificate facts the lab declares per TLS service.
+
+    The fingerprint and validity dates are not pinned: a lab rebuild issues a new certificate, so
+    only the facts the lab declares (CN, SANs, issuer CN) are stable. The tool writes no record for
+    a port without TLS, so a missing expected key is the only "missing" case that matters here.
+    """
+    problems: list[str] = []
+    wanted = {entry["key"]: entry for entry in expected["certificates"]}
+    seen: dict[str, dict] = {}
+    for record in actual:
+        key = _service_key(str(record.get("ip")), int(str(record.get("port"))))
+        seen[key] = record
+    for key, entry in wanted.items():
+        record = seen.get(key)
+        if record is None:
+            problems.append(f"{key}: missing from tlsx output")
+            continue
+        certificate = {
+            "subject_cn": record.get("subject_cn"),
+            "sans": sorted(
+                str(item).lower().rstrip(".") for item in record.get("subject_an") or []
+            ),
+            "issuer_cn": record.get("issuer_cn") or record.get("issuer_dn"),
+        }
+        for field in ("subject_cn", "sans", "issuer_cn"):
+            if certificate[field] != entry[field]:
+                problems.append(f"{key}: {field} {certificate[field]!r}, expected {entry[field]!r}")
+        if not (record.get("fingerprint_hash") or {}).get("sha256"):
+            problems.append(f"{key}: no certificate sha256 fingerprint")
+        print(
+            f"  {key}: {record.get('tls_version')} {record.get('cipher')} "
+            f"cn={certificate['subject_cn']} sans={certificate['sans']}"
+        )
+    for key in sorted(seen):
+        if key not in wanted:
+            problems.append(f"{key}: not in the expected certificate list")
+    if not actual:
+        problems.append("tlsx produced no output")
     return problems
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "kind", choices=["dnsx", "subfinder", "naabu", "fingerprintx", "httpx"]
+        "kind", choices=["dnsx", "subfinder", "naabu", "fingerprintx", "httpx", "tlsx"]
     )
     parser.add_argument("--expected", type=Path, required=True)
     parser.add_argument("--actual", type=Path, required=True)
@@ -219,6 +284,7 @@ def main() -> int:
         "naabu": compare_naabu,
         "fingerprintx": compare_fingerprintx,
         "httpx": compare_httpx,
+        "tlsx": compare_tlsx,
     }
     problems = comparisons[args.kind](expected, actual)
     if problems:
@@ -232,6 +298,7 @@ def main() -> int:
         or expected.get("open")
         or expected.get("services")
         or expected.get("applications")
+        or expected.get("certificates")
         or []
     )
     print(f"{args.kind}: PASS ({len(entries)} expected entries match {args.actual})")

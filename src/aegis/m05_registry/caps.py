@@ -19,6 +19,7 @@ Two different refusals, kept apart on purpose:
 
 from __future__ import annotations
 
+import copy
 import ipaddress
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -37,6 +38,7 @@ __all__ = [
     "check_campaign_address_budget",
     "check_campaign_caps",
     "merge_input",
+    "merged_input",
     "network_profile",
 ]
 
@@ -66,18 +68,37 @@ def network_profile(policy: Mapping[str, Any]) -> str:
     return profile
 
 
-def merge_input(record: ManifestRecord, submitted: Mapping[str, Any]) -> dict[str, Any]:
-    """Merge `inputDefaults` under the submitted input and validate the result against the pin."""
+def merged_input(record: ManifestRecord, submitted: Mapping[str, Any]) -> dict[str, Any]:
+    """The input M05 signs: schema `default`s, then the manifest's `inputDefaults`, then the call.
+
+    A JSON-Schema `default` is what "the field is absent" means, and the pinned `argsTemplate` can
+    only render a value (`-t ${input.concurrency}`): without this merge an input the schema allows
+    is either refused by M06 (no value to render) or silently executed with a value M05 never
+    validated. The manifest's `inputDefaults` overrides the schema default; the agent's own value
+    always wins. One order, one function - the MCP layer merges the same way before it answers.
+    """
     defaults = record.spec.get("inputDefaults") or {}
     if not isinstance(defaults, Mapping):
         raise validation.ContractUnavailable(
             f"{record.provider}: manifest inputDefaults is not an object"
         )
     merged: dict[str, Any] = {}
+    properties = validation.document(_schema_path(record.input_schema_ref)).get("properties")
+    if isinstance(properties, Mapping):
+        for name, subschema in properties.items():
+            if isinstance(subschema, Mapping) and "default" in subschema:
+                merged[str(name)] = copy.deepcopy(subschema["default"])
     for key, value in defaults.items():
         merged[str(key)] = value
     for key, value in submitted.items():
         merged[str(key)] = value
+    return merged
+
+
+def merge_input(record: ManifestRecord, submitted: Mapping[str, Any]) -> dict[str, Any]:
+    """Merge the defaults under the submitted input and validate the result against the pin."""
+    defaults = record.spec.get("inputDefaults") or {}
+    merged = merged_input(record, submitted)
     # One validator for structure and for the aegis-* semantic formats: the shared hook.
     found = validation.problems(_schema_path(record.input_schema_ref), merged)
     if found:

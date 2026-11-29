@@ -37,6 +37,6 @@ class Resolve(BaseModel):
         max_length=10,
     )
     concurrency: conint(ge=1, le=64) | None = Field(
-        None,
-        description="Số truy vấn song song provider được dùng (DNSx -t). Trần là budget.maxConcurrency của manifest đã pin; yêu cầu lớn hơn trả POLICY_DENIED. Vắng = mặc định của provider, vẫn chịu trần đó.",
+        8,
+        description="Số truy vấn song song provider được dùng (DNSx -t). Trần là budget.maxConcurrency của manifest đã pin; yêu cầu lớn hơn trả POLICY_DENIED. Vắng = `default` của schema (8, đúng bằng trần đó), vẫn chịu trần.",
     )
