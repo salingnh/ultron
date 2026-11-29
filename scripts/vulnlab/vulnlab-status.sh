@@ -66,7 +66,10 @@ if tunnel_enabled; then
   expected+=("$VULNLAB_TUNNEL_CONTAINER")
 fi
 for container in "${expected[@]}"; do
-  if container_running "$container"; then
+  if container_dead_but_running "$container"; then
+    log "$(stack_ghost_line "$container")"
+    status=1
+  elif container_alive "$container"; then
     log "$container: running"
   else
     log "$container: NOT running"

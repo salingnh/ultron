@@ -155,3 +155,95 @@ record_stack_identity() {
     printf 'recorded_at=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   } >"$identity"
 }
+
+# --- item 97: a stack must outlive the agent session that starts it --------------------------
+# On this shared host an agent (Orca worker) runs under a session process that is a child-subreaper
+# and tears down its whole process subtree when the session ends. `podman run` / `podman-compose up`
+# leave `conmon` (the per-container monitor) parented into that subtree - in a user@.service cgroup,
+# but still a child of the session's subreaper - so the teardown SIGKILLs conmon together with the
+# container while podman, never told of the exit, keeps reporting the container "running" with a
+# State.Pid that no longer exists. This file answers both halves: start the long-lived containers
+# detached from the session so they survive it, and detect the "running but the pid is gone" ghost
+# so no status or health wait ever trusts it.
+
+# The pid podman records for a container's main process ('' or 0 when none, or the container absent).
+container_state_pid() { # <name>
+  podman inspect --format '{{.State.Pid}}' "$1" 2>/dev/null || true
+}
+
+# True when podman marks the container Running. Says nothing about whether that pid is still alive.
+container_marked_running() { # <name>
+  [ "$(podman inspect --format '{{.State.Running}}' "$1" 2>/dev/null || true)" = true ]
+}
+
+# True only when the container is genuinely alive: podman Running AND its main pid present in /proc.
+# This is what "is it up?" must mean on this host - State.Running alone is not enough (item 97).
+container_alive() { # <name>
+  container_marked_running "$1" || return 1
+  local pid
+  pid=$(container_state_pid "$1")
+  case ${pid:-0} in 0) return 1 ;; esac
+  [ -d "/proc/$pid" ]
+}
+
+# True for the item-97 ghost: podman reports Running, a pid is recorded, but /proc has no such
+# process. Kept distinct from "not running" so a caller can name it, and loudly.
+container_dead_but_running() { # <name>
+  container_marked_running "$1" || return 1
+  local pid
+  pid=$(container_state_pid "$1")
+  case ${pid:-0} in 0) return 1 ;; esac
+  [ ! -d "/proc/$pid" ]
+}
+
+# The one-line DEAD description every status/health-wait uses, so the wording (and the item-97
+# pointer) does not drift. The caller wraps it in its own log/die prefix.
+stack_ghost_line() { # <name>
+  printf '%s: DEAD - podman reports it running but its main process (pid %s) is gone; it was started inside an agent session that has since ended (item 97). Recreate the stack: down then up.' \
+    "$1" "$(container_state_pid "$1")"
+}
+
+# Is a systemd --user manager reachable to host a transient unit for us?
+stack_user_systemd_available() {
+  command -v systemd-run >/dev/null 2>&1 || return 1
+  [ -n "${XDG_RUNTIME_DIR:-}" ] || return 1
+  systemctl --user show-environment >/dev/null 2>&1
+}
+
+# Start a stack's containers detached from the caller's session (item 97). The command - a
+# `podman-compose up -d` / `podman run -d` that itself returns once the containers exist - runs as
+# the ExecStart of a transient `systemd --user` service: conmon reparents to the user manager
+# instead of the agent session's subreaper, `KillMode=process` keeps it alive when the short-lived
+# main exits, and the unit's cgroup is user@.service, not the session's. `--wait` makes the call
+# synchronous and propagates the command's exit status, so the caller's health checks run after.
+#
+# No silent fallback: without a user manager, starting the containers as our own children would
+# re-introduce exactly this bug, so this fails loudly and the stack is not started. The current
+# environment is forwarded by name, never by value (`--setenv=NAME`), so no secret reaches argv or
+# the journal; the image pins / .env values the compose file interpolates travel with it.
+stack_run_detached() { # <stack-label> -- <command...>
+  local label=$1
+  shift
+  if [ "${1:-}" = -- ]; then shift; fi
+  if ! stack_user_systemd_available; then
+    printf '[stack] error: cannot start the %s stack detached from this session: no reachable systemd --user manager (needs systemd-run, XDG_RUNTIME_DIR and a running `systemctl --user`).\n' "$label" >&2
+    printf '  Starting the containers as children of this shell would let an agent-session teardown kill them while podman still reports them "running" (item 97).\n' >&2
+    printf '  Start the stack from a real user login session (loginctl enable-linger <user> on a headless host), or from a host-managed systemd unit.\n' >&2
+    return 1
+  fi
+  local setenv=() name
+  while IFS= read -r name; do
+    # The user manager provides these itself; forwarding ours would override its values.
+    case $name in
+    '' | XDG_RUNTIME_DIR | DBUS_SESSION_BUS_ADDRESS | NOTIFY_SOCKET | LISTEN_PID | LISTEN_FDS | INVOCATION_ID | MAINPID | MANAGERPID | JOURNAL_STREAM | _) continue ;;
+    esac
+    setenv+=("--setenv=$name")
+  done < <(compgen -e)
+  # --pipe connects the command's stdout/stderr to us (compose progress and any error are visible,
+  # not buried in the journal); --wait blocks until it exits and propagates its status; --collect
+  # drops the unit once it is inactive; KillMode=process keeps the detached conmon when main exits.
+  systemd-run --user --wait --pipe --collect --quiet -p KillMode=process \
+    --unit "aegis-${label}-up-$$" \
+    --working-directory="${STACK_DETACH_WORKDIR:-$PWD}" \
+    "${setenv[@]}" -- "$@"
+}

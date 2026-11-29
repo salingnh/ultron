@@ -16,7 +16,10 @@ podman ps --filter "label=io.podman.compose.project=$LAB_PROJECT" \
   --format '  {{.Names}}  {{.Status}}'
 
 for container in "$DNS_CONTAINER" "$PASSIVE_CONTAINER"; do
-  if container_running "$container"; then
+  if container_dead_but_running "$container"; then
+    log "$(stack_ghost_line "$container")"
+    status=1
+  elif container_alive "$container"; then
     log "$container: running"
   else
     log "$container: NOT running"
@@ -57,7 +60,10 @@ else
 fi
 
 for container in "${SERVICE_CONTAINERS[@]}"; do
-  if container_running "$container"; then
+  if container_dead_but_running "$container"; then
+    log "$(stack_ghost_line "$container")"
+    status=1
+  elif container_alive "$container"; then
     log "$container: running"
   else
     log "$container: NOT running"
