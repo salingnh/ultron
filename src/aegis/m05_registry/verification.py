@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 import psycopg
+from psycopg.rows import dict_row
 
 from aegis.common.repo import repository_root
 from aegis.common.targets import TargetError, address_port
@@ -94,10 +95,16 @@ def service_key(address: str, port: int) -> str:
     return f"service:{address}:{port}/tcp"
 
 
+def _cursor(connection: psycopg.Connection[Any]) -> Any:
+    """A dict-row cursor on the caller's connection (M05's own connections are tuple-row)."""
+    return connection.cursor(row_factory=dict_row)
+
+
 def _finding(connection: psycopg.Connection[Any], finding_id: str) -> dict[str, Any]:
-    row = connection.execute(
-        "SELECT * FROM finding WHERE finding_id = %s", (finding_id,)
-    ).fetchone()
+    with _cursor(connection) as cursor:
+        row = cursor.execute(
+            "SELECT * FROM finding WHERE finding_id = %s", (finding_id,)
+        ).fetchone()
     if row is None:
         raise M05Error.input_invalid(
             f"finding {finding_id} does not exist", field="/input/finding_id"
@@ -136,10 +143,11 @@ def _derived(
     finding = _finding(connection, finding_id)
     # A finding belongs to every campaign that holds its asset; the request's campaign must hold
     # it too, or the run would scan a surface this campaign never authorized.
-    held = connection.execute(
-        "SELECT 1 FROM asset_campaign WHERE asset_id = %s AND campaign_id = %s",
-        (finding["asset_id"], campaign.campaign_id),
-    ).fetchone()
+    with _cursor(connection) as cursor:
+        held = cursor.execute(
+            "SELECT 1 FROM asset_campaign WHERE asset_id = %s AND campaign_id = %s",
+            (finding["asset_id"], campaign.campaign_id),
+        ).fetchone()
     if held is None:
         raise M05Error.policy_denied(
             "verification_target_not_in_scope",
@@ -153,9 +161,10 @@ def _derived(
             f"{finding['rule_id']}",
             field="/input/check_id",
         )
-    asset = connection.execute(
-        "SELECT canonical_key FROM asset WHERE asset_id = %s", (finding["asset_id"],)
-    ).fetchone()
+    with _cursor(connection) as cursor:
+        asset = cursor.execute(
+            "SELECT canonical_key FROM asset WHERE asset_id = %s", (finding["asset_id"],)
+        ).fetchone()
     if asset is None:  # pragma: no cover - a finding always names an asset
         raise M05Error.dependency_missing(f"finding {finding_id} has no asset row")
     canonical = str(asset["canonical_key"])
@@ -264,9 +273,10 @@ def check_request(
     finding_id = submitted.get("finding_id")
     if not isinstance(finding_id, str):
         raise M05Error.input_invalid("finding_id is required", field="/input/finding_id")
-    current = connection.execute(
-        "SELECT transition_seq FROM finding WHERE finding_id = %s", (finding_id,)
-    ).fetchone()
+    with _cursor(connection) as cursor:
+        current = cursor.execute(
+            "SELECT transition_seq FROM finding WHERE finding_id = %s", (finding_id,)
+        ).fetchone()
     if current is not None and submitted.get("expected_seq") != int(current["transition_seq"]):
         raise M05Error.input_invalid(
             f"expected_seq {submitted.get('expected_seq')!r} is not the finding's transition_seq "

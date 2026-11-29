@@ -1,0 +1,65 @@
+# G2-B verification pair (item 87): the positive httpd 2.4.49 with the reviewed Alias, its patched
+# 2.4.51 twin with the byte-identical configuration, and the per-deployment canary outside the
+# document root. Both containers join the *existing* lab network (`make lab-up`): the pair is not a
+# second network, it is two more lab endpoints, so an M06 job on the lab profile reaches them with
+# no route off this host and no published port.
+#
+# The canary is `deploy/lab/verify-canary.txt` mounted read-only at `/srv/canary/canary.txt`; its
+# sha256 is pinned in `deploy/lab/verify-controls.json`, and M21 compares the extracted token with
+# it. It is never in a request: the reviewed template reads it through the vulnerable path.
+#
+# Project name: aegis-verify-pair (scripts/lab/verify-pair-up.sh creates and removes only this one).
+name: ${AEGIS_VERIFY_PAIR_PROJECT:-aegis-verify-pair}
+
+x-limits: &limits
+  restart: "no"
+  read_only: true
+  security_opt:
+    - no-new-privileges:true
+  mem_limit: 192m
+  cpus: 0.5
+  pids_limit: 128
+  # httpd drops to daemon:daemon and needs the event MPM's threads; these are the only caps it gets.
+  cap_add: [NET_BIND_SERVICE, SETUID, SETGID, CHOWN, DAC_OVERRIDE]
+  tmpfs:
+    - /usr/local/apache2/logs:size=8m
+
+services:
+  # CVE-2021-41773: the vulnerable release, the reviewed Alias and `<Directory /> Require all
+  # granted`. The read case is a file mapped through mod_alias; the stock config would execute the
+  # traversed file through ScriptAlias (the RCE path), which is not this check.
+  positive:
+    <<: *limits
+    image: docker.io/library/httpd:2.4.49@sha256:dcba0d12e2362fb0c50ec524ae8aa1cca4a4ba7216617a57e7bbca20767e79cc
+    container_name: aegis-verify-pair-positive
+    volumes:
+      - ./httpd.conf:/usr/local/apache2/conf/httpd.conf:ro,z
+      - ../verify-canary.txt:/srv/canary/canary.txt:ro,z
+      - verify-static:/opt/static:ro
+    networks:
+      lab:
+        ipv4_address: 10.114.53.31
+
+  # Control A: the patched release with the same configuration and the same canary file. It cannot
+  # read it; if it ever does, M21 records INCONCLUSIVE instead of VERIFIED.
+  twin:
+    <<: *limits
+    image: docker.io/library/httpd:2.4.51@sha256:0c8dd1d9f90f0da8a29a25dcc092aed76b09a1c9e5e6e93c8db3903c8ce6ef29
+    container_name: aegis-verify-pair-twin
+    volumes:
+      - ./httpd.conf:/usr/local/apache2/conf/httpd.conf:ro,z
+      - ../verify-canary.txt:/srv/canary/canary.txt:ro,z
+      - verify-static:/opt/static:ro
+    networks:
+      lab:
+        ipv4_address: 10.114.53.32
+
+volumes:
+  # The Alias target of the reviewed template (`/static/` -> `/opt/static/`), empty on purpose:
+  # the traversal walks out of it to `/srv/canary`. A named volume keeps it writable-by-root only.
+  verify-static:
+
+networks:
+  lab:
+    name: ${AEGIS_LAB_PROJECT:-aegis-lab}-lab
+    external: true
