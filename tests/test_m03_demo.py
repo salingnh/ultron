@@ -127,6 +127,41 @@ class Demo:
             }
         )
 
+    def record_address(self, *keys: str) -> None:
+        """An address the resolution step recorded (the M27 row the port scan reads)."""
+        for key in keys:
+            self.observations.append(
+                {
+                    "observation_id": (
+                        f"01934f6a-0000-7000-8000-0000000004{len(self.observations):02d}"
+                    ),
+                    "subject": key,
+                    "predicate": "asset.seen",
+                    "value": True,
+                    "revision": len(self.observations) + 1,
+                    "confidence": 1.0,
+                }
+            )
+
+    def record_tls_certificate(self, app_key: str) -> None:
+        self.observations.append(
+            {
+                "observation_id": f"01934f6a-0000-7000-8000-0000000003{len(self.observations):02d}",
+                "subject": app_key,
+                "predicate": "tls.certificate",
+                "value": {
+                    "subject_cn": "www.internal.example",
+                    "sans": ["www.internal.example"],
+                    "issuer": "fixture CA",
+                    "not_before": "2026-11-01T00:00:00Z",
+                    "not_after": "2027-11-01T00:00:00Z",
+                    "sha256": "5" * 64,
+                },
+                "revision": len(self.observations) + 1,
+                "confidence": 1.0,
+            }
+        )
+
     def record_discovered(self, *names: str) -> None:
         for index, name in enumerate(names):
             self.observations.append(
@@ -259,6 +294,64 @@ def test_after_ports_the_policy_fingerprints_every_open_service_then_probes_http
     fifth = demo.session(4)
     assert fifth.outcome.job_ids == ()
     assert (fifth.result or {})["decision"] == "stop"
+
+
+def test_a_tls_objective_continues_to_the_certificate_after_the_http_probe() -> None:
+    """MVP plug & play: the tlsx step is proposed from the HTTP probe's own observation.
+
+    The bundle carries the observations of the current revision window, so after `web.probe_http`
+    the fingerprinter's `service.protocol` is older than the cursor; the policy derives the service
+    key from the `app:https://host:port` the probe recorded with its certificate (same endpoint,
+    contract form) instead of re-reading a list. The step stays opt-in: an objective that does not
+    ask for TLS stops where the G1.6b chain stops.
+    """
+    from aegis.m03_agent.fake_policy import DISCOVER, TLS_FINGERPRINT
+
+    demo = Demo(
+        objective=(
+            "Enumerate the lab zone, resolve the names it found, discover which ports and services "
+            "those addresses expose, probe HTTP and read the TLS certificate of every https service"
+        )
+    )
+    first = demo.session(0)
+    _complete(demo, first.outcome.job_ids[0], "SUCCEEDED")
+    demo.record_discovered("www.internal.example")
+    second = demo.session(1)
+    assert _call(demo.policy.responses[-1])["name"] == RESOLVE
+    _complete(demo, second.outcome.job_ids[0], "SUCCEEDED")
+    demo.record_address("ip:10.114.53.21")
+    demo.record_open("service:10.114.53.21:443/tcp")
+
+    third = demo.session(2)
+    assert _call(demo.policy.responses[-1])["name"] == DISCOVER
+    _complete(demo, third.outcome.job_ids[0], "SUCCEEDED")
+    demo.record_protocol("service:10.114.53.21:443/tcp", "https")
+    fourth = demo.session(3)
+    assert _call(demo.policy.responses[-1])["name"] == FINGERPRINT
+    _complete(demo, fourth.outcome.job_ids[0], "SUCCEEDED")
+
+    fifth = demo.session(4)
+    assert _call(demo.policy.responses[-1])["name"] == PROBE_HTTP
+    probe_job = fifth.outcome.job_ids[0]
+    _complete(demo, probe_job, "SUCCEEDED")
+    # httpx recorded the certificate on the application it found (the window's new observation)
+    demo.record_tls_certificate("app:https://10.114.53.21:443")
+
+    sixth = demo.session(5)
+    tls_call = _call(demo.policy.responses[-1])
+    assert tls_call["name"] == TLS_FINGERPRINT
+    assert tls_call["arguments"]["input"] == {
+        "targets": ["service:10.114.53.21:443/tcp"],
+        "ports": [443],
+        "concurrency": 4,
+        "timeout_seconds": 10,
+    }
+    assert tls_call["arguments"]["depends_on"] == [probe_job]
+    _complete(demo, sixth.outcome.job_ids[0], "SUCCEEDED")
+
+    seventh = demo.session(6)
+    assert seventh.outcome.job_ids == ()
+    assert (seventh.result or {})["decision"] == "stop"
 
 
 def test_no_open_service_means_no_fingerprint_job() -> None:

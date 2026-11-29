@@ -51,6 +51,7 @@ CAPABILITIES = (
     DISCOVER,
     "service.fingerprint",
     "web.probe_http",
+    "tls.fingerprint",
     "vuln.scan_artifact",
     "sbom.generate",
 )

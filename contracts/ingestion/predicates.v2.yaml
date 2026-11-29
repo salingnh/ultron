@@ -14,6 +14,7 @@ predicates:
   service.product:       {value_type: object,   subject_kinds: [service], description: "{product, version, cpe}", graph: true}
   service.banner:        {value_type: string,   subject_kinds: [service]}
   tls.certificate:       {value_type: object,   subject_kinds: [service, application], description: "{subject_cn, sans[], issuer, not_before, not_after, sha256}", graph: true}
+  tls.server:            {value_type: object,   subject_kinds: [service], description: "{tls_version, cipher} - tham số phiên TLS server chọn; chứng chỉ ở tls.certificate"}
   http.status:           {value_type: integer,  subject_kinds: [application, url]}
   http.title:            {value_type: string,   subject_kinds: [application, url]}
   http.technology:       {value_type: string_list, subject_kinds: [application, url], graph: true}

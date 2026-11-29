@@ -1,0 +1,89 @@
+apiVersion: aegis.io/v2
+kind: CapabilityProvider
+metadata:
+  name: tlsx
+  version: 1.0.0
+  module: M08
+  license: MIT
+  upstream: https://github.com/projectdiscovery/tlsx
+  licenseNotes: >-
+    MIT (LICENSE in the upstream repository; the image is the published docker.io/projectdiscovery/tlsx
+    image, unmodified, pinned by registry digest). The 14-day rule is why the pin is v1.2.2 and not
+    v1.5.0: v1.5.0 was released 2026-11-18, 11 days before the pin date, so it is eligible from
+    2026-12-02; v1.4.0/v1.3.0 publish no image. v1.2.2 (2025-11-17) is the newest release that is
+    both older than 14 days and published as an image. The adapter must not claim behaviour of
+    another tag.
+spec:
+  capability: tls.fingerprint
+  providerVersion: v1.2.2
+  runtime:
+    type: container
+    image: registry.internal/aegis/tlsx
+    imageDigest: sha256:8a3298106704f50d0ef1049fe70ed26fe1605a9c9cde0064beb1f80071bf4dbc
+    argsTemplate:
+    - -l
+    - /in/targets.txt
+    - -j
+    - -silent
+    - -duc
+    - -o
+    - /out/result.jsonl
+    - -c
+    - ${input.concurrency}
+    - -timeout
+    - ${input.timeout_seconds}
+    targetsFormat: host_port
+    outputPath: /out
+  inputSchemaRef: schema://tls/fingerprint/v2
+  outputSchemaRef: schema://common/result-envelope/v2
+  acceptsTargetKinds:
+  - service
+  permissions:
+    scopeRequired: false
+    networkAccess: egress
+    # tlsx has its own `-proxy` and reads no HTTP(S)_PROXY for its handshakes (it dials through
+    # golang.org/x/net/proxy.FromURL), so it declares the flag truthfully: M06 refuses an internet
+    # job whose deployment profile does not pass `-proxy` (fail closed). The lab profile runs it on
+    # the authorized lab network, which needs no proxy.
+    egressMode: broker
+    proxyAware: true
+    proxyFlag: -proxy
+    proxyFlagFormat: url
+    egressSources: []
+    targetBinding: required
+    targetPorts: from_input
+    rawSocket: false
+  budget:
+    timeoutSeconds: 120
+    maxConcurrency: 16
+    cpu: 0.25
+    memoryMb: 256
+    maxOutputMb: 16
+  handlers:
+  - describe
+  - validate
+  - start
+  - status
+  - cancel
+  - collect
+  - health
+  parser:
+    entrypoint: adapters.m08.tlsx.parser:parse
+    outputFormat: jsonl
+  emits:
+    assetKinds: []
+    predicates:
+    - tls.certificate
+    - tls.server
+    relationships: []
+    findings: false
+  compatibilityTests:
+  - schema
+  - policy
+  - cancellation
+  - idempotency
+  - fixture-replay
+  - network-isolation
+  inputDefaults:
+    concurrency: 4
+    timeout_seconds: 10

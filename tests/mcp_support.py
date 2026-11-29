@@ -71,6 +71,7 @@ MANIFESTS = (
     "manifest.trivy.yaml",
     "manifest.syft.yaml",
     "manifest.grype.yaml",
+    "manifest.tlsx.yaml",
 )
 PROVIDERS = {
     ENUMERATE: "subfinder",
@@ -78,6 +79,7 @@ PROVIDERS = {
     DISCOVER: "naabu",
     "service.fingerprint": "fingerprintx",
     "web.probe_http": "httpx",
+    "tls.fingerprint": "tlsx",
     "vuln.scan_artifact": "trivy",
     "sbom.generate": "syft",
 }

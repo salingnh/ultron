@@ -1,0 +1,14 @@
+{
+  "kind": "tls",
+  "note": "Independent expectation for the tlsx lab run, derived from the lab certificate and deploy/lab/inventory.json (which records that web-legacy answers HTTPS 443 with a certificate from the throwaway lab CA), never from parser output. The certificate fingerprint and its validity dates are deliberately NOT pinned: `make lab-up` issues a new certificate when the lab is rebuilt, so only the facts the lab declares (subject CN, SANs, issuer CN) are stable. The adapter test compares the parser's tls.certificate value against these facts, and the raw record's own fingerprint against the parsed one.",
+  "certificates": [
+    {
+      "key": "service:10.114.53.211:443/tcp",
+      "subject_cn": "web.lab.aegis.test",
+      "sans": [
+        "web.lab.aegis.test"
+      ],
+      "issuer_cn": "AEGIS lab CA (G0.4c, throwaway)"
+    }
+  ]
+}

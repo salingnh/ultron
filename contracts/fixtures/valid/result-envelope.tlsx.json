@@ -1,0 +1,97 @@
+{
+  "schema_version": "2.0",
+  "event_id": "01934f6a-0000-7000-8000-0000000000e6",
+  "dedup_key": "job:01934f6a-0000-7000-8000-0000000000d6:envelope",
+  "job_id": "01934f6a-0000-7000-8000-0000000000d6",
+  "campaign_id": "01934f6a-0000-7000-8000-000000000001",
+  "scope_id": "01934f6a-0000-7000-8000-0000000000a1",
+  "capability": "tls.fingerprint",
+  "provider": {
+    "name": "tlsx",
+    "version": "v1.2.2",
+    "adapter_version": "1.0.0",
+    "image_digest": "sha256:8a3298106704f50d0ef1049fe70ed26fe1605a9c9cde0064beb1f80071bf4dbc"
+  },
+  "policy_version": "roe-1",
+  "status": "succeeded",
+  "coverage": {
+    "subjects": [
+      "service:10.114.53.211:443/tcp"
+    ],
+    "complete": true
+  },
+  "results": {
+    "assets": [],
+    "observations": [
+      {
+        "subject": "service:10.114.53.211:443/tcp",
+        "predicate": "tls.certificate",
+        "value": {
+          "subject_cn": "web.lab.aegis.test",
+          "sans": [
+            "web.lab.aegis.test"
+          ],
+          "issuer": "AEGIS lab CA (G0.4c, throwaway)",
+          "not_before": "2026-11-26T18:45:44Z",
+          "not_after": "2026-12-26T18:45:44Z",
+          "sha256": "55663f7c11a68bcb13918960305eb5d898ce02f63db6e7aadeb73bd1c572efdb"
+        },
+        "confidence": 1.0,
+        "evidence_refs": [
+          {
+            "local_ref": "raw"
+          }
+        ],
+        "observed_at": "2026-11-29T05:42:50Z"
+      },
+      {
+        "subject": "service:10.114.53.211:443/tcp",
+        "predicate": "tls.server",
+        "value": {
+          "tls_version": "tls13",
+          "cipher": "TLS_AES_128_GCM_SHA256"
+        },
+        "confidence": 0.9,
+        "evidence_refs": [
+          {
+            "local_ref": "raw"
+          }
+        ],
+        "observed_at": "2026-11-29T05:42:50Z"
+      }
+    ],
+    "relationships": [],
+    "findings": []
+  },
+  "evidence": [
+    {
+      "local_ref": "raw",
+      "sha256": "8091b17e514bf23e72782f435d29f9b3150e0bec6ee704a373d96d3278a213f4",
+      "uri": "s3://evidence/01934f6a-0000-7000-8000-000000000001/01934f6a-0000-7000-8000-0000000000d6/8091b17e514bf23e72782f435d29f9b3150e0bec6ee704a373d96d3278a213f4",
+      "size_bytes": 778,
+      "media_type": "application/x-ndjson",
+      "classification": "INTERNAL",
+      "kind": "raw_output"
+    }
+  ],
+  "errors": [],
+  "provenance": {
+    "input_fingerprint": "934d0d8c1764705cf14634c7d4bf37e59d49bf88ba3aed63c393d2ce544f0441",
+    "started_at": "2026-11-29T05:42:40Z",
+    "finished_at": "2026-11-29T05:42:50Z",
+    "seed_targets": [
+      {
+        "canonical_key": "service:10.114.53.211:443/tcp"
+      }
+    ],
+    "exit_code": 0
+  },
+  "trace": {
+    "trace_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "campaign_id": "01934f6a-0000-7000-8000-000000000001",
+    "job_id": "01934f6a-0000-7000-8000-0000000000d6",
+    "capability_id": "tls.fingerprint",
+    "provider_version": "v1.2.2",
+    "policy_version": "roe-1"
+  }
+}

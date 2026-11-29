@@ -1,0 +1,38 @@
+{
+  "provider": "tlsx",
+  "capability": "tls.fingerprint",
+  "tool_version": "v1.2.2",
+  "adapter_version": "1.0.0",
+  "image_digest": "sha256:8a3298106704f50d0ef1049fe70ed26fe1605a9c9cde0064beb1f80071bf4dbc",
+  "lab_run": "scripts/lab/tlsx-run.sh on aegis-lab-lab, deploy/lab/.run/runs/tlsx-20261129T054244Z (MVP plug & play)",
+  "lab_run_at": "2026-11-29T05:42:44Z",
+  "lab_network": "aegis-lab-lab",
+  "command": "-l /in/targets.txt -j -silent -duc -o /out/result.jsonl -c 1 -timeout 10",
+  "input": {
+    "targets": [
+      "service:10.114.53.211:443/tcp"
+    ],
+    "ports": [
+      443
+    ],
+    "concurrency": 1,
+    "timeout_seconds": 10
+  },
+  "raw": {
+    "file": "result.jsonl",
+    "sha256": "8091b17e514bf23e72782f435d29f9b3150e0bec6ee704a373d96d3278a213f4",
+    "size_bytes": 778
+  },
+  "expected": "expected.json",
+  "cross_check": {
+    "file": "deploy/lab/fixtures/tlsx.expected.json",
+    "kind": "tls"
+  },
+  "notes": [
+    "result.jsonl is the byte-for-byte output of one authorized lab run against the one lab endpoint that answers TLS (web.lab.aegis.test = 10.114.53.211:443, nginx 1.18.0 with a certificate from the throwaway lab CA); the network is internal, no route off this host.",
+    "The tool writes a per-record `timestamp`, so the file is not reproducible byte-for-byte across runs; the parser ignores it (observed_at is the collector's). Everything else in the record is the server's certificate.",
+    "Targets are service keys (runtime.targetsFormat=host_port writes `10.114.53.211:443`) and the tool reads the port from the list line; the same command with `10.114.53.211:80` in the list writes no record at all, which is the honest result for a port without TLS (no observation, and the parser never invents one).",
+    "expected.json is the parser output for this raw file. The independent expectation (subject CN, SANs, issuer CN, validity) is deploy/lab/fixtures/tlsx.expected.json, derived from the lab certificate, not from parser output; the certificate fingerprint and its validity dates are not pinned there because a lab rebuild issues a new certificate.",
+    "The record's `mismatched: true` is not recorded: the tool judges the certificate against the SNI it sent, and for an IP target that SNI is the address, not the name the certificate was issued for. A verification verdict belongs to M21, not to this discovery adapter."
+  ]
+}
