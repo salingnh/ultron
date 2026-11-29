@@ -138,6 +138,15 @@ def _campaign_status(dsn: str, campaign_id: str) -> str:
     return str(row[0])
 
 
+def _campaign_status_reason(dsn: str, campaign_id: str) -> tuple[str, str]:
+    with connect(dsn) as conn:
+        row = conn.execute(
+            "SELECT status, status_reason FROM campaign WHERE campaign_id = %s", (campaign_id,)
+        ).fetchone()
+    assert row is not None
+    return str(row[0]), str(row[1])
+
+
 def _completed_event(campaign_id: str, job_id: str, status: str = "SUCCEEDED") -> dict[str, Any]:
     return {
         "job_id": job_id,
@@ -213,6 +222,99 @@ def test_dispatch_dependency_completion_and_replay_fixture(temporal_target: str,
                 json.dumps([EventType.Name(event.event_type) for event in history.events], indent=1)
                 + "\n"
             )
+
+    asyncio.run(scenario())
+
+
+def test_objective_met_survives_when_a_real_job_succeeded(temporal_target: str, dsn: str) -> None:
+    """Item 101 positive path: a campaign with a `SUCCEEDED` job that then stops `objective_met`
+    keeps the claim through the real workflow -> finalize_campaign -> campaign row.
+
+    The session is scripted (no model spend); the evidence is a real job completion M02 observed.
+    """
+    campaign = seed_campaign(dsn, policy=policy_document(max_parallel_jobs=1))
+    with service(dsn) as jobs:
+        job = accept_job(jobs, campaign, priority=10)
+    configure_script(
+        campaign.campaign_id,
+        SessionScript(outcomes=[SessionOutcome(cursor=1, cycle=0, stop_reason="objective_met")]),
+    )
+
+    async def scenario() -> None:
+        client = await Client.connect(temporal_target)
+        stop = asyncio.Event()
+        handle = await client.start_workflow(
+            CampaignWorkflow.run,
+            CampaignRunInput(campaign_id=campaign.campaign_id, tick_seconds=0.1),
+            id=workflow_id(campaign.campaign_id),
+            task_queue=ORCHESTRATOR_QUEUE,
+        )
+        async with running(client, dsn, stop):
+            await _wait_for(lambda: _job_status(dsn, job) == "VALIDATING")
+            run_job(dsn, job)
+            assert complete_job(dsn, job) == "terminalized"
+            insert_outbox_event(
+                dsn,
+                event_type="job.completed.v2",
+                campaign_id=campaign.campaign_id,
+                dedup_key=job,
+                payload=_completed_event(campaign.campaign_id, job),
+            )
+            result = await asyncio.wait_for(handle.result(), timeout=30)
+            assert result.status == "COMPLETED"
+            assert result.stop_reason == "objective_met"
+            status, reason = _campaign_status_reason(dsn, campaign.campaign_id)
+            assert status == "COMPLETED"
+            assert reason == "objective_met"
+
+    asyncio.run(scenario())
+
+
+def test_objective_met_with_no_job_or_observation_ends_no_evidence(
+    temporal_target: str, dsn: str
+) -> None:
+    """Item 101 negative path: the exact defect - a session answers `stop / objective_met` on step
+    one with an empty job list and an invented summary. The campaign dispatched nothing and saw
+    nothing, so the real workflow ends `no_evidence`, never `objective_met`.
+
+    The session outcome is a deterministic stand-in for a hallucinating model (no real-model
+    spend): `job_ids=()`, `stop_reason="objective_met"`, and a fabricated `detail` summary.
+    """
+    campaign = seed_campaign(dsn, policy=policy_document(max_parallel_jobs=1))
+    # No jobs accepted: with nothing to dispatch, the workflow runs a session immediately.
+    configure_script(
+        campaign.campaign_id,
+        SessionScript(
+            outcomes=[
+                SessionOutcome(
+                    cursor=0,
+                    cycle=0,
+                    job_ids=(),
+                    stop_reason="objective_met",
+                    detail="STAND-IN (fabricated): found TLS 1.3 on 443, tls.fingerprint complete",
+                )
+            ]
+        ),
+    )
+
+    async def scenario() -> None:
+        client = await Client.connect(temporal_target)
+        stop = asyncio.Event()
+        handle = await client.start_workflow(
+            CampaignWorkflow.run,
+            CampaignRunInput(campaign_id=campaign.campaign_id, tick_seconds=0.1),
+            id=workflow_id(campaign.campaign_id),
+            task_queue=ORCHESTRATOR_QUEUE,
+        )
+        async with running(client, dsn, stop):
+            result = await asyncio.wait_for(handle.result(), timeout=30)
+            assert result.status == "COMPLETED"
+            assert result.stop_reason.startswith("no_evidence")
+            assert "objective_met" not in result.stop_reason
+            status, reason = _campaign_status_reason(dsn, campaign.campaign_id)
+            assert status == "COMPLETED"
+            assert reason.startswith("no_evidence")
+            assert "objective_met" not in reason
 
     asyncio.run(scenario())
 

@@ -26,8 +26,10 @@ from psycopg.types.json import Jsonb
 from aegis.m02_orchestrator.finalize import (
     COVERAGE_INCOMPLETE,
     MATCHING_FAILED,
+    NO_EVIDENCE,
     OBJECTIVE_MET,
     finalize,
+    has_evidence,
     incomplete_jobs,
 )
 from aegis.m02_orchestrator.scheduler import PostgresScheduler
@@ -329,3 +331,104 @@ def test_a_failed_job_and_a_paced_job_are_named_together(
     assert set(result.incomplete_jobs) == set(jobs)
     assert result.failure_codes == ("EXECUTION_TIMEOUT",)
     assert result.limitation_codes == ("EGRESS_PACED",)
+
+
+# --- item 101: no objective_met without evidence -------------------------------------------------
+
+
+def _succeed_job_without_result(dsn: str, job_id: str) -> None:
+    """Mark a job SUCCEEDED with no envelope, as a scan that ran and found nothing would look.
+
+    No observation, no coverage row: the job itself is the evidence that a tool ran and concluded.
+    """
+    with connect(dsn) as connection, connection.transaction():
+        connection.execute(
+            "UPDATE scan_job SET status = 'SUCCEEDED', finished_at = now() WHERE job_id = %s",
+            (job_id,),
+        )
+
+
+def test_a_campaign_with_no_job_and_no_observation_cannot_claim_the_objective() -> None:
+    """The item 101 bug: a live model answered `stop / objective_met` on step 1 with an empty job
+    list and an invented summary. Nothing was dispatched or observed, so the database holds no
+    evidence and the fabricated claim is refused - the verdict is computed, not read from words."""
+    with pipeline_database(jobs=0) as (dsn, jobs):
+        assert jobs == []
+        with connect(dsn) as connection:
+            assert has_evidence(connection, CAMPAIGN_ID) is False
+            result = finalize(connection, CAMPAIGN_ID, OBJECTIVE_MET)
+            PostgresScheduler(lambda: m23_support.connect(dsn)).finish(
+                CAMPAIGN_ID, "complete", result.reason
+            )
+            status, reason = _current_reason(dsn, CAMPAIGN_ID)
+
+        assert result.reason.startswith(f"{NO_EVIDENCE}:")
+        assert OBJECTIVE_MET not in result.reason
+        assert "the objective is not claimed" in result.reason
+        assert result.incomplete_jobs == ()
+        assert result.failure_codes == ()
+        assert result.matches == 0
+        assert status == "COMPLETED"
+        assert reason.startswith(NO_EVIDENCE)
+        assert OBJECTIVE_MET not in reason
+        assert result.reason == reason
+
+
+def test_queued_jobs_that_never_ran_are_not_evidence(database: tuple[str, list[str]]) -> None:
+    """Jobs can exist as QUEUED and never be dispatched; a plan is not a result. Only a SUCCEEDED
+    job or an observation counts, so a campaign full of QUEUED work still ends `no_evidence`."""
+    dsn, _jobs = database  # two QUEUED jobs, none ever dispatched
+    with connect(dsn) as connection:
+        assert has_evidence(connection, CAMPAIGN_ID) is False
+        result = finalize(connection, CAMPAIGN_ID, OBJECTIVE_MET)
+    assert result.reason.startswith(f"{NO_EVIDENCE}:")
+    assert OBJECTIVE_MET not in result.reason
+
+
+def test_a_succeeded_job_with_no_observation_still_meets_the_objective(
+    database: tuple[str, list[str]],
+) -> None:
+    """A scan that ran and concluded is evidence even if it saw nothing: a port scan that finds
+    every port closed is a real, complete result. The job's SUCCEEDED state is the evidence, so the
+    objective can still be claimed - the no-evidence guard must not swallow this honest case."""
+    dsn, jobs = database
+    fixtures.seed_intel(dsn)
+    _succeed_job_without_result(dsn, jobs[0])
+    with connect(dsn) as connection:
+        assert has_evidence(connection, CAMPAIGN_ID) is True
+        result = finalize(connection, CAMPAIGN_ID, OBJECTIVE_MET)
+    assert result.reason == OBJECTIVE_MET
+    assert result.incomplete_jobs == ()
+    assert result.matches == 0
+
+
+def test_an_observation_without_a_succeeded_job_is_evidence(
+    database: tuple[str, list[str]],
+) -> None:
+    """The other half of the OR: a recorded observation is evidence on its own, so a campaign that
+    saw something keeps `objective_met` even when its job rows are not marked SUCCEEDED here."""
+    dsn, jobs = database
+    fixtures.seed_intel(dsn)
+    ingest(
+        dsn,
+        jobs[0],
+        assets=fixtures.service_assets(),
+        observations=fixtures.service_observations(),
+        coverage=fixtures.coverage(),
+    )
+    with connect(dsn) as connection:
+        assert has_evidence(connection, CAMPAIGN_ID) is True
+        result = finalize(connection, CAMPAIGN_ID, OBJECTIVE_MET)
+    assert result.reason == OBJECTIVE_MET
+
+
+def test_no_evidence_does_not_override_a_non_objective_stop(
+    database: tuple[str, list[str]],
+) -> None:
+    """A budget/step stop already says why the campaign ended and never claimed the objective, so
+    the no-evidence guard leaves it alone (it only downgrades a proposed `objective_met`)."""
+    dsn, _jobs = database
+    with connect(dsn) as connection:
+        result = finalize(connection, CAMPAIGN_ID, "budget_exhausted")
+    assert result.reason == "budget_exhausted"
+    assert NO_EVIDENCE not in result.reason
