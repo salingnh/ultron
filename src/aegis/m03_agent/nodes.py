@@ -374,6 +374,7 @@ class SessionNodes:
             prompt.system_message(),
             prompt.context_message(
                 objective_text=loaded.objective_text,
+                objective_id=self.ref.objective_id,
                 cycle=self.request.cycle,
                 budget=budget,
                 capabilities=capabilities,

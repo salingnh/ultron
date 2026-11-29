@@ -189,8 +189,8 @@ class DiscoverServices(BaseModel):
         extra="forbid",
     )
     concurrency: conint(ge=1, le=64) | None = Field(
-        None,
-        description="Số kết nối quét song song (`-c`). Đặt bằng trần `rate_limits.max_concurrent_connections_per_host` của RoE; trần cứng là `budget.maxConcurrency` của manifest đã pin. Broker vẫn xếp hàng/quá hạn theo trần RoE khi công cụ vượt.",
+        4,
+        description="Số kết nối quét song song (`-c`). Trần cứng là `budget.maxConcurrency` của manifest đã pin; broker vẫn xếp hàng/quá hạn theo trần RoE khi công cụ vượt. Vắng = `default` của schema (4, đúng bằng trần đó).",
     )
     packets_per_second: conint(ge=1, le=10000) | None = None
     ports: list[Port] | None = Field(None, max_length=1000)

@@ -104,19 +104,15 @@ def _trace_hint(meta: Mapping[str, Any] | None) -> str | None:
 
 
 def _merge_input_defaults(record: ManifestRecord, submitted: Mapping[str, Any]) -> dict[str, Any]:
-    """`inputDefaults` under the submitted input, exactly like `m05_registry.caps.merge_input`.
+    """`inputDefaults` + schema defaults under the submitted input, exactly like M05's merge.
 
     M05 merges the same defaults again when it accepts the request; doing it here first means the
     body the client's schema validated is the body M05 approves, stores and the runner executes.
+    One implementation (`m05_registry.caps.merged_input`), never a second opinion.
     """
-    defaults = record.spec.get("inputDefaults") or {}
-    if not isinstance(defaults, Mapping):
-        raise validation.ContractUnavailable(
-            f"{record.provider}: manifest inputDefaults is not an object"
-        )
-    merged: dict[str, Any] = {str(key): value for key, value in defaults.items()}
-    merged.update({str(key): value for key, value in submitted.items()})
-    return merged
+    from aegis.m05_registry import caps
+
+    return caps.merged_input(record, submitted)
 
 
 @dataclass(frozen=True, slots=True)

@@ -10,10 +10,11 @@
   "additionalProperties": false,
   "properties": {
     "concurrency": {
-      "description": "Số kết nối quét song song (`-c`). Đặt bằng trần `rate_limits.max_concurrent_connections_per_host` của RoE; trần cứng là `budget.maxConcurrency` của manifest đã pin. Broker vẫn xếp hàng/quá hạn theo trần RoE khi công cụ vượt.",
+      "description": "Số kết nối quét song song (`-c`). Trần cứng là `budget.maxConcurrency` của manifest đã pin; broker vẫn xếp hàng/quá hạn theo trần RoE khi công cụ vượt. Vắng = `default` của schema (4, đúng bằng trần đó).",
       "type": "integer",
       "minimum": 1,
-      "maximum": 64
+      "maximum": 64,
+      "default": 4
     },
     "packets_per_second": {
       "type": "integer",
