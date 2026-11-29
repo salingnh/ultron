@@ -36,6 +36,8 @@ import { ServiceTable } from '../components/ServiceTable';
 import { CopyableId } from '../components/CopyableId';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { rankCandidates, summarizeCandidateCounts } from '../utils/cveCandidates';
+import { createCoalescedRefresh } from '../api/sse';
+import { useCampaignStatusPoll } from '../hooks/useCampaignStatusPoll';
 
 interface GraphVulnerabilityNode {
   id: string;
@@ -183,6 +185,36 @@ export const AssetGraphScreen: React.FC = () => {
   }, [urlCampaignId]);
 
   const effectiveCampaignId = activeCampaignId || urlCampaignId || '';
+
+  useCampaignStatusPoll(campaignList, () => {
+    apiClient
+      .listCampaigns()
+      .then((res) => setCampaignList(res.items))
+      .catch(() => {});
+  });
+
+  useEffect(() => {
+    if (!effectiveCampaignId) return;
+    const refresher = createCoalescedRefresh(() => {
+      apiClient
+        .listCampaigns()
+        .then((res) => setCampaignList(res.items))
+        .catch(() => {});
+    }, 300);
+    const sub = apiClient.subscribeCampaignEvents({
+      campaignId: effectiveCampaignId,
+      types: ['job.completed.v2', 'asset.discovered.v2'],
+      onEvent: (event) => {
+        if (event.type === 'job.completed.v2' || event.type === 'asset.discovered.v2') {
+          refresher.trigger();
+        }
+      },
+    });
+    return () => {
+      refresher.cancel();
+      sub.close();
+    };
+  }, [effectiveCampaignId]);
 
   const handleSelectNode = useCallback(async (node: AssetGraphNode) => {
     setSelectedVulnerability(null);

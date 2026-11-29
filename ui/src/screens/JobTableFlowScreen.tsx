@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { apiClient, toUiError } from '../api/client';
 import { createCoalescedRefresh } from '../api/sse';
+import { useCampaignStatusPoll } from '../hooks/useCampaignStatusPoll';
 import type { ScanJob, JobStatus, CampaignFlow, FlowNode, Campaign, UiError } from '../api/types';
 import { StatusChip } from '../components/StatusChip';
 import { CopyableId } from '../components/CopyableId';
@@ -344,11 +345,24 @@ export const JobTableFlowScreen: React.FC = () => {
     loadData(true);
   }, [loadData]);
 
+  useCampaignStatusPoll(campaignList, () => {
+    apiClient
+      .listCampaigns()
+      .then((res) => setCampaignList(res.items))
+      .catch(() => {});
+  });
+
   // Subscribe to SSE events for real-time live updates (<2s), coalescing bursts into O(1) GETs
   useEffect(() => {
     if (!effectiveCampaignId) return;
 
-    const refresher = createCoalescedRefresh(() => loadDataRef.current(false), 250);
+    const refresher = createCoalescedRefresh(() => {
+      void loadDataRef.current(false);
+      apiClient
+        .listCampaigns()
+        .then((res) => setCampaignList(res.items))
+        .catch(() => {});
+    }, 250);
     const sub = apiClient.subscribeCampaignEvents({
       campaignId: effectiveCampaignId,
       types: JOB_FLOW_SSE_TYPES,

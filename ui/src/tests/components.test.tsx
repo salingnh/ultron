@@ -1438,4 +1438,143 @@ describe('Ultron UI Reusable Components', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu xác minh' }));
     expect(await screen.findByText(/POLICY_DENIED/)).toBeInTheDocument();
   });
+
+  it('FindingsScreen refreshes campaign dropdown status when SSE event or status poll runs', async () => {
+    resetMockData();
+    vi.useFakeTimers();
+    let currentStatus: Campaign['status'] = 'CREATED';
+    const campaignId = '01934f6a-0000-7000-8000-000000000001';
+    const listSpy = vi.spyOn(apiClient, 'listCampaigns').mockImplementation(async () => ({
+      items: [
+        {
+          campaign_id: campaignId,
+          name: 'Demo Campaign',
+          status: currentStatus,
+          policy_version: 'v1',
+          scope_id: '01934f6a-0000-7000-8000-000000000000',
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+        } as unknown as Campaign,
+      ],
+      next_cursor: undefined,
+    }));
+    const listFindingsSpy = vi
+      .spyOn(apiClient, 'listFindings')
+      .mockResolvedValue({ items: [], next_cursor: undefined });
+
+    const capturedSubs: SSEOptions[] = [];
+    const subSpy = vi
+      .spyOn(apiClient, 'subscribeCampaignEvents')
+      .mockImplementation((opts: SSEOptions) => {
+        capturedSubs.push(opts);
+        opts.onStatusChange?.('connected');
+        return { close: vi.fn(), getLastEventId: () => '1' };
+      });
+
+    try {
+      render(
+        <MemoryRouter initialEntries={[`/findings?campaign_id=${campaignId}`]}>
+          <Routes>
+            <Route path="/findings" element={<FindingsScreen />} />
+          </Routes>
+        </MemoryRouter>
+      );
+
+      await vi.advanceTimersByTimeAsync(50);
+      expect(screen.getByRole('option', { name: 'Demo Campaign (CREATED)' })).toBeInTheDocument();
+
+      currentStatus = 'RUNNING';
+      capturedSubs[capturedSubs.length - 1]?.onEvent({
+        id: '2',
+        type: 'job.completed.v2',
+        data: { event_id: 'ev-status-1', type: 'job.completed.v2', payload: { status: 'SUCCEEDED' } },
+        raw: '{}',
+        timestamp: Date.now(),
+      });
+
+      await vi.advanceTimersByTimeAsync(400);
+      expect(screen.getByRole('option', { name: 'Demo Campaign (RUNNING)' })).toBeInTheDocument();
+
+      // When tab is hidden, 3s status poll must pause (no extra listCampaigns calls)
+      const callsBeforeHidden = listSpy.mock.calls.length;
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(6500);
+      expect(listSpy).toHaveBeenCalledTimes(callsBeforeHidden);
+
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(listSpy.mock.calls.length).toBeGreaterThan(callsBeforeHidden);
+    } finally {
+      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+      listSpy.mockRestore();
+      listFindingsSpy.mockRestore();
+      subSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('VerificationSection shows plain ended-campaign message on 403 POLICY_DENIED and hides raw fields under technical details', async () => {
+    resetMockData();
+    const finding = (await apiClient.listFindings({ limit: 1 })).items[0];
+    const history = await apiClient.getFindingHistory(finding.finding_id);
+    const checksRes = await apiClient.listVerificationChecks(finding.finding_id);
+    const runsRes = await apiClient.listVerifications(finding.finding_id);
+
+    const reqSpy = vi.spyOn(apiClient, 'requestVerification').mockRejectedValue(
+      new ApiError(
+        403,
+        {
+          code: 'POLICY_DENIED',
+          message: 'Dynamic verification requires an active campaign (campaign is COMPLETED)',
+          field: '/finding_id',
+          next_action: 'FIX_INPUT',
+        },
+        undefined,
+        `/findings/${finding.finding_id}/verify`
+      )
+    );
+
+    try {
+      render(
+        <MemoryRouter>
+          <FindingDetailPanel
+            finding={finding}
+            history={history}
+            historyLoading={false}
+            historyError={null}
+            provenance={null}
+            provenanceLoading={false}
+            provenanceError={null}
+            verificationChecks={checksRes.items}
+            verificationChecksLoading={false}
+            verificationChecksError={null}
+            verificationRuns={runsRes.items}
+            verificationRunsLoading={false}
+            verificationRunsError={null}
+            onRetryHistory={() => {}}
+            onRefreshFinding={() => {}}
+            onTransitionSuccess={() => {}}
+            onClose={() => {}}
+          />
+        </MemoryRouter>
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: /Yêu cầu xác minh/ }));
+      fireEvent.click(screen.getByDisplayValue('config.http.version-header'));
+      fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu xác minh' }));
+
+      expect(
+        await screen.findByText(/Chiến dịch đã kết thúc — chỉ có thể gửi yêu cầu xác minh động khi chiến dịch đang chạy \(RUNNING\) hoặc tạm dừng \(PAUSED\)\./)
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/Bước tiếp theo:/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Trường lỗi:/)).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /Xem chi tiết kỹ thuật/ }));
+      expect(await screen.findByText(/FIX_INPUT/)).toBeInTheDocument();
+      expect(screen.getByText(/\/finding_id/)).toBeInTheDocument();
+    } finally {
+      reqSpy.mockRestore();
+    }
+  });
 });

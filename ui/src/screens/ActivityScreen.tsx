@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { apiClient, toUiError } from '../api/client';
 import { createCoalescedRefresh } from '../api/sse';
+import { useCampaignStatusPoll } from '../hooks/useCampaignStatusPoll';
 import type { ActivityEntry, Campaign, UiError } from '../api/types';
 import { CopyableId } from '../components/CopyableId';
 import { ErrorDisplay } from '../components/ErrorDisplay';
@@ -162,12 +163,25 @@ export const ActivityScreen: React.FC = () => {
     loadActivity(true);
   }, [loadActivity]);
 
+  useCampaignStatusPoll(campaignList, () => {
+    apiClient
+      .listCampaigns()
+      .then((res) => setCampaignList(res.items))
+      .catch(() => {});
+  });
+
   // Listen to campaign SSE events to trigger debounced/coalesced refresh of activity timeline
   // (openapi.v2: GET /campaigns/{id}/activity has no dedicated outbox stream, so SSE + polling keeps it fresh)
   useEffect(() => {
     if (!effectiveCampaignId) return;
 
-    const refresher = createCoalescedRefresh(() => loadActivityRef.current(false), 250);
+    const refresher = createCoalescedRefresh(() => {
+      void loadActivityRef.current(false);
+      apiClient
+        .listCampaigns()
+        .then((res) => setCampaignList(res.items))
+        .catch(() => {});
+    }, 250);
     const sub = apiClient.subscribeCampaignEvents({
       campaignId: effectiveCampaignId,
       types: ACTIVITY_SSE_TYPES,
