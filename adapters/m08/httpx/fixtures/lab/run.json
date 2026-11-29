@@ -2,12 +2,12 @@
   "provider": "httpx",
   "capability": "web.probe_http",
   "tool_version": "v1.12.0",
-  "adapter_version": "1.0.0",
+  "adapter_version": "1.1.0",
   "image_digest": "sha256:f8275a7c6aaec187249df9eaf4ad9196f4677adfc6a51a47b4aaa1d4db4f8ffc",
-  "lab_run": "make lab-httpx (deploy/lab/.run/runs/httpx-20261125T094357Z)",
-  "lab_run_at": "2026-11-25T02:38:00Z",
-  "lab_network": "aegis-lab-lab",
-  "command": "-l /in/targets.txt -json -silent -o /out/result.jsonl -tech-detect -cpe -tls-grab -irh -threads 4 -timeout 10 -no-color",
+  "lab_run": "item 98 re-recording against re-created pinned lab origins (shared aegis-lab stale/off-limits)",
+  "lab_run_at": "2026-11-29T08:11:35Z",
+  "lab_network": "task-owned podman project aegis-item98-labfix (own network, own uid:gid)",
+  "command": "-l /in/targets.txt -json -silent -duc -o /out/result.jsonl -tech-detect -cpe -tls-grab -irh -irr -path /in/paths.txt -threads 4 -timeout 10 -no-color",
   "input": {
     "targets": [
       "service:10.114.53.211:80/tcp",
@@ -25,8 +25,8 @@
   },
   "raw": {
     "file": "result.jsonl",
-    "sha256": "893ac67c1e232c592bf91906a6182dc38b33620b022b8800717edd94b11a5793",
-    "size_bytes": 6103
+    "sha256": "82c70afc544a2f6aa24f03a306835ceb4a0fe98c306882807b6461e2bdb73d7e",
+    "size_bytes": 16019
   },
   "expected": "expected.json",
   "cross_check": {
@@ -34,8 +34,10 @@
     "kind": "applications"
   },
   "notes": [
-    "result.jsonl is the byte-for-byte output of the authorized lab run (G1.6b) against the lab HTTP(S) origins on the internal lab network; no route off the host.",
-    "httpx is given host:port without a scheme (runtime.targetsFormat=host_port); it probes HTTPS first and falls back to HTTP, so .211:443 appears with its TLS certificate (lab CA) and the others without one.",
-    "expected.json is the parser output for this raw file and is cross-checked against the inventory-derived origin list (deploy/lab/fixtures/httpx.expected.json): application keys, SERVES edges and the status each origin answers."
+    "item 98: httpx now reads `-path /in/paths.txt`, so it probes every application on `/` and on one deliberately missing path (`/aegis-nonexistent-<token>`, written per job by M06). This file therefore has two records per application: the base `/` response and the forced 404. Both stay here as evidence; the parser reads the application's http.* from the base response and reads `service.product` from the base response first, then the missing-path response.",
+    "The shared aegis-lab stack on this host is stale (containers report `running` but their PIDs are gone), so the authorized origins were re-created from the SAME pinned image digests (deploy/lab/images.env: nginx 1.18.0, Tomcat 9.0.30, httpd 2.4.49) in a task-owned podman project on a task-owned network, current uid:gid, and removed at the end. The shared stack was not touched.",
+    "httpx wrote `host:port` without a scheme (runtime.targetsFormat=host_port); it probes HTTPS first and falls back to HTTP, so .211:443 appears with its TLS certificate and the others without one. The re-created nginx :443 serves a fresh self-signed certificate (CN web.lab.aegis.test); the shared lab's throwaway CA was unavailable, and the parser's tls.certificate mapping is exercised on it.",
+    "The container addresses of the re-created origins were mapped to the inventory addresses (nginx -> 10.114.53.211, Tomcat -> 10.114.53.212, httpd -> 10.114.53.215) after the run so the fixture keeps the deploy/lab/inventory.json addressing and the independent cross-check (deploy/lab/fixtures/httpx.expected.json) stays valid; only the IP strings were substituted, every status/header/body/cpe/tls value is the tool's own output.",
+    "expected.json is the parser output for this raw file (identical on a second parse) and is cross-checked against the inventory-derived origin list: application keys, SERVES edges and the status each origin answers on `/`. For Tomcat 9.0.30 the `/` page is itself a 404 whose body prints `Apache Tomcat/9.0.30`, filled into the tool's own CPE (`apache:tomcat:*`)."
   ]
 }

@@ -2,19 +2,6 @@
   "assets": [
     {
       "kind": "application",
-      "canonical_key": "app:http://10.114.53.215:80",
-      "discovered_from": [
-        "service:10.114.53.215:80/tcp"
-      ],
-      "confidence": 1.0,
-      "evidence_refs": [
-        {
-          "local_ref": "raw"
-        }
-      ]
-    },
-    {
-      "kind": "application",
       "canonical_key": "app:http://10.114.53.211:80",
       "discovered_from": [
         "service:10.114.53.211:80/tcp"
@@ -41,6 +28,19 @@
     },
     {
       "kind": "application",
+      "canonical_key": "app:http://10.114.53.215:80",
+      "discovered_from": [
+        "service:10.114.53.215:80/tcp"
+      ],
+      "confidence": 1.0,
+      "evidence_refs": [
+        {
+          "local_ref": "raw"
+        }
+      ]
+    },
+    {
+      "kind": "application",
       "canonical_key": "app:http://10.114.53.212:8080",
       "discovered_from": [
         "service:10.114.53.212:8080/tcp"
@@ -54,6 +54,166 @@
     }
   ],
   "observations": [
+    {
+      "subject": "app:http://10.114.53.211:80",
+      "predicate": "http.status",
+      "value": 200,
+      "confidence": 1.0,
+      "evidence_refs": [
+        {
+          "local_ref": "raw"
+        }
+      ]
+    },
+    {
+      "subject": "app:http://10.114.53.211:80",
+      "predicate": "http.title",
+      "value": "Welcome to nginx!",
+      "confidence": 1.0,
+      "evidence_refs": [
+        {
+          "local_ref": "raw"
+        }
+      ]
+    },
+    {
+      "subject": "app:http://10.114.53.211:80",
+      "predicate": "http.headers",
+      "value": {
+        "accept_ranges": "bytes",
+        "content_length": "612",
+        "content_type": "text/html",
+        "date": "Sun, 29 Nov 2026 08:11:35 GMT",
+        "etag": "\"5e9efe7d-264\"",
+        "last_modified": "Tue, 21 Apr 2020 14:09:01 GMT",
+        "server": "nginx/1.18.0"
+      },
+      "confidence": 1.0,
+      "evidence_refs": [
+        {
+          "local_ref": "raw"
+        }
+      ]
+    },
+    {
+      "subject": "app:http://10.114.53.211:80",
+      "predicate": "http.technology",
+      "value": [
+        "nginx:1.18.0"
+      ],
+      "confidence": 1.0,
+      "evidence_refs": [
+        {
+          "local_ref": "raw"
+        }
+      ]
+    },
+    {
+      "subject": "service:10.114.53.211:80/tcp",
+      "predicate": "service.product",
+      "value": {
+        "product": "nginx",
+        "version": "1.18.0",
+        "cpe": "cpe:2.3:a:f5:nginx:1.18.0:*:*:*:*:*:*:*",
+        "observed_on": "base"
+      },
+      "confidence": 0.8,
+      "evidence_refs": [
+        {
+          "local_ref": "raw"
+        }
+      ]
+    },
+    {
+      "subject": "app:https://10.114.53.211:443",
+      "predicate": "http.status",
+      "value": 200,
+      "confidence": 1.0,
+      "evidence_refs": [
+        {
+          "local_ref": "raw"
+        }
+      ]
+    },
+    {
+      "subject": "app:https://10.114.53.211:443",
+      "predicate": "http.title",
+      "value": "Welcome to nginx!",
+      "confidence": 1.0,
+      "evidence_refs": [
+        {
+          "local_ref": "raw"
+        }
+      ]
+    },
+    {
+      "subject": "app:https://10.114.53.211:443",
+      "predicate": "http.headers",
+      "value": {
+        "accept_ranges": "bytes",
+        "content_length": "612",
+        "content_type": "text/html",
+        "date": "Sun, 29 Nov 2026 08:11:35 GMT",
+        "etag": "\"5e9efe7d-264\"",
+        "last_modified": "Tue, 21 Apr 2020 14:09:01 GMT",
+        "server": "nginx/1.18.0"
+      },
+      "confidence": 1.0,
+      "evidence_refs": [
+        {
+          "local_ref": "raw"
+        }
+      ]
+    },
+    {
+      "subject": "app:https://10.114.53.211:443",
+      "predicate": "http.technology",
+      "value": [
+        "nginx:1.18.0"
+      ],
+      "confidence": 1.0,
+      "evidence_refs": [
+        {
+          "local_ref": "raw"
+        }
+      ]
+    },
+    {
+      "subject": "app:https://10.114.53.211:443",
+      "predicate": "tls.certificate",
+      "value": {
+        "subject_cn": "web.lab.aegis.test",
+        "sans": [
+          "web.lab.aegis.test"
+        ],
+        "issuer": "web.lab.aegis.test",
+        "not_before": "2026-11-29T08:11:06Z",
+        "not_after": "2026-12-29T08:11:06Z",
+        "sha256": "932d138ad2a6df10a66143c3fa17139fdd37528e801beae04b0695884a98fae0"
+      },
+      "confidence": 1.0,
+      "evidence_refs": [
+        {
+          "local_ref": "raw"
+        }
+      ]
+    },
+    {
+      "subject": "service:10.114.53.211:443/tcp",
+      "predicate": "service.product",
+      "value": {
+        "product": "nginx",
+        "version": "1.18.0",
+        "cpe": "cpe:2.3:a:f5:nginx:1.18.0:*:*:*:*:*:*:*",
+        "observed_on": "base"
+      },
+      "confidence": 0.8,
+      "evidence_refs": [
+        {
+          "local_ref": "raw"
+        }
+      ]
+    },
     {
       "subject": "app:http://10.114.53.215:80",
       "predicate": "http.status",
@@ -72,7 +232,7 @@
         "accept_ranges": "bytes",
         "content_length": "45",
         "content_type": "text/html",
-        "date": "Wed, 25 Nov 2026 09:43:59 GMT",
+        "date": "Sun, 29 Nov 2026 08:11:35 GMT",
         "etag": "\"2d-432a5e4a73a80\"",
         "last_modified": "Mon, 11 Jun 2007 18:53:14 GMT",
         "server": "Apache/2.4.49 (Unix)"
@@ -104,137 +264,8 @@
       "value": {
         "product": "http_server",
         "version": "2.4.49",
-        "cpe": "cpe:2.3:a:apache:http_server:2.4.49:*:*:*:*:*:*:*"
-      },
-      "confidence": 0.8,
-      "evidence_refs": [
-        {
-          "local_ref": "raw"
-        }
-      ]
-    },
-    {
-      "subject": "app:http://10.114.53.211:80",
-      "predicate": "http.status",
-      "value": 200,
-      "confidence": 1.0,
-      "evidence_refs": [
-        {
-          "local_ref": "raw"
-        }
-      ]
-    },
-    {
-      "subject": "app:http://10.114.53.211:80",
-      "predicate": "http.headers",
-      "value": {
-        "content_length": "35",
-        "content_type": "text/plain",
-        "date": "Wed, 25 Nov 2026 09:43:59 GMT",
-        "server": "nginx/1.18.0"
-      },
-      "confidence": 1.0,
-      "evidence_refs": [
-        {
-          "local_ref": "raw"
-        }
-      ]
-    },
-    {
-      "subject": "app:http://10.114.53.211:80",
-      "predicate": "http.technology",
-      "value": [
-        "nginx:1.18.0"
-      ],
-      "confidence": 1.0,
-      "evidence_refs": [
-        {
-          "local_ref": "raw"
-        }
-      ]
-    },
-    {
-      "subject": "service:10.114.53.211:80/tcp",
-      "predicate": "service.product",
-      "value": {
-        "product": "nginx",
-        "version": "1.18.0",
-        "cpe": "cpe:2.3:a:f5:nginx:1.18.0:*:*:*:*:*:*:*"
-      },
-      "confidence": 0.8,
-      "evidence_refs": [
-        {
-          "local_ref": "raw"
-        }
-      ]
-    },
-    {
-      "subject": "app:https://10.114.53.211:443",
-      "predicate": "http.status",
-      "value": 200,
-      "confidence": 1.0,
-      "evidence_refs": [
-        {
-          "local_ref": "raw"
-        }
-      ]
-    },
-    {
-      "subject": "app:https://10.114.53.211:443",
-      "predicate": "http.headers",
-      "value": {
-        "content_length": "34",
-        "content_type": "text/plain",
-        "date": "Wed, 25 Nov 2026 09:43:59 GMT",
-        "server": "nginx/1.18.0"
-      },
-      "confidence": 1.0,
-      "evidence_refs": [
-        {
-          "local_ref": "raw"
-        }
-      ]
-    },
-    {
-      "subject": "app:https://10.114.53.211:443",
-      "predicate": "http.technology",
-      "value": [
-        "nginx:1.18.0"
-      ],
-      "confidence": 1.0,
-      "evidence_refs": [
-        {
-          "local_ref": "raw"
-        }
-      ]
-    },
-    {
-      "subject": "app:https://10.114.53.211:443",
-      "predicate": "tls.certificate",
-      "value": {
-        "subject_cn": "web.lab.aegis.test",
-        "sans": [
-          "web.lab.aegis.test"
-        ],
-        "issuer": "AEGIS lab CA (G0.4c, throwaway)",
-        "not_before": "2026-11-25T02:35:21Z",
-        "not_after": "2026-12-25T02:35:21Z",
-        "sha256": "77b6942237caa603c3a18ec002df3683cf3559368f8b29747311b469459836d0"
-      },
-      "confidence": 1.0,
-      "evidence_refs": [
-        {
-          "local_ref": "raw"
-        }
-      ]
-    },
-    {
-      "subject": "service:10.114.53.211:443/tcp",
-      "predicate": "service.product",
-      "value": {
-        "product": "nginx",
-        "version": "1.18.0",
-        "cpe": "cpe:2.3:a:f5:nginx:1.18.0:*:*:*:*:*:*:*"
+        "cpe": "cpe:2.3:a:apache:http_server:2.4.49:*:*:*:*:*:*:*",
+        "observed_on": "base"
       },
       "confidence": 0.8,
       "evidence_refs": [
@@ -257,7 +288,7 @@
     {
       "subject": "app:http://10.114.53.212:8080",
       "predicate": "http.title",
-      "value": "HTTP Status 404 \u2013 Not Found",
+      "value": "HTTP Status 404 – Not Found",
       "confidence": 1.0,
       "evidence_refs": [
         {
@@ -272,7 +303,7 @@
         "content_language": "en",
         "content_length": "713",
         "content_type": "text/html;charset=utf-8",
-        "date": "Wed, 25 Nov 2026 09:43:59 GMT"
+        "date": "Sun, 29 Nov 2026 08:11:35 GMT"
       },
       "confidence": 1.0,
       "evidence_refs": [
@@ -287,7 +318,8 @@
       "value": {
         "product": "tomcat",
         "version": "9.0.30",
-        "cpe": "cpe:2.3:a:apache:tomcat:9.0.30:*:*:*:*:*:*:*"
+        "cpe": "cpe:2.3:a:apache:tomcat:9.0.30:*:*:*:*:*:*:*",
+        "observed_on": "base"
       },
       "confidence": 0.8,
       "evidence_refs": [
@@ -298,17 +330,6 @@
     }
   ],
   "relationships": [
-    {
-      "type": "SERVES",
-      "from": "service:10.114.53.215:80/tcp",
-      "to": "app:http://10.114.53.215:80",
-      "confidence": 1.0,
-      "evidence_refs": [
-        {
-          "local_ref": "raw"
-        }
-      ]
-    },
     {
       "type": "SERVES",
       "from": "service:10.114.53.211:80/tcp",
@@ -324,6 +345,17 @@
       "type": "SERVES",
       "from": "service:10.114.53.211:443/tcp",
       "to": "app:https://10.114.53.211:443",
+      "confidence": 1.0,
+      "evidence_refs": [
+        {
+          "local_ref": "raw"
+        }
+      ]
+    },
+    {
+      "type": "SERVES",
+      "from": "service:10.114.53.215:80/tcp",
+      "to": "app:http://10.114.53.215:80",
       "confidence": 1.0,
       "evidence_refs": [
         {

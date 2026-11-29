@@ -28,15 +28,24 @@ Mapping (the manifest's `emits` block):
     entries, each `<name>` or `<name>:<version>` with the name lowercased and the version
     normalised), `tls.certificate` (`{subject_cn, sans[], issuer, not_before, not_after, sha256}`)
     on the application;
-  * `service.product` (`{product, version, cpe}`) on the service, from the sources the response
-    actually gives, in this order: a CPE the tool produced *with a concrete version*; the tool's own
-    versionless CPE (`apache:tomcat:*`, from its fingerprint) filled with a version the response
-    prints (page body or title, `Apache Tomcat/9.0.30`, or the header `X-Jenkins: 2.138`); a
-    technology `-tech-detect` named with a version (`jenkins:2.138`) that `TECHNOLOGY_CPES` maps to
-    its NVD `(vendor, product)`; finally a `PRODUCT_SIGNALS` match with the reviewed vendor table. A
-    versionless CPE with no printed version, an unmapped technology and an unrelated title are not
-    evidence: then no product observation is emitted. `-irr` carries the response body so the body
-    can be read for exactly the markers listed in `PRODUCT_SIGNALS`.
+  * `service.product` (`{product, version, cpe, observed_on}`) on the service, from the sources the
+    response actually gives, in this order: a CPE the tool produced *with a concrete version*; the
+    tool's own versionless CPE (`apache:tomcat:*`, from its fingerprint) filled with a version the
+    response prints (page body or title, `Apache Tomcat/9.0.30`, or the header `X-Jenkins: 2.138`);
+    a technology `-tech-detect` named with a version (`jenkins:2.138`) that `TECHNOLOGY_CPES` maps
+    to its NVD `(vendor, product)`; finally a `PRODUCT_SIGNALS` match with the reviewed vendor
+    table. A versionless CPE with no printed version, an unmapped technology and an unrelated title
+    are not evidence: then no product observation is emitted. `-irr` carries the response body so
+    the body can be read for exactly the markers listed in `PRODUCT_SIGNALS`.
+
+Item 98: httpx probes each application on `/` and on one deliberately missing path (M06 writes the
+per-job `/aegis-nonexistent-<token>` list into `/in/paths.txt`), so this output can carry two
+records per application. The application's http.* observations come from the base `/` response
+only - the forced 404 never overwrites the real page - while `service.product` is read from the
+base page first and from the missing-path page as a fallback (a stack such as Spring prints
+`Apache Tomcat/8.5.77` only on a 404). The product observation's `observed_on` records which
+response disclosed it (`base` or `missing_path`), so the single service-level claim says where it
+came from; both responses stay in the raw evidence file.
 
 `service.protocol` is deliberately not emitted here: fingerprintx owns that claim for the chain,
 and two producers with different strings would turn one service into a contradiction.
@@ -110,65 +119,144 @@ class ParserInputError(ValueError):
 
 
 def parse(output_dir: Path, task: dict[str, Any], evidence: list[dict[str, Any]]) -> dict[str, Any]:
-    """Map httpx's JSONL in `output_dir` to applications, SERVES edges and http/tls observations."""
+    """Map httpx's JSONL in `output_dir` to applications, SERVES edges and http/tls observations.
+
+    Item 98: httpx now probes each application on `/` and on one deliberately missing path (the
+    per-job `/aegis-nonexistent-<token>` M06 writes), so this file has up to two records per
+    application. Both records stay in the raw evidence file. The application's http.* observations
+    describe its own page (the base `/` response), so the forced 404 never overwrites the real
+    status/title/headers. `service.product` may be read from either response - the base page first,
+    then the missing-path response for a stack that only prints its server on an error page - and
+    the observation carries `observed_on` (`base` or `missing_path`), so a reader can tell which
+    response disclosed it.
+    """
     targets = {_service_key(value): value for value in _input_targets(task)}
-    applications: dict[str, dict[str, Any]] = {}
-    observations: list[dict[str, Any]] = []
-    relationships: list[dict[str, Any]] = []
+    order: list[str] = []
+    groups: dict[str, dict[str, Any]] = {}
     for line_number, record in _records(Path(output_dir)):
         service_key = _service_key_of(record, line_number, targets)
         application_key = _application_key(record, line_number)
-        if application_key not in applications:
-            applications[application_key] = {
+        group = groups.get(application_key)
+        if group is None:
+            group = {"service_key": service_key, "records": []}
+            groups[application_key] = group
+            order.append(application_key)
+        group["records"].append((line_number, record))
+
+    applications: list[dict[str, Any]] = []
+    observations: list[dict[str, Any]] = []
+    relationships: list[dict[str, Any]] = []
+    for application_key in order:
+        group = groups[application_key]
+        service_key = str(group["service_key"])
+        records_here: list[tuple[int, dict[str, Any]]] = group["records"]
+        applications.append(
+            {
                 "kind": "application",
                 "canonical_key": application_key,
                 "discovered_from": [service_key],
                 "confidence": APP_CONFIDENCE,
                 "evidence_refs": _evidence_refs(),
             }
-            relationships.append(
-                {
-                    "type": "SERVES",
-                    "from": service_key,
-                    "to": application_key,
-                    "confidence": APP_CONFIDENCE,
-                    "evidence_refs": _evidence_refs(),
-                }
-            )
-        status = _status(record, line_number)
-        observations.append(_observation(application_key, "http.status", status, HTTP_CONFIDENCE))
-        title = record.get("title")
-        if isinstance(title, str) and title.strip():
-            observations.append(
-                _observation(application_key, "http.title", title.strip(), HTTP_CONFIDENCE)
-            )
-        headers = _headers(record)
-        if headers:
-            observations.append(
-                _observation(application_key, "http.headers", headers, HTTP_CONFIDENCE)
-            )
-        technologies = _technologies(record)
-        if technologies:
-            observations.append(
-                _observation(application_key, "http.technology", technologies, HTTP_CONFIDENCE)
-            )
-        certificate = _certificate(record, line_number)
-        if certificate is not None:
-            observations.append(
-                _observation(application_key, "tls.certificate", certificate, TLS_CONFIDENCE)
-            )
-        product = _product(record)
+        )
+        relationships.append(
+            {
+                "type": "SERVES",
+                "from": service_key,
+                "to": application_key,
+                "confidence": APP_CONFIDENCE,
+                "evidence_refs": _evidence_refs(),
+            }
+        )
+        base_line, base_record = _base_record(records_here)
+        _emit_response_observations(observations, application_key, base_record, base_line)
+        product = _service_product(records_here, base_record)
         if product is not None:
             observations.append(
                 _observation(service_key, "service.product", product, PRODUCT_CONFIDENCE)
             )
     return {
-        "assets": list(applications.values()),
+        "assets": applications,
         "observations": observations,
         "relationships": relationships,
         "findings": [],
         "coverage_subjects": sorted(targets),
     }
+
+
+def _emit_response_observations(
+    observations: list[dict[str, Any]], application_key: str, record: dict[str, Any], line: int
+) -> None:
+    """Emit the application's own http/tls observations from its base (`/`) response."""
+    observations.append(
+        _observation(application_key, "http.status", _status(record, line), HTTP_CONFIDENCE)
+    )
+    title = record.get("title")
+    if isinstance(title, str) and title.strip():
+        observations.append(
+            _observation(application_key, "http.title", title.strip(), HTTP_CONFIDENCE)
+        )
+    headers = _headers(record)
+    if headers:
+        observations.append(_observation(application_key, "http.headers", headers, HTTP_CONFIDENCE))
+    technologies = _technologies(record)
+    if technologies:
+        observations.append(
+            _observation(application_key, "http.technology", technologies, HTTP_CONFIDENCE)
+        )
+    certificate = _certificate(record, line)
+    if certificate is not None:
+        observations.append(
+            _observation(application_key, "tls.certificate", certificate, TLS_CONFIDENCE)
+        )
+
+
+#: `service.product.observed_on` values: which of the two responses disclosed the product. These
+#: are stable across re-scans (the missing path's random token is not part of them, so an unchanged
+#: product does not churn the ledger each cycle); the exact probed URL stays in the raw evidence.
+OBSERVED_ON_BASE = "base"
+OBSERVED_ON_MISSING_PATH = "missing_path"
+
+
+def _service_product(
+    records: list[tuple[int, dict[str, Any]]], base_record: dict[str, Any]
+) -> dict[str, Any] | None:
+    """`{product, version, cpe, observed_on}` from the base page first, then a missing-path page.
+
+    The base response is trusted before the forced error page (a normal page that already names the
+    server is the stronger evidence); the missing-path response is the fallback that reaches a stack
+    disclosing its server only on a 404. `observed_on` records which response disclosed the product
+    (`base` vs `missing_path`), so the single service-level observation says where it came from.
+    """
+    ordered = [(base_record, OBSERVED_ON_BASE)] + [
+        (record, OBSERVED_ON_MISSING_PATH) for _line, record in records if record is not base_record
+    ]
+    for record, observed_on in ordered:
+        product = _product(record)
+        if product is not None:
+            return {**product, "observed_on": observed_on}
+    return None
+
+
+def _base_record(records: list[tuple[int, dict[str, Any]]]) -> tuple[int, dict[str, Any]]:
+    """The record for the application's own page: the `/` response, or the first if none is `/`."""
+    for line_number, record in records:
+        if _record_path(record) in {"", "/"}:
+            return line_number, record
+    return records[0]
+
+
+def _record_path(record: dict[str, Any]) -> str:
+    """The request path of a record, from httpx's `path` field or the `url` it echoes."""
+    path = record.get("path")
+    if isinstance(path, str) and path:
+        return path
+    url = record.get("url")
+    if isinstance(url, str):
+        match = re.match(r"https?://[^/?#\s]+(?P<path>/[^?#\s]*)?", url.strip())
+        if match and match.group("path"):
+            return match.group("path")
+    return "/"
 
 
 def _observation(subject: str, predicate: str, value: Any, confidence: float) -> dict[str, Any]:
@@ -228,11 +316,11 @@ def _application_key(record: dict[str, Any], line_number: int) -> str:
     url = record.get("url")
     if not isinstance(url, str) or not url.strip():
         raise ParserInputError(f"{RESULT_FILE}:{line_number} has no url")
-    match = re.fullmatch(r"(?P<scheme>https?)://(?P<authority>[^/?#\s]+)/?", url.strip())
+    # The application is the origin; the path (item 98 probes `/` and a missing path on the same
+    # origin) is dropped here so both responses map to one application key.
+    match = re.match(r"(?P<scheme>https?)://(?P<authority>[^/?#\s]+)", url.strip())
     if match is None:
-        raise ParserInputError(
-            f"{RESULT_FILE}:{line_number} url {url!r} is not an http(s) origin without a path"
-        )
+        raise ParserInputError(f"{RESULT_FILE}:{line_number} url {url!r} is not an http(s) origin")
     scheme = match.group("scheme")
     host, port = _split_authority(match.group("authority").lower(), scheme, line_number)
     return f"app:{scheme}://{_authority(host, port)}"
