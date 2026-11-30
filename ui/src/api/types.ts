@@ -92,6 +92,7 @@ export type ActivityDecision = components['schemas']['Decision'];
 export type ActivityIdleCycle = components['schemas']['IdleCycle'];
 export type ActivityBlocker = components['schemas']['Blocker'];
 export type ActivityBudget = components['schemas']['Budget'];
+export type ServedModel = components['schemas']['ServedModel'];
 
 // Finding types (contracts/finding/*.v2.schema.json + OpenAPI /findings)
 export type FindingStatus = components['schemas']['finding-status.v2.schema'];
