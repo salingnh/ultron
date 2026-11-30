@@ -743,6 +743,10 @@ describe('Ultron UI Reusable Components', () => {
       const sessionsInput = screen.getByLabelText(/Số phiên agent tối đa/) as HTMLInputElement;
       expect(sessionsInput.value).toBe('');
 
+      const tokensInput = screen.getByLabelText(/Token LLM tối đa/) as HTMLInputElement;
+      expect(tokensInput.value).toBe('300000');
+      expect(screen.getByText(/24k token/)).toBeInTheDocument();
+
       // Wait for capabilities (4 capabilities in mock) to render the derived minimum hint (4 + 1 = 5)
       expect(await screen.findByText(/Chuỗi 4 capability đang bật cần tối thiểu/)).toBeInTheDocument();
 

@@ -139,7 +139,7 @@ export const SAFE_LAB_POLICY_DEFAULTS: PolicyFormValues = {
   packetsPerSecond: '100',
   jobsPerMinute: '10',
   maxLlmCostUsd: '5',
-  maxLlmTokens: '100000',
+  maxLlmTokens: '300000',
   maxJobs: '20',
   maxAgentSessions: '',
   idleCyclesBeforePause: '3',
