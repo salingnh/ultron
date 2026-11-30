@@ -652,6 +652,7 @@ export interface components {
                 max_llm_cost_usd?: number;
                 max_llm_tokens?: number;
                 max_jobs?: number;
+                /** @description Giới hạn số phiên lập kế hoạch của agent; phiên chấm mức nghiêm trọng không tính, chúng bị giới hạn bởi ngân sách token/chi phí. */
                 max_agent_sessions?: number;
                 /**
                  * @description Số chu kỳ liên tiếp không có bằng chứng mới hữu ích trước khi tạm dừng kèm lý do.

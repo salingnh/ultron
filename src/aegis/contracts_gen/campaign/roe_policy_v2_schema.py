@@ -40,7 +40,10 @@ class Budget(BaseModel):
     max_llm_cost_usd: confloat(ge=0.0) | None = None
     max_llm_tokens: conint(ge=0) | None = None
     max_jobs: conint(ge=1) | None = None
-    max_agent_sessions: conint(ge=1) | None = None
+    max_agent_sessions: conint(ge=1) | None = Field(
+        None,
+        description="Giới hạn số phiên lập kế hoạch của agent; phiên chấm mức nghiêm trọng không tính, chúng bị giới hạn bởi ngân sách token/chi phí.",
+    )
     idle_cycles_before_pause: conint(ge=3, le=5) | None = Field(
         3,
         description="Số chu kỳ liên tiếp không có bằng chứng mới hữu ích trước khi tạm dừng kèm lý do.",
