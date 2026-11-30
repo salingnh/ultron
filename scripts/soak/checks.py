@@ -216,7 +216,7 @@ def c1_duplicate_jobs(conn: Any, context: Context) -> list[Check]:
     return [
         Check(
             "C1",
-            "no duplicate campaign/job (per campaign+capability) and no duplicate fingerprint/asset",
+            "no duplicate campaign, no duplicate job per capability, no duplicate fingerprint/asset",
             ok,
             {"duplicate_campaign_indexes": campaigns, "campaign_capability_groups": groups,
              "fingerprint_groups": fingerprints, "asset_key_groups": assets},
@@ -588,11 +588,14 @@ def c11_graph_and_projection(conn: Any, context: Context) -> list[Check]:
     )
     graph_assets = _graph_count("MATCH (a:Asset) RETURN count(a) AS n")
     graph_edges = _graph_count("MATCH ()-[r]->() RETURN count(r) AS n")
+    # Exact equality is only meaningful once the projector reached the head: while it has work
+    # left, `lag` itself is the measurement (the first check round of a fresh stack is one batch
+    # behind and that is not a mismatch).
+    caught_up = lag == 0
     ok = (
         lag is not None
         and lag <= PROJECTOR_LAG_LIMIT
-        and graph_assets == pg_assets
-        and graph_edges == pg_edges
+        and (not caught_up or (graph_assets == pg_assets and graph_edges == pg_edges))
     )
     return [
         Check(
@@ -749,7 +752,7 @@ def c13_stack_health(conn: Any, context: Context) -> list[Check]:
     return [
         Check(
             "C13",
-            "stack components and containers alive; API healthy; host disk/memory/load inside limits",
+            "stack components/containers alive; API healthy; host disk, memory and load in limits",
             not problems,
             value,
             "no dead component; disk >= 30 GiB (warn < 60); memory >= 6 GiB; load1 <= 1.5x CPUs",
