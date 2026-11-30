@@ -313,12 +313,15 @@ def _campaign_budget(conn: psycopg.Connection[Any], campaign_id: str) -> tuple[B
 
 
 def _campaign_of(conn: psycopg.Connection[Any], finding: Mapping[str, Any]) -> str:
-    """The campaign the assessment bills and reads the revision from.
+    """The finding's owner campaign: who pays when the caller names no campaign (item 106).
 
     A finding belongs to the asset, not to a campaign (another campaign that acquired the asset sees
-    the same row), so `first_campaign_id` - the campaign whose job produced the evidence - is the
-    one the budget belongs to. An operator assessment of a finding whose first campaign no longer
-    exists is a data error, not a reason to guess another campaign.
+    the same row), so `first_campaign_id` - the campaign whose job produced the evidence - owns it.
+    A caller that *is* a campaign (M02's finalize, the M20 CLI with `--campaign`) pays instead: the
+    campaign that asks is the one whose budget, policy version, `agent_session` row and
+    `model_usage` row the assessment is booked to (see `context`). Only the paths with no campaign -
+    the intel re-assessment consumer and an operator assessment - come here, and the owner's budget
+    decides them; when it is spent they stay UNRATED with the reason naming that campaign.
     """
     campaign_id = str(finding["first_campaign_id"])
     return campaign_id
@@ -697,13 +700,21 @@ class SeverityAssessor:
     # --- read model -------------------------------------------------------------------------
 
     def context(
-        self, finding_id: str, *, trigger: str, finding: Mapping[str, Any] | None = None
+        self,
+        finding_id: str,
+        *,
+        trigger: str,
+        finding: Mapping[str, Any] | None = None,
+        campaign_id: str | None = None,
     ) -> _Context:
         finding = dict(finding) if finding is not None else self._finding(finding_id)
-        campaign_id = _campaign_of(self._conn, finding)
+        # The campaign that asks pays (item 106): a finalize pass or a `--campaign` run books the
+        # assessment to itself, so a finding re-observed by campaign X is not left unrated because
+        # the campaign that first raised it has spent its budget.
+        paying = campaign_id or _campaign_of(self._conn, finding)
         revision_document = _revision_document(self._conn, finding)
         revision = _revision_from_document(revision_document)
-        budget, policy_version = _campaign_budget(self._conn, campaign_id)
+        budget, policy_version = _campaign_budget(self._conn, paying)
         evidence = _evidence_of(self._conn, finding_id)
         vulnerability_ids = [str(item) for item in finding["vulnerability_ids"]]
         intel_inputs, signals = _intel_inputs(
@@ -722,7 +733,7 @@ class SeverityAssessor:
         return _Context(
             finding=finding,
             citable=_citable_refs(self._conn, finding, evidence),
-            campaign_id=campaign_id,
+            campaign_id=paying,
             input_revision=revision,
             dedup_key=f"severity:{finding_id}:{revision}",
             evidence=evidence,
@@ -752,10 +763,18 @@ class SeverityAssessor:
 
     # --- assessment -------------------------------------------------------------------------
 
-    async def assess(self, finding_id: str, *, trigger: str = "scan") -> Assessment:
-        """One assessment (or the stored record of the same input revision)."""
+    async def assess(
+        self, finding_id: str, *, trigger: str = "scan", campaign_id: str | None = None
+    ) -> Assessment:
+        """One assessment (or the stored record of the same input revision).
+
+        `campaign_id` is the campaign asking for it (its budget pays); `None` is the intel consumer
+        or an operator request, and then the finding's owner campaign pays.
+        """
         finding = self._finding(finding_id, for_update=True)
-        context = self.context(finding_id, trigger=trigger, finding=finding)
+        context = self.context(
+            finding_id, trigger=trigger, finding=finding, campaign_id=campaign_id
+        )
         existing = _existing(self._conn, finding_id, context.input_revision)
         if existing is not None:
             return Assessment(
@@ -787,7 +806,7 @@ class SeverityAssessor:
                 dedup_key=context.dedup_key,
                 code="POLICY_DENIED",
                 message=(
-                    "The campaign's LLM budget is exhausted "
+                    f"The campaign budget is exhausted for campaign {context.campaign_id} "
                     f"(tokens={context.budget.remaining_tokens}, "
                     f"usd={context.budget.remaining_cost_usd}); the finding stays UNRATED."
                 ),
@@ -1342,7 +1361,9 @@ def assess_pending(
     report = QueueReport(candidates=len(pending))
     for item in pending:
         with connection.transaction():
-            outcome = asyncio.run(assessor.assess(item.finding_id, trigger=trigger))
+            outcome = asyncio.run(
+                assessor.assess(item.finding_id, trigger=trigger, campaign_id=campaign_id)
+            )
         report.assessed += 1
         if outcome.created:
             report.created += 1
