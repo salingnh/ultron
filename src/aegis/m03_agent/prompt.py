@@ -34,6 +34,7 @@ __all__ = [
     "TRUSTED_LABEL_CLOSE",
     "assistant_message",
     "context_message",
+    "actionable_problem",
     "contract_problems",
     "decision_from_response",
     "format_untrusted",
@@ -328,6 +329,102 @@ def schema_problems(schema: Mapping[str, Any], instance: Any) -> list[str]:
         pointer = "/" + "/".join(str(part) for part in error.path) if error.path else ""
         problems.append(f"{pointer or '/'}: {error.message}")
     return problems
+
+
+def actionable_problem(schema: Mapping[str, Any], instance: Any) -> str | None:
+    """The first violation as one sentence a model can act on: the path, then what is expected.
+
+    The model is told what to send next, not what a validator complained about: a wrong type names
+    both sides and calls out a JSON-encoded string (a shape real providers return for a nested
+    object - item 105), a missing property names the property, and anything else keeps the
+    validator's sentence with the path in front of it. `None` means the instance is valid.
+    """
+    validator = Draft202012Validator(
+        dict(schema),
+        registry=_schema_registry(),
+        format_checker=validation.format_checker(),
+    )
+    found = sorted(validator.iter_errors(instance), key=lambda item: list(item.path))
+    if not found:
+        return None
+    return _sentence(found[0])
+
+
+def _sentence(error: Any) -> str:
+    pointer = "/" + "/".join(str(part) for part in error.path) if error.path else ""
+    at = pointer or "/"
+    if error.validator == "type" and isinstance(error.validator_value, str):
+        expected = error.validator_value
+        return f"{at} must be {_article(expected)}, not {_received(error.instance, expected)}"
+    if error.validator == "required" and isinstance(error.instance, Mapping):
+        missing = [name for name in error.validator_value if name not in error.instance]
+        if missing:
+            return f"{pointer}/{missing[0]} is required and the call did not send it"
+    if error.validator in {"oneOf", "anyOf"}:
+        return f"{at} does not match any of the forms the tool schema allows"
+    if error.validator == "additionalProperties" and isinstance(error.instance, Mapping):
+        declared = set((error.schema or {}).get("properties") or {})
+        extra = [name for name in error.instance if name not in declared]
+        if extra:
+            return f"{at} does not accept the property {extra[0]!r}"
+    return f"{at}: {error.message}"
+
+
+_KINDS: dict[type, str] = {
+    bool: "boolean",
+    int: "integer",
+    float: "number",
+    str: "string",
+    list: "array",
+    dict: "object",
+    type(None): "null",
+}
+
+
+_MISSING = object()
+
+
+def _json_kind(value: Any) -> str:
+    return _KINDS.get(type(value), "object")
+
+
+def _article(kind: str) -> str:
+    return "null" if kind == "null" else ("an " if kind[0] in "aeiou" else "a ") + kind
+
+
+def _decoded(value: str) -> Any:
+    try:
+        return json.loads(value)
+    except TypeError, ValueError:
+        return _MISSING
+
+
+def _matches_kind(value: Any, expected: str) -> bool:
+    if expected == "null":
+        return value is None
+    if expected == "object":
+        return isinstance(value, dict)
+    if expected == "array":
+        return isinstance(value, list)
+    if expected == "string":
+        return isinstance(value, str)
+    if expected == "boolean":
+        return isinstance(value, bool)
+    if expected == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if expected == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return False
+
+
+def _received(value: Any, expected: str) -> str:
+    """What the call actually sent, named the way the model can fix it."""
+    if isinstance(value, str):
+        decoded = _decoded(value)
+        if decoded is not _MISSING and _matches_kind(decoded, expected):
+            return "a JSON-encoded string"
+        return "a string"
+    return _article(_json_kind(value))
 
 
 def contract_problems(reference: str, instance: Any) -> list[str]:

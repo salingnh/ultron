@@ -50,7 +50,7 @@ from aegis.contracts_gen.agent.context_bundle_v2_schema import (
 from aegis.contracts_gen.agent.model_request_v2_schema import ModelRequest, Provider, ToolSpec
 from aegis.contracts_gen.agent.model_response_v2_schema import FinishReason
 from aegis.m02_orchestrator.types import SessionRequest
-from aegis.m03_agent import prompt
+from aegis.m03_agent import model_schema, prompt
 from aegis.m03_agent.config import MAX_STEPS, SessionConfig
 from aegis.m03_agent.context import (
     MAX_OBSERVATIONS,
@@ -547,7 +547,9 @@ class SessionNodes:
             ToolSpec(
                 name=item["name"],
                 description=item["description"][:8192] or item["name"],
-                input_schema=dict(item["input_schema"]),
+                # The catalogue keeps the contract schema for validation (select_tool, M05); the
+                # model gets the derived copy (item 105: no $defs/$ref/allOf reaches a provider).
+                input_schema=model_schema.model_parameters(item["input_schema"]),
             ).model_dump(mode="json")
             for item in state.get("capabilities") or []
         ]
@@ -662,17 +664,17 @@ class SessionNodes:
         if refusal is not None:
             return {"selected": None, "refusal": refusal}
         arguments = dict(proposal.get("arguments") or {})
-        problems = prompt.schema_problems(
+        problem = prompt.actionable_problem(
             published[tool]["input_schema"], {**arguments, "objective_id": self.ref.objective_id}
         )
-        if problems:
+        if problem is not None:
             return {
                 "selected": None,
                 "refusal": {
                     "tool": tool,
                     "call_id": str(proposal.get("call_id") or ""),
                     "code": "INPUT_INVALID",
-                    "detail": problems[0][:512],
+                    "detail": problem[:512],
                 },
             }
         arguments["objective_id"] = self.ref.objective_id
