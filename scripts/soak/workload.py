@@ -63,12 +63,15 @@ POLICY: dict[str, Any] = {
 }
 #: The live window's campaigns: the same body with a per-campaign ceiling, so spend is bounded
 #: regardless of how many findings appear (planning and severity draw on the same budget).
+#: One planning call sends the whole ~23k-token context and a live lab campaign needs 7 of them, so
+#: a 30k ceiling exhausted the budget after two sessions in the first probe. 250k leaves room for
+#: the seven decisions plus a few severity assessments; the USD ceiling is the real bound.
 LIVE_POLICY: dict[str, Any] = {
     **POLICY,
     "budget": {
         **POLICY["budget"],
-        "max_llm_tokens": 30_000,
-        "max_llm_cost_usd": 0.02,
+        "max_llm_tokens": 250_000,
+        "max_llm_cost_usd": 0.05,
     },
 }
 
@@ -90,8 +93,8 @@ CANARY_KINDS = ("empty", "missing-input", "denied-target")
 CAMPAIGN_TIMEOUT_SECONDS = 1_200.0
 #: The live window: a bounded number of live-model campaigns at the start of the pilot, and the
 #: measured spend at which it stops even if the budgeted campaigns are not finished.
-LIVE_CAMPAIGNS = 12
-LIVE_SPEND_CAP_USD = 0.35
+LIVE_CAMPAIGNS = 8
+LIVE_SPEND_CAP_USD = 0.30
 #: The plan horizon (the 7-day gate) is what paces campaigns, even when a pilot stops after 24 h.
 PACE_HORIZON_SECONDS = 7 * 24 * 3600.0
 DRAIN_SECONDS = 6 * 3600.0
