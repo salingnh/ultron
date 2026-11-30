@@ -434,6 +434,8 @@ class FakeContext:
         jobs: Sequence[Mapping[str, Any]] = (),
         targets: Sequence[Mapping[str, Any]] = (),
         services: Sequence[Mapping[str, Any]] = (),
+        surface: Sequence[Mapping[str, Any]] = (),
+        surface_total: int | None = None,
         policy: Mapping[str, Any] | None = None,
         spent_tokens: int = 0,
         spent_cost_usd: float = 0.0,
@@ -447,6 +449,8 @@ class FakeContext:
         self.jobs = tuple(jobs)
         self.targets = tuple(targets)
         self.services = tuple(services)
+        self.surface = tuple(surface)
+        self.surface_total = len(self.surface) if surface_total is None else surface_total
         self.policy = dict(
             policy
             or {
@@ -473,6 +477,8 @@ class FakeContext:
             observations=self.observations,
             services=self.services,
             services_total=len(self.services),
+            surface=self.surface,
+            surface_total=self.surface_total,
             jobs=self.jobs,
             spent_tokens=self.spent_tokens,
             spent_cost_usd=self.spent_cost_usd,

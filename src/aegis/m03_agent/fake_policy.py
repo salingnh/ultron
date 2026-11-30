@@ -67,6 +67,12 @@ from aegis.contracts_gen.agent.context_bundle_v2_schema import ContextBundle
 from aegis.contracts_gen.agent.model_request_v2_schema import ModelRequest
 from aegis.contracts_gen.agent.model_response_v2_schema import FinishReason, ModelResponse
 from aegis.m03_agent.prompt import SEED_SUMMARY_PREFIX
+from aegis.m03_agent.surface import (
+    HTTP_PROTOCOLS,
+    services_missing_fingerprint,
+    services_missing_probe,
+    surface_entries,
+)
 from aegis.m03_agent.wire import plain
 from aegis.m04_model.fake import FakeModelClient
 from aegis.m04_model.usage import InMemoryUsageSink, UsageSink
@@ -112,9 +118,6 @@ SERVICE_OBJECTIVE_HINTS = ("service", "port")
 #: Ports the discovery step asks for. A plain lab port list: it is an input, not a tool default,
 #: and every one of them has to be inside the signed binding before the container exists.
 SERVICE_PORTS = (22, 80, 443, 2222, 6379, 8009, 8080)
-#: Packets per second for the discovery scan (`input.packets_per_second`), well inside the schema's
-#: 1..10000 and the pinned manifest's budget; one job at a time on a lab network.
-SERVICE_PACKETS_PER_SECOND = 100
 ARTIFACT_RATIONALE = (
     "Analyse the operator-supplied image digest (SBOM, packages, CVE candidates) without running "
     "it, so the campaign's findings hang from the package assets inside that exact image"
@@ -147,7 +150,10 @@ PROBE_HTTP_RATIONALE = (
     "application, its technologies and its TLS certificate"
 )
 #: Protocols `web.probe_http` accepts a service for.
-HTTP_PROTOCOLS = frozenset({"http", "https"})
+#: `http`/`https` are the protocols `web.probe_http` accepts; the inventory asks for a probe only
+#: for those (a non-HTTP service has no probe to make). Imported from `surface` so the map, the
+#: prompt and this policy share one definition (item 117).
+SERVICE_PACKETS_PER_SECOND = 100
 #: Objective text that asks for the TLS-certificate step. A live model reads the tools M05
 #: publishes; this scripted stand-in can only read the objective, so the step stays opt-in.
 TLS_OBJECTIVE_HINTS = ("tls", "certificate")
@@ -233,6 +239,31 @@ def _observation_value(item: Any) -> Any:
         return json.loads(str(raw))
     except ValueError:
         return str(raw)
+
+
+def bundle_surface(bundle: ContextBundle) -> list[dict[str, Any]]:
+    """The host-asset map as `context-bundle.v2.surface` carries it.
+
+    This is the policy's target source for discovery and the input of its stop gate: the
+    observation window is a recency digest, so it cannot say whether an address was ever scanned.
+    The map is written by code from rows; the policy reads only its typed fields.
+    """
+    rows: list[dict[str, Any]] = []
+    for item in bundle.surface or ():
+        row: dict[str, Any] = {
+            "key": str(plain(item.key)),
+            "kind": str(plain(item.kind)),
+            "services": int(plain(item.services)),
+            "discovery": str(plain(item.discovery)),
+        }
+        for name in ("fingerprint", "probe"):
+            counts = getattr(item, name)
+            row[name] = {
+                state: int(plain(getattr(counts, state)))
+                for state in ("done", "pending", "none", "failed")
+            }
+        rows.append(row)
+    return rows
 
 
 def bundle_services(bundle: ContextBundle) -> list[dict[str, Any]]:
@@ -346,7 +377,7 @@ class ScriptedLabPolicy:
         jobs = job_lines(bundle)
         enumerated = [job for job in jobs if job[0] == ENUMERATE]
         resolved = [job for job in jobs if job[0] == RESOLVE]
-        discovered_services = [job for job in jobs if job[0] == DISCOVER]
+        surface = bundle_surface(bundle)
         pending = [
             str(plain(item))
             for item in (bundle.ledger.pending_job_ids if bundle.ledger is not None else None) or []
@@ -472,8 +503,31 @@ class ScriptedLabPolicy:
                     "priority": 70,
                 },
             )
-        if wants_services and not discovered_services:
-            if not addresses:
+        if wants_services:
+            # Discovery targets come from the surface map, not from a "has a discover job run"
+            # flag: an address resolved after the first scan is still unscanned, and an address
+            # whose job failed is not re-proposed (M02's finalize refuses `objective_met` for it).
+            unscanned = [
+                row["key"]
+                for row in surface_entries(surface)
+                if row["kind"] == "ip" and row["discovery"] == "none"
+            ]
+            if unscanned:
+                call: dict[str, Any] = {
+                    "input": {
+                        "targets": unscanned[:100],
+                        "ports": list(SERVICE_PORTS),
+                        "packets_per_second": SERVICE_PACKETS_PER_SECOND,
+                        "concurrency": 1,
+                    },
+                    "rationale": DISCOVER_RATIONALE,
+                    "expected_signal": "open ports on the campaign's addresses (EXPOSES edges)",
+                    "priority": 80,
+                }
+                if resolved:
+                    call["depends_on"] = [resolved[0][1]]
+                return self._tool_call(request, DISCOVER, ["network-discover-services"], call)
+            if not addresses and not bundle_services(bundle):
                 # A domain campaign only reaches this with no recorded address (a resolution that
                 # found nothing); an address campaign always has its seeds.
                 detail = (
@@ -484,24 +538,11 @@ class ScriptedLabPolicy:
                 return self._decision(
                     request, "wait", f"{detail}, so there is nothing to scan for services"
                 )
-            call: dict[str, Any] = {
-                "input": {
-                    "targets": addresses[:100],
-                    "ports": list(SERVICE_PORTS),
-                    "packets_per_second": SERVICE_PACKETS_PER_SECOND,
-                    "concurrency": 1,
-                },
-                "rationale": DISCOVER_RATIONALE,
-                "expected_signal": "open ports on the campaign's addresses (EXPOSES edges)",
-                "priority": 80,
-            }
-            if resolved:
-                call["depends_on"] = [resolved[0][1]]
-            return self._tool_call(request, DISCOVER, ["network-discover-services"], call)
         services = bundle_services(bundle)
         # The ledger's `pending_job_ids` already made this session wait when a job is in flight, so
         # "none" here means no job ever named the service: the complete inventory says which ones.
-        to_fingerprint = [item for item in services if item["fingerprint"] == "none"]
+        # The same `service_needs_work` definition the surface map renders (item 117).
+        to_fingerprint = services_missing_fingerprint(services)
         if to_fingerprint:
             targets = [item["key"] for item in to_fingerprint][:100]
             return self._tool_call(
@@ -519,11 +560,7 @@ class ScriptedLabPolicy:
                     "priority": 55,
                 },
             )
-        to_probe = [
-            item
-            for item in services
-            if item["protocol"].lower() in HTTP_PROTOCOLS and item["probe"] == "none"
-        ]
+        to_probe = services_missing_probe(services)
         if to_probe:
             targets = [item["key"] for item in to_probe][:100]
             probe: dict[str, Any] = {
@@ -571,14 +608,26 @@ class ScriptedLabPolicy:
             if probe_job:
                 fingerprint_tls["depends_on"] = [probe_job]
             return self._tool_call(request, TLS_FINGERPRINT, ["tls-fingerprint"], fingerprint_tls)
+        if wants_services:
+            remaining = [
+                row
+                for row in surface_entries(surface)
+                if row["kind"] == "ip" and row["discovery"] == "none"
+            ]
+            if remaining:  # pragma: no cover - the discovery step above proposes every one
+                return self._decision(
+                    request,
+                    "wait",
+                    f"{len(remaining)} address(es) still unscanned; the next session proposes them",
+                )
         if services:
             return self._decision(
                 request,
                 "stop",
-                "every open service has a fingerprint result (or a recorded failure), every "
-                "http(s) service has a probe result (or a recorded failure), and every https "
-                "service has a TLS fingerprint when the objective asks for it; the campaign "
-                "objective is met",
+                "every host asset has a discovery result (or a recorded failure), every open "
+                "service has a fingerprint result (or a recorded failure), every http(s) service "
+                "has a probe result (or a recorded failure), and every https service has a TLS "
+                "fingerprint when the objective asks for it; the campaign objective is met",
             )
         return self._decision(
             request,

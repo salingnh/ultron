@@ -1,0 +1,126 @@
+{
+  "campaign_id": "01934f6a-0000-7000-8000-000000000001",
+  "session_id": "01934f6a-0000-7000-8000-000000000002",
+  "objective": {
+    "objective_id": "01934f6a-0000-7000-8000-000000000003",
+    "text": "Discover the ports and services the campaign's addresses expose, fingerprint every open service and probe HTTP for the technology behind it"
+  },
+  "policy_version": "roe-1",
+  "graph_revision": 12,
+  "observations": [
+    {
+      "ref": "ip:10.114.53.10",
+      "summary": "campaign seed target ip",
+      "untrusted": "10.114.53.10",
+      "confidence": 1.0
+    },
+    {
+      "ref": "service:10.114.53.10:80/tcp",
+      "summary": "net.port_state on service:10.114.53.10:80/tcp",
+      "untrusted": "{\"port\": 80, \"state\": \"open\"}",
+      "confidence": 0.9
+    }
+  ],
+  "services": [
+    {
+      "key": "service:10.114.53.10:80/tcp",
+      "protocol": "http",
+      "fingerprint": "done",
+      "fingerprint_job_id": "01934f6a-0000-7000-8000-000000000005",
+      "probe": "none"
+    }
+  ],
+  "surface": [
+    {
+      "key": "ip:10.114.53.10",
+      "kind": "ip",
+      "services": 1,
+      "protocols": [
+        "http"
+      ],
+      "fingerprint": {
+        "done": 1,
+        "pending": 0,
+        "none": 0,
+        "failed": 0
+      },
+      "probe": {
+        "done": 0,
+        "pending": 0,
+        "none": 1,
+        "failed": 0
+      },
+      "observations": 4,
+      "last_revision": 12,
+      "discovery": "done",
+      "discovery_job_id": "01934f6a-0000-7000-8000-000000000004"
+    },
+    {
+      "key": "ip:10.114.53.11",
+      "kind": "ip",
+      "services": 0,
+      "protocols": [],
+      "fingerprint": {
+        "done": 0,
+        "pending": 0,
+        "none": 0,
+        "failed": 0
+      },
+      "probe": {
+        "done": 0,
+        "pending": 0,
+        "none": 0,
+        "failed": 0
+      },
+      "observations": 1,
+      "last_revision": 3,
+      "discovery": "done"
+    },
+    {
+      "key": "ip:10.114.53.12",
+      "kind": "ip",
+      "services": 0,
+      "protocols": [],
+      "fingerprint": {
+        "done": 0,
+        "pending": 0,
+        "none": 0,
+        "failed": 0
+      },
+      "probe": {
+        "done": 0,
+        "pending": 0,
+        "none": 0,
+        "failed": 0
+      },
+      "observations": 0,
+      "last_revision": 0,
+      "discovery": "failed",
+      "discovery_job_id": "01934f6a-0000-7000-8000-000000000006",
+      "discovery_reason": "EGRESS_DENIED"
+    }
+  ],
+  "surface_total": 3,
+  "capabilities": [
+    {
+      "capability": "network.discover_services",
+      "accepts": [
+        "ip"
+      ],
+      "summary": "Scan the campaign's addresses for open ports"
+    },
+    {
+      "capability": "service.fingerprint",
+      "accepts": [
+        "service"
+      ],
+      "summary": "Fingerprint an open service"
+    }
+  ],
+  "budget": {
+    "max_steps": 30,
+    "max_tool_calls": 10,
+    "llm_tokens_remaining": 100000,
+    "llm_cost_usd_remaining": 0.25
+  }
+}

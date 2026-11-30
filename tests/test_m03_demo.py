@@ -22,6 +22,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from aegis.m02_orchestrator.finalize import CONTEXT_TRUNCATED
 from aegis.m03_agent.config import SessionConfig
 from aegis.m03_agent.fake_policy import (
     DISCOVER,
@@ -87,6 +88,7 @@ class Demo:
     def context(self) -> Any:
         """What `build_context` reads: the campaign's jobs (M05), the M27 rows and the inventory."""
         from aegis.m03_agent.context import service_inventory
+        from aegis.m03_agent.surface import build_surface, discovery_state
         from tests.m03_support import FakeContext
 
         jobs = [
@@ -99,11 +101,54 @@ class Demo:
             }
             for row in _job_rows(self.job_service)
         ]
+        targets = self.seed_targets or _default_seed_targets()
+        # The host-asset map: one row per seed and per host asset M27 recorded (a resolved address
+        # or a discovered name), with its discovery fact from the jobs - the same production
+        # `build_surface` the read model uses.
+        hosts: list[dict[str, Any]] = []
+        seen: set[str] = set()
+
+        def _add_host(key: str, kind: str) -> None:
+            if key in seen or kind not in ("domain", "ip"):
+                return
+            seen.add(key)
+            state, job_id, reason = discovery_state(key, jobs)
+            revisions = [
+                int(item.get("revision") or 0)
+                for item in self.observations
+                if str(item.get("subject")) == key
+            ]
+            host: dict[str, Any] = {
+                "key": key,
+                "kind": kind,
+                "observations": len(revisions),
+                "last_revision": max(revisions, default=0),
+                "discovery": state,
+            }
+            if job_id is not None:
+                host["discovery_job_id"] = job_id
+            if reason is not None:
+                host["discovery_reason"] = reason
+            hosts.append(host)
+
+        for target in targets:
+            key = target.get("canonical_key")
+            if key is not None:
+                _add_host(str(key), str(target["kind"]))
+        for item in self.observations:
+            subject = str(item.get("subject") or "")
+            if subject.startswith("ip:"):
+                _add_host(subject, "ip")
+            elif subject.startswith("dns:"):
+                _add_host(subject, "domain")
+        services = service_inventory(self._open_service_rows(), jobs)
         return FakeContext(
             observations=self.observations,
             jobs=jobs,
-            services=service_inventory(self._open_service_rows(), jobs),
-            targets=self.seed_targets or _default_seed_targets(),
+            services=services,
+            surface=build_surface(hosts, services),
+            surface_total=len(hosts),
+            targets=targets,
             graph_revision=len(self.observations),
             objective_text=self.objective,
         )
@@ -380,17 +425,21 @@ def _services_objective() -> str:
 
 
 def test_every_open_service_is_targeted_when_the_observation_window_overflows() -> None:
-    """Item 96: targets come from the complete `services` inventory, never from the window.
+    """Item 96/117: targets come from the complete inventory, never from the observation window.
 
     The campaign carries 12 seed targets and 30 observations; `build_context` keeps only 30
     observations (the seeds take 12 of the slots). The old policy read open services from that
     window and could only see a fraction of them; the inventory is a separate, complete read, so
-    the fingerprint call names all 15 - and the cut decision context is recorded as a coverage
-    limitation instead of disappearing.
+    the fingerprint call names all 15. Item 117: a cut *window* is not a cut decision context -
+    the surface map and the inventory are complete - so no `CONTEXT_TRUNCATED` is recorded and
+    M02's finalize is not forced to `coverage_incomplete`.
     """
-    keys = _service_keys(15)
-    demo = Demo(objective=_services_objective(), seed_targets=_ip_seed_targets(12))
-    demo.record_job(DISCOVER)  # the port step already ran; the inventory is what matters here
+    keys = [f"service:10.1.0.{index % 12 + 1}:{80 + index}/tcp" for index in range(15)]
+    seeds = _ip_seed_targets(12)
+    demo = Demo(objective=_services_objective(), seed_targets=seeds)
+    demo.record_job(
+        DISCOVER, targets=[str(target["canonical_key"]) for target in seeds]
+    )  # the port step already ran; the inventory is what matters here
     demo.record_open(*keys)
     for key in keys:
         demo.record_protocol(key, "http")
@@ -404,20 +453,53 @@ def test_every_open_service_is_targeted_when_the_observation_window_overflows() 
 
     bundle = demo.policy.bundles[str(session.ref.session_id)]
     assert len(bundle.observations) == 30  # the window overflowed: 12 seeds + 30 observations
+    surface = bundle.surface or []
+    assert len(surface) == 12  # the map carries every seed, whatever the window holds
+    assert {row.discovery for row in surface} == {"done"}
+    assert sum(row.services for row in surface) == 15
     limitations = [
         entry
         for entry in demo.ledger.entries_by_campaign[session.ref.campaign_id]
-        if entry["kind"] == "blocker" and entry["payload"].get("code") == "CONTEXT_TRUNCATED"
+        if entry["kind"] == "blocker" and entry["payload"].get("code") == CONTEXT_TRUNCATED
     ]
-    assert len(limitations) == 1
-    assert limitations[0]["payload"]["observations_omitted"] == 12
+    assert limitations == []
+
+
+def test_the_surface_map_and_the_stop_gate_agree_on_the_twelve_seed_fixture() -> None:
+    """Item 117 condition 2: one `needs work` definition drives the map and the policy's stop.
+
+    The fixture is the 12-seed campaign: 12 addresses, 15 open services, all fingerprinted and
+    probed. The policy stops exactly when the map has no host asset needing work, and every
+    service has a fingerprint (and, for http(s), a probe) result - the same predicates the
+    prompt renders.
+    """
+    from aegis.m03_agent.surface import service_needs_work, surface_entries
+
+    keys = _service_keys(15)
+    seeds = _ip_seed_targets(12)
+    demo = Demo(objective=_services_objective(), seed_targets=seeds)
+    demo.record_job(DISCOVER, targets=[str(target["canonical_key"]) for target in seeds])
+    demo.record_open(*keys)
+    for key in keys:
+        demo.record_protocol(key, "http")
+    demo.record_job(FINGERPRINT, targets=keys)
+    demo.record_job(PROBE_HTTP, targets=keys)
+
+    finished = demo.session(0)
+
+    bundle = demo.policy.bundles[str(finished.ref.session_id)]
+    assert surface_entries([row.model_dump() for row in bundle.surface or []]) == []
+    assert [item for item in bundle.services or [] if service_needs_work(item.model_dump())] == []
+    assert finished.outcome.job_ids == ()
+    assert finished.outcome.stop_reason == "objective_met"
 
 
 def test_a_partial_fingerprint_result_does_not_count_as_full_coverage() -> None:
     """A partial job is not coverage: the policy targets exactly the services it missed."""
     keys = _service_keys(6)
-    demo = Demo(objective=_services_objective(), seed_targets=_ip_seed_targets(1))
-    demo.record_job(DISCOVER)
+    seeds = _ip_seed_targets(1)
+    demo = Demo(objective=_services_objective(), seed_targets=seeds)
+    demo.record_job(DISCOVER, targets=[str(target["canonical_key"]) for target in seeds])
     demo.record_open(*keys)
     for key in keys:
         demo.record_protocol(key, "http")
@@ -433,8 +515,9 @@ def test_a_partial_fingerprint_result_does_not_count_as_full_coverage() -> None:
 
 def test_the_policy_stops_only_when_every_service_has_a_fingerprint_and_probe_result() -> None:
     keys = _service_keys(3)
-    demo = Demo(objective=_services_objective(), seed_targets=_ip_seed_targets(1))
-    demo.record_job(DISCOVER)
+    seeds = _ip_seed_targets(1)
+    demo = Demo(objective=_services_objective(), seed_targets=seeds)
+    demo.record_job(DISCOVER, targets=[str(target["canonical_key"]) for target in seeds])
     demo.record_open(*keys)
     for key in keys:
         demo.record_protocol(key, "http")

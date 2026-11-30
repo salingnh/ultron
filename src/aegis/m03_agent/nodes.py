@@ -63,6 +63,7 @@ from aegis.m03_agent.ledger import CampaignLedger
 from aegis.m03_agent.mcp import GRAPH_PREFIX, CallMeta, ToolClient, ToolOutcome
 from aegis.m03_agent.state import SessionState, add_usage
 from aegis.m03_agent.store import SessionRef
+from aegis.m03_agent.surface import MAX_SURFACE
 from aegis.m03_agent.trace import new_trace_id
 from aegis.m03_agent.wire import blocks as wire_blocks
 
@@ -340,18 +341,13 @@ class SessionNodes:
         ]
         seeds = _seed_observations(loaded.targets)
         window = (seeds + observations)[:MAX_OBSERVATIONS]
-        # The observation window is a slice: the seed observations take slots, and the graph answer
-        # is paginated. It can therefore drop rows a decision might need. The service inventory
-        # below is NOT taken from this field, but every decision that saw a cut context records the
-        # limitation, so M02's finalize refuses `objective_met` for the campaign (item 96).
-        observations_omitted = len(seeds) + len(observations) - len(window)
+        # The observation window is a recency digest, not the completeness carrier (item 117):
+        # the complete service inventory and the host-asset surface map are. A cut window is
+        # therefore not a coverage limitation any more; a cut map or inventory is.
         services = [dict(item) for item in loaded.services][:MAX_SERVICES]
         services_omitted = max(0, loaded.services_total - len(services))
-        if observations_omitted or services_omitted:
-            self._record_context_limitation(
-                observations_omitted=observations_omitted,
-                services_omitted=services_omitted,
-            )
+        surface = [dict(item) for item in loaded.surface][:MAX_SURFACE]
+        surface_omitted = max(0, loaded.surface_total - len(surface))
         observations = window
         bundle = ContextBundle.model_validate(
             {
@@ -373,6 +369,8 @@ class SessionNodes:
                 "previous_revision": int(state.get("cursor") or 0),
                 "observations": observations,
                 "services": services,
+                "surface": surface,
+                "surface_total": loaded.surface_total,
                 "ledger": {
                     "completed_objectives": completed[:200],
                     "blockers": [] if graph_detail is None else [graph_detail],
@@ -386,21 +384,32 @@ class SessionNodes:
             }
         )
         validation.validate_model(CONTEXT_SCHEMA, bundle)
-        messages = [
-            prompt.system_message(),
-            prompt.context_message(
-                objective_text=loaded.objective_text,
-                objective_id=self.ref.objective_id,
-                cycle=self.request.cycle,
-                budget=budget,
-                capabilities=capabilities,
-                observations=[dict(item) for item in observations],
-                services=services,
-                pending_job_ids=pending,
-                completed_objectives=completed,
-                idle_cycles=loaded.idle_cycles,
-            ),
-        ]
+        prompted = prompt.context_message(
+            objective_text=loaded.objective_text,
+            objective_id=self.ref.objective_id,
+            cycle=self.request.cycle,
+            budget=budget,
+            capabilities=capabilities,
+            observations=[dict(item) for item in observations],
+            services=services,
+            surface=surface,
+            pending_job_ids=pending,
+            completed_objectives=completed,
+            idle_cycles=loaded.idle_cycles,
+        )
+        if (
+            surface_omitted
+            or services_omitted
+            or prompted.hidden_assets
+            or prompted.hidden_services
+        ):
+            self._record_context_limitation(
+                assets_omitted=surface_omitted,
+                services_omitted=services_omitted,
+                assets_hidden=prompted.hidden_assets,
+                services_hidden=prompted.hidden_services,
+            )
+        messages = [prompt.system_message(), prompted.message]
         # A model stand-in that has no prompt (the scripted G1 policy) is given the same bundle the
         # prompt was built from; a real client ignores this hook and reads the prompt.
         observe = getattr(self.model, "observe_context", None)
@@ -428,24 +437,36 @@ class SessionNodes:
         }
 
     def _record_context_limitation(
-        self, *, observations_omitted: int, services_omitted: int
+        self,
+        *,
+        assets_omitted: int = 0,
+        services_omitted: int = 0,
+        assets_hidden: int = 0,
+        services_hidden: int = 0,
     ) -> None:
         """Record a cut decision context in the campaign ledger (read by M02's finalize).
 
         The code is `CONTEXT_TRUNCATED`: a coverage limitation of the *decision*, not of a tool
-        result. It is written on every session whose context was cut, so a later cycle cannot erase
-        it (the ledger is append-only) and the campaign can never claim `objective_met` for a
-        decision that could not see the whole surface. The inventory is what keeps the pipeline
-        useful despite the cut: targets come from `services`, not from the window.
+        result. It is written on every session whose map or inventory was cut, so a later cycle
+        cannot erase it (the ledger is append-only) and the campaign can never claim
+        `objective_met` for a decision that could not see the whole surface. The observation
+        window is a recency digest and is not a limitation (item 117).
         """
         pieces: list[str] = []
-        if observations_omitted:
-            pieces.append(
-                f"{observations_omitted} observation(s) dropped from the "
-                f"{MAX_OBSERVATIONS}-item window"
-            )
+        if assets_omitted:
+            pieces.append(f"{assets_omitted} host asset(s) beyond the {MAX_SURFACE}-item map")
         if services_omitted:
             pieces.append(f"{services_omitted} open service(s) beyond the {MAX_SERVICES}-item cap")
+        if assets_hidden:
+            pieces.append(
+                f"{assets_hidden} host asset(s) needing work left out of the prompt's surface "
+                "block with no service line naming the gap"
+            )
+        if services_hidden:
+            pieces.append(
+                f"{services_hidden} service(s) needing work left out of the prompt by the "
+                "character budget"
+            )
         self.ledger.append(
             self.request.campaign_id,
             "blocker",
@@ -453,9 +474,11 @@ class SessionNodes:
                 "session_id": self.ref.session_id,
                 "code": "CONTEXT_TRUNCATED",
                 "context": "decision context",
-                "observations_omitted": max(0, observations_omitted),
+                "assets_omitted": max(0, assets_omitted),
                 "services_omitted": max(0, services_omitted),
-                "window": MAX_OBSERVATIONS,
+                "assets_hidden": max(0, assets_hidden),
+                "services_hidden": max(0, services_hidden),
+                "surface_cap": MAX_SURFACE,
                 "services_cap": MAX_SERVICES,
                 "detail": "; ".join(pieces)[:1000],
             },

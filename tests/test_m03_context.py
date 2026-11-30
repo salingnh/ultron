@@ -110,15 +110,50 @@ def test_the_inventory_is_complete_when_the_observation_window_is_cut() -> None:
 
 
 def _seed_targets(dsn: str, campaign_id: str, scope_id: str, count: int) -> None:
-    """Add `count` IP seed targets, so `build_context`'s window overflows before any scan."""
+    """Add `count` IP seed targets *as assets*, the way campaign creation does.
+
+    `insert_seed_assets` (M01) makes a seed an asset and an `asset_campaign` member before any job
+    runs; the surface map reads `asset_campaign`, so a target row alone would not be on it.
+    """
     from aegis.m05_registry.ids import uuid7
 
     with tuple_connect(dsn) as connection, connection.transaction():
         for index in range(count):
+            key = f"ip:10.8.0.{index + 1}"
             connection.execute(
                 "INSERT INTO campaign_target (target_id, scope_id, kind, raw_value, canonical_key)"
                 " VALUES (%s, %s, 'ip', %s, %s)",
-                (str(uuid7()), scope_id, f"10.8.0.{index + 1}", f"ip:10.8.0.{index + 1}"),
+                (str(uuid7()), scope_id, f"10.8.0.{index + 1}", key),
+            )
+            asset_id = str(uuid7())
+            connection.execute(
+                "INSERT INTO asset (asset_id, canonical_key, kind, first_seen, last_seen,"
+                " normalization_version) VALUES (%s, %s, 'ip', now(), now(), 'aegis-norm/1')",
+                (asset_id, key),
+            )
+            connection.execute(
+                "INSERT INTO asset_campaign (asset_id, campaign_id, first_seen)"
+                " VALUES (%s, %s, now())",
+                (asset_id, campaign_id),
+            )
+
+
+def _host_assets(dsn: str, campaign_id: str, count: int) -> None:
+    """`count` IP host assets on the campaign's surface, none of them scanned yet."""
+    from aegis.m05_registry.ids import uuid7
+
+    with tuple_connect(dsn) as connection, connection.transaction():
+        for index in range(count):
+            asset_id = str(uuid7())
+            connection.execute(
+                "INSERT INTO asset (asset_id, canonical_key, kind, first_seen, last_seen,"
+                " normalization_version) VALUES (%s, %s, 'ip', now(), now(), 'aegis-norm/1')",
+                (asset_id, f"ip:10.7.0.{index + 1}"),
+            )
+            connection.execute(
+                "INSERT INTO asset_campaign (asset_id, campaign_id, first_seen)"
+                " VALUES (%s, %s, now())",
+                (asset_id, campaign_id),
             )
 
 
@@ -159,13 +194,12 @@ def _session_deps(dsn: str, observations: list[dict[str, Any]]) -> Any:
     )
 
 
-def test_a_cut_decision_context_is_recorded_and_refuses_objective_met() -> None:
-    """12 seeds + 20 observations = 32 > 30: the session records what it lost, and finalize obeys.
+def test_a_cut_observation_window_is_not_a_cut_decision_context() -> None:
+    """12 seeds + 20 observations > 30: the window is cut, the surface map is not (item 117).
 
-    The campaign is plain `seed_campaign` (2 targets); ten more IP targets make 12. The graph
-    answer carries 20 M23 observations, so `build_context` has to drop two - the condition the
-    live 12-seed campaign hit. `finalize(objective_met)` must answer `coverage_incomplete`, even
-    though there is no failed job and no incomplete result.
+    The map and the complete service inventory are the completeness carriers; the window is a
+    recency digest. A campaign whose window overflowed therefore records no `CONTEXT_TRUNCATED`,
+    and M02's finalize does not turn `objective_met` into `coverage_incomplete` for it.
     """
     with migrated_database() as dsn:
         seeded = seed_campaign(dsn)
@@ -185,14 +219,52 @@ def test_a_cut_decision_context_is_recorded_and_refuses_objective_met() -> None:
                 " WHERE campaign_id = %s AND kind = 'blocker' AND payload->>'code' = %s",
                 (seeded.campaign_id, CONTEXT_TRUNCATED),
             ).fetchall()
+            surface = connection.execute(
+                "SELECT count(*) AS n FROM asset_campaign WHERE campaign_id = %s",
+                (seeded.campaign_id,),
+            ).fetchone()
+            result = finalize(connection, seeded.campaign_id, "objective_met")
+
+    assert session.outcome.job_ids == ()
+    assert blockers == []
+    assert surface is not None
+    assert surface["n"] == 11  # the fixture's known asset + the 10 added seed assets
+    assert result.context_truncated is False
+    assert CONTEXT_TRUNCATED not in result.limitation_codes
+
+
+def test_a_cut_surface_map_is_recorded_and_refuses_objective_met() -> None:
+    """61 host assets needing work: the prompt's 60-line block hides one, so the gate is honest.
+
+    Item 117 condition 1: the limitation is not only about the DB cap (256). A host asset line the
+    prompt drops, whose gap no rendered service line names, is a cut decision context - recorded
+    with the count, and M02's finalize refuses `objective_met`.
+    """
+    with migrated_database() as dsn:
+        seeded = seed_campaign(dsn)
+        _host_assets(dsn, seeded.campaign_id, 61)
+        deps = _session_deps(dsn, _graph_observations(0))
+        request = session_request(
+            campaign_id=seeded.campaign_id,
+            session_id=f"{seeded.campaign_id}:cycle-0",
+            objective="Discover ports and services on the campaign's addresses",
+        )
+
+        session = run(run_session(request, deps))
+
+        with dict_connect(dsn) as connection:
+            blockers = connection.execute(
+                "SELECT payload FROM campaign_ledger"
+                " WHERE campaign_id = %s AND kind = 'blocker' AND payload->>'code' = %s",
+                (seeded.campaign_id, CONTEXT_TRUNCATED),
+            ).fetchall()
             result = finalize(connection, seeded.campaign_id, "objective_met")
 
     assert session.outcome.job_ids == ()
     assert len(blockers) == 1
     payload = blockers[0]["payload"]
-    assert payload["observations_omitted"] == 2  # 12 seed observations + 20 rows - 30
+    assert payload["assets_omitted"] == 0  # the map itself fits (61 < 256)
+    assert payload["assets_hidden"] == 2  # 61 needing work + the fixture's known asset
     assert payload["services_omitted"] == 0
     assert result.context_truncated is True
-    assert CONTEXT_TRUNCATED in result.limitation_codes
     assert result.reason.startswith("coverage_incomplete:")
-    assert "truncated decision context" in result.reason

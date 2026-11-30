@@ -2,10 +2,13 @@
 
 `fetch_delta(campaign_id, cursor) -> ContextBundle` is the interface activity (interfaces §7). This
 module is its M03 half: a set of read-only queries over the campaign's own rows (M01's targets,
-M27's
-observations, M05's `scan_job` status, M04's `model_usage` spend, M03's `agent_session` count) that
-fills a `context-bundle.v2` document. Nothing here writes except the ledger entries the session
-records elsewhere.
+M27's observations and assets, M05's `scan_job` status, M04's `model_usage` spend, M03's
+`agent_session` count) that fills a `context-bundle.v2` document. Nothing here writes except the
+ledger entries the session records elsewhere.
+
+The completeness carriers are `services` (every open service) and `surface` (every host asset with
+its discovery fact); the observation window is a recency digest (item 117). `surface.py` owns both
+the map's construction and the one "needs work" definition the scripted policy shares.
 
 Why the database and not only `graph.*`: M23's projection is the authoritative read path
 (`contracts/interfaces/README.md` §ContextBundle), and the session prefers it -
@@ -25,6 +28,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
+
+from aegis.m03_agent import surface as surface_map
 
 __all__ = [
     "CampaignContext",
@@ -73,6 +78,11 @@ class CampaignContext:
     services: tuple[Mapping[str, Any], ...] = ()
     #: How many open services exist; > len(services) means the inventory itself was cut.
     services_total: int = 0
+    #: One row per host asset (`surface.build_surface`): the whole surface, including assets with
+    #: no open service, and whether each was scanned at all. Never derived from the model.
+    surface: tuple[Mapping[str, Any], ...] = ()
+    #: How many host assets exist; > len(surface) means the map itself was cut.
+    surface_total: int = 0
     #: M05 jobs of the campaign: [{"job_id", "capability", "status"}]
     jobs: tuple[Mapping[str, Any], ...] = ()
     spent_tokens: int = 0
@@ -148,6 +158,52 @@ class PostgresContextSource:
                 """,
                 (campaign_id,),
             ).fetchall()
+            host_rows = conn.execute(
+                """
+                SELECT h.canonical_key AS key, h.kind, h.observations, h.last_revision, h.total,
+                       j.job_id, j.status, j.error->>'code' AS error_code
+                  FROM (
+                        SELECT a.asset_id, a.canonical_key, a.kind,
+                               count(o.observation_id) AS observations,
+                               coalesce(max(o.revision), 0) AS last_revision,
+                               count(*) OVER () AS total
+                          FROM asset a
+                          JOIN asset_campaign ac
+                            ON ac.asset_id = a.asset_id AND ac.campaign_id = %s
+                          LEFT JOIN observation o
+                            ON o.subject_asset_id = a.asset_id AND o.campaign_id = %s
+                         WHERE a.kind IN ('domain', 'ip')
+                         GROUP BY a.asset_id, a.canonical_key, a.kind
+                  ) h
+                  LEFT JOIN LATERAL (
+                        SELECT j.job_id, j.status, j.error
+                          FROM scan_job j
+                         WHERE j.campaign_id = %s
+                           AND j.capability = ANY(%s)
+                           AND (
+                                h.canonical_key = ANY(j.targets)
+                                OR EXISTS (
+                                    SELECT 1
+                                      FROM jsonb_array_elements(j.target_refs) AS ref
+                                      JOIN campaign_target ct
+                                        ON ct.target_id = (ref->>'seed_id')::uuid
+                                     WHERE ct.canonical_key = h.canonical_key
+                                )
+                           )
+                         ORDER BY j.created_at DESC, j.job_id DESC
+                         LIMIT 1
+                  ) j ON true
+                 ORDER BY h.canonical_key
+                 LIMIT %s
+                """,
+                (
+                    campaign_id,
+                    campaign_id,
+                    campaign_id,
+                    list(surface_map.DISCOVERY_CAPABILITIES),
+                    surface_map.MAX_SURFACE,
+                ),
+            ).fetchall()
             service_rows = conn.execute(
                 """
                 WITH latest_port AS (
@@ -197,6 +253,10 @@ class PostgresContextSource:
                 """,
                 (campaign_id,),
             ).fetchall()
+        services = service_inventory(
+            [{"key": str(row["key"]), "protocol": str(row["protocol"])} for row in service_rows],
+            jobs,
+        )
         return CampaignContext(
             campaign_id=campaign_id,
             objective_text=str(campaign["objective"]),
@@ -235,21 +295,37 @@ class PostgresContextSource:
                 }
                 for row in jobs
             ),
-            services=tuple(
-                service_inventory(
-                    [
-                        {"key": str(row["key"]), "protocol": str(row["protocol"])}
-                        for row in service_rows
-                    ],
-                    jobs,
-                )
-            ),
+            services=tuple(services),
             services_total=int(service_rows[0]["total"]) if service_rows else 0,
+            surface=tuple(
+                surface_map.build_surface([_host_row(row) for row in host_rows], services)
+            ),
+            surface_total=int(host_rows[0]["total"]) if host_rows else 0,
             spent_tokens=int(spend["tokens"]) if spend else 0,
             spent_cost_usd=float(spend["cost"]) if spend else 0.0,
             sessions_used=int(sessions["n"]) if sessions else 0,
             idle_cycles=_trailing_idle(idle),
         )
+
+
+def _host_row(row: Mapping[str, Any]) -> dict[str, Any]:
+    """One host asset as the map's `build_surface` takes it: its coverage facts, no services yet."""
+    state, reason = surface_map.discovery_from_status(
+        None if row["status"] is None else str(row["status"]),
+        None if row["error_code"] is None else str(row["error_code"]),
+    )
+    host: dict[str, Any] = {
+        "key": str(row["key"]),
+        "kind": str(row["kind"]),
+        "observations": int(row["observations"]),
+        "last_revision": int(row["last_revision"]),
+        "discovery": state,
+    }
+    if row["job_id"] is not None:
+        host["discovery_job_id"] = str(row["job_id"])
+    if reason is not None:
+        host["discovery_reason"] = reason
+    return host
 
 
 def service_inventory(

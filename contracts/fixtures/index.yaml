@@ -32,6 +32,7 @@ valid:
   valid/model-response.invalid-output.openai.json: agent/model-response.v2.schema.json
   valid/model-response.gateway-served.json: agent/model-response.v2.schema.json
   valid/roe-policy.from-v1.json: campaign/roe-policy.v2.schema.json
+  valid/context-bundle.lab.json: agent/context-bundle.v2.schema.json
   valid/roe-policy.internet.json: campaign/roe-policy.v2.schema.json
   valid/result-envelope.fingerprintx.json: ingestion/result-envelope.v2.schema.json
   valid/result-envelope.httpx.json: ingestion/result-envelope.v2.schema.json
@@ -105,3 +106,4 @@ invalid:
   invalid/verification-run.verified-without-controls.json: verification/verification-run.v2.schema.json
   invalid/verification-run.observed-in-lab.json: verification/verification-run.v2.schema.json
   invalid/verification-result.expected-value.json: verification/verification-result.v2.schema.json
+  invalid/context-bundle.surface-missing-discovery.json: agent/context-bundle.v2.schema.json

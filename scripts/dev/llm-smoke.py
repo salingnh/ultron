@@ -91,23 +91,21 @@ def _request(deployment: Any, tools: list[dict[str, Any]]) -> Any:
         }
         for tool in tools
     ]
-    messages = [
-        prompt.system_message(),
-        prompt.context_message(
-            objective_text=(
-                "G1.6 smoke: decide the next capability for the lab domain internal.example, or "
-                "answer wait when this session cannot make progress"
-            ),
-            objective_id="01934f6a-0000-7000-8000-000000000003",
-            cycle=0,
-            budget={"max_steps": 30, "tokens_remaining": None, "cost_remaining": None},
-            capabilities=capabilities,
-            observations=[],
-            pending_job_ids=[],
-            completed_objectives=[],
-            idle_cycles=0,
+    prompted = prompt.context_message(
+        objective_text=(
+            "G1.6 smoke: decide the next capability for the lab domain internal.example, or "
+            "answer wait when this session cannot make progress"
         ),
-    ]
+        objective_id="01934f6a-0000-7000-8000-000000000003",
+        cycle=0,
+        budget={"max_steps": 30, "tokens_remaining": None, "cost_remaining": None},
+        capabilities=capabilities,
+        observations=[],
+        pending_job_ids=[],
+        completed_objectives=[],
+        idle_cycles=0,
+    )
+    messages = [prompt.system_message(), prompted.message]
     payload: dict[str, Any] = {
         "provider": deployment.provider.value,
         "model": deployment.model,
@@ -173,7 +171,10 @@ async def smoke() -> int:
     from aegis.m04_model.usage import InMemoryUsageSink
 
     if os.environ.get("CI") or os.environ.get("GITHUB_ACTIONS"):
-        print("llm-smoke: refusing to run on a CI host (it sends a real, paid request)", file=sys.stderr)
+        print(
+            "llm-smoke: refusing to run on a CI host (it sends a real, paid request)",
+            file=sys.stderr,
+        )
         return 2
     try:
         if not live_model_enabled():
@@ -200,7 +201,9 @@ async def smoke() -> int:
     usage = InMemoryUsageSink()
     client = deployment.client(usage)
     try:
-        answer = await client.complete(request, Budget(remaining_tokens=100_000, remaining_cost_usd=5.0))
+        answer = await client.complete(
+            request, Budget(remaining_tokens=100_000, remaining_cost_usd=5.0)
+        )
     except BudgetExceeded as error:  # pragma: no cover - this budget is never exhausted in one call
         print(f"llm-smoke: the fake budget refused the call: {error}", file=sys.stderr)
         return 2
@@ -216,7 +219,9 @@ async def smoke() -> int:
             f"tokens={row.input_tokens}/{row.output_tokens} cost=${row.cost_usd:.6f}"
         )
     if answer.finish_reason.value == "provider_error":
-        print("\nllm-smoke: FAILED - the provider answered with an error (see above)", file=sys.stderr)
+        print(
+            "\nllm-smoke: FAILED - the provider answered with an error (see above)", file=sys.stderr
+        )
         return 1
     if answer.usage.cost_usd <= 0:
         print(

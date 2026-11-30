@@ -141,6 +141,83 @@
         }
       }
     },
+    "surface": {
+      "description": "Bản đồ toàn bộ bề mặt của chiến dịch: một dòng cho mỗi tài sản host (kind domain/ip) mà chiến dịch đã chạm tới, kèm số dịch vụ đang mở, giao thức, số đếm fingerprint/probe theo trạng thái, số observation và trạng thái discovery của chính tài sản đó. `discovery: done` + `services: 0` nghĩa là đã quét và không thấy cổng mở; `discovery: none` nghĩa là chưa quét — hai trạng thái này khác nhau và không suy ra từ việc thiếu dịch vụ. `surface_omitted` (khi có) nghĩa là chính bản đồ này bị cắt — phiên phải ghi hạn chế phủ. Cửa sổ observations KHÔNG phải nguồn đầy đủ: bản đồ và danh sách services mới là.",
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "kind",
+          "services",
+          "fingerprint",
+          "probe",
+          "observations",
+          "last_revision",
+          "discovery"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "description": "Khóa chuẩn của tài sản host (ip:... hoặc domain:...).",
+            "$ref": "../common/ids.v2.schema.json#/$defs/CanonicalKey"
+          },
+          "kind": {
+            "$ref": "../common/ids.v2.schema.json#/$defs/AssetKind"
+          },
+          "services": {
+            "description": "Số dịch vụ đang mở dưới host này (theo inventory M27/M05).",
+            "type": "integer",
+            "minimum": 0
+          },
+          "protocols": {
+            "description": "Giao thức ứng dụng đã biết của các dịch vụ dưới host (tối đa 16 giá trị).",
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32
+            }
+          },
+          "fingerprint": {
+            "description": "Số dịch vụ dưới host theo trạng thái phủ fingerprint.",
+            "$ref": "#/$defs/SurfaceCounts"
+          },
+          "probe": {
+            "description": "Số dịch vụ http(s) dưới host theo trạng thái phủ probe (dịch vụ không phải http(s) không có probe nên không được đếm).",
+            "$ref": "#/$defs/SurfaceCounts"
+          },
+          "observations": {
+            "description": "Số observation của chiến dịch có subject là tài sản này.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "last_revision": {
+            "description": "Revision lớn nhất trong các observation đó (0 khi chưa có).",
+            "type": "integer",
+            "minimum": 0
+          },
+          "discovery": {
+            "description": "Trạng thái job discovery mới nhất nhắm tới tài sản này (network.discover_services cho địa chỉ; dns.enumerate_subdomains/dns.resolve cho tên): none = chưa quét, pending = đang chạy/chờ, done = có kết quả SUCCEEDED, failed = job FAILED/CANCELLED (mã lỗi ở discovery_reason).",
+            "$ref": "#/$defs/ServiceCoverage"
+          },
+          "discovery_job_id": {
+            "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+          },
+          "discovery_reason": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    "surface_total": {
+      "description": "Tổng số tài sản host của chiến dịch; lớn hơn len(surface) nghĩa là bản đồ bị cắt ở trần 256.",
+      "type": "integer",
+      "minimum": 0
+    },
     "open_hypotheses": {
       "type": "array",
       "maxItems": 50,
@@ -240,6 +317,35 @@
         "done",
         "failed"
       ]
+    },
+    "SurfaceCounts": {
+      "description": "Số dịch vụ theo từng trạng thái phủ (done/pending/none/failed).",
+      "type": "object",
+      "required": [
+        "done",
+        "pending",
+        "none",
+        "failed"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "done": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pending": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "none": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
     }
   }
 }

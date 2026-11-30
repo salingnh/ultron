@@ -14,7 +14,7 @@ from tests.mcp_support import OBJECTIVE_ID
 
 
 def context_text(objective_id: str = OBJECTIVE_ID) -> str:
-    message = prompt.context_message(
+    prompted = prompt.context_message(
         objective_text="Resolve the lab zone.",
         objective_id=objective_id,
         cycle=2,
@@ -25,6 +25,7 @@ def context_text(objective_id: str = OBJECTIVE_ID) -> str:
         completed_objectives=[],
         idle_cycles=0,
     )
+    message = prompted.message
     return "\n".join(
         str(block.get("text") or "") for block in message["content"] if block.get("type") == "text"
     )

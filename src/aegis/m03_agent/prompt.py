@@ -17,7 +17,8 @@ Three rules live here, and the tests assert each of them:
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from functools import cache
 from typing import Any
 
@@ -27,8 +28,14 @@ from referencing import Registry, Resource
 from aegis import validation
 from aegis.contracts_gen.agent.model_message_v2_schema import ModelMessage
 from aegis.m03_agent.mcp import ToolOutcome
+from aegis.m03_agent.surface import (
+    service_host,
+    service_needs_work,
+    surface_entries,
+)
 
 __all__ = [
+    "ContextPrompt",
     "PLAN_DECISION_SCHEMA",
     "SEED_SUMMARY_PREFIX",
     "TRUSTED_LABEL_CLOSE",
@@ -132,45 +139,139 @@ def _capability_lines(capabilities: Sequence[Mapping[str, Any]]) -> list[str]:
 
 
 #: `http`/`https` are the protocols `web.probe_http` accepts; the inventory block asks for a probe
-#: only for those (a non-HTTP service has no probe to make).
-HTTP_PROTOCOLS = frozenset({"http", "https"})
+#: only for those (a non-HTTP service has no probe to make). `service_needs_work` is the single
+#: definition the surface map and the scripted policy's stop gate share (item 117).
 MAX_SERVICE_LINES = 60
+#: One line per host asset that still needs work. An asset line dropped here is a cut view unless
+#: the asset's gap is already named by a rendered service line; `build_context` records
+#: `CONTEXT_TRUNCATED` for the rest.
+MAX_SURFACE_LINES = 60
 
 
-def _needs_work(service: Mapping[str, Any]) -> bool:
-    if str(service.get("fingerprint")) != "done":
-        return True
-    if (
-        str(service.get("protocol")).lower() in HTTP_PROTOCOLS
-        and str(service.get("probe")) != "done"
-    ):
-        return True
-    return False
+@dataclass(frozen=True, slots=True)
+class ContextPrompt:
+    """The first user turn plus what its rendering had to leave out (read by `build_context`)."""
+
+    message: dict[str, Any]
+    #: Host assets needing work with no line and no rendered service line that names the gap.
+    hidden_assets: int = 0
+    #: Services needing work whose line the character budget dropped (the inventory was cut).
+    hidden_services: int = 0
 
 
-def _service_lines(services: Sequence[Mapping[str, Any]]) -> list[str]:
-    """The complete open-service inventory, one line per service still needing work.
+def _service_block(
+    services: Sequence[Mapping[str, Any]], room: int
+) -> tuple[list[str], set[str], int]:
+    """The open-service inventory, one line per service still needing work.
 
     It is the one place the model learns the campaign's full service surface (the observation
     window is a slice). Values are typed fields, not untrusted text; the list is bounded and the
-    tail is summarised rather than silently dropped.
+    tail is summarised rather than silently dropped. `room` is the character budget left for the
+    block: a line the budget drops is counted (`hidden_services`) because the model then sees no
+    line and no tail for it.
     """
-    outstanding = [service for service in services if _needs_work(service)]
+    outstanding = [service for service in services if service_needs_work(service)]
     header = f"Open services (complete inventory): {len(services)} total"
     if not outstanding:
-        return [header + ", every service has a fingerprint result and, for http(s), a probe."]
+        return (
+            [header + ", every service has a fingerprint result and, for http(s), a probe."],
+            (set()),
+            0,
+        )
     lines = [header + f", {len(outstanding)} needing a fingerprint/probe or carrying a failure:"]
-    for service in outstanding[:MAX_SERVICE_LINES]:
-        lines.append(
+    rendered: list[Mapping[str, Any]] = []
+    for service in outstanding:
+        if len(rendered) >= MAX_SERVICE_LINES:
+            break
+        candidate = (
             f"- {service.get('key')} protocol={service.get('protocol')} "
             f"fingerprint={service.get('fingerprint')} probe={service.get('probe')}"
         )
+        if len("\n".join([*lines, candidate])) > room:
+            break
+        lines.append(candidate)
+        rendered.append(service)
+    hidden = len(outstanding) - len(rendered)
     if len(outstanding) > MAX_SERVICE_LINES:
-        lines.append(
+        tail = (
             f"- ... {len(outstanding) - MAX_SERVICE_LINES} more (the bundle carries "
             f"all {len(services)})"
         )
-    return lines
+        if len("\n".join([*lines, tail])) <= room:
+            lines.append(tail)
+    return lines, {str(service.get("key")) for service in rendered}, hidden
+
+
+def _surface_block(
+    surface: Sequence[Mapping[str, Any]],
+    services: Sequence[Mapping[str, Any]],
+    rendered_service_keys: Collection[str],
+    room: int,
+) -> tuple[list[str], int]:
+    """The surface map's prompt block: totals plus the host assets that still need work.
+
+    Returns `(lines, hidden_assets)`. An asset with no line is not a cut view when every service
+    that still needs work under it is named by a rendered service line (the inventory already
+    tells the model about the gap); otherwise it is counted so `build_context` can record
+    `CONTEXT_TRUNCATED`.
+    """
+    needing = surface_entries(surface)
+    if not needing:
+        return [], 0
+    outstanding_by_host: dict[str, set[str]] = {}
+    for service in services:
+        if not service_needs_work(service):
+            continue
+        host = service_host(str(service.get("key") or ""))
+        if host is not None:
+            outstanding_by_host.setdefault(host, set()).add(str(service.get("key")))
+
+    def visible(asset: Mapping[str, Any]) -> bool:
+        keys = outstanding_by_host.get(str(asset.get("key")))
+        if not keys:
+            return False
+        return keys <= set(rendered_service_keys)
+
+    header = (
+        f"Surface map (complete inventory; fingerprint/probe counts are done/pending/none/failed): "
+        f"{len(surface)} host asset(s), {len(services)} open service(s), "
+        f"{len(needing)} needing discovery/fingerprint/probe."
+    )
+    if len(header) > room:
+        return [], sum(1 for asset in needing if not visible(asset))
+    lines = [header]
+    shown = 0
+    for asset in needing:
+        if shown >= MAX_SURFACE_LINES:
+            break
+        candidate = _surface_entry(asset)
+        if len("\n".join([*lines, candidate])) > room:
+            break
+        lines.append(candidate)
+        shown += 1
+    hidden = sum(1 for asset in needing[shown:] if not visible(asset))
+    if len(needing) > shown:
+        tail = f"- ... {len(needing) - shown} more host asset(s) needing work"
+        if len("\n".join([*lines, tail])) <= room:
+            lines.append(tail)
+    return lines, hidden
+
+
+def _surface_entry(asset: Mapping[str, Any]) -> str:
+    fingerprint = asset.get("fingerprint") or {}
+    probe = asset.get("probe") or {}
+    protocols = ",".join(str(item) for item in (asset.get("protocols") or ())) or "-"
+    return (
+        f"- {asset.get('key')} services={asset.get('services')} protocols={protocols} "
+        f"fp={_state_counts(fingerprint)} probe={_state_counts(probe)} "
+        f"observations={asset.get('observations')} discovery={asset.get('discovery')}"
+    )
+
+
+def _state_counts(counts: Mapping[str, Any]) -> str:
+    return "/".join(
+        str(int(counts.get(state) or 0)) for state in ("done", "pending", "none", "failed")
+    )
 
 
 def context_message(
@@ -185,8 +286,15 @@ def context_message(
     completed_objectives: Sequence[str],
     idle_cycles: int,
     services: Sequence[Mapping[str, Any]] = (),
-) -> dict[str, Any]:
-    """The first user turn: the objective and a bounded, wrapped slice of the campaign's context."""
+    surface: Sequence[Mapping[str, Any]] = (),
+) -> ContextPrompt:
+    """The first user turn: the objective and a bounded, wrapped slice of the campaign's context.
+
+    The completeness carriers - the surface map and the service inventory - are rendered first and
+    within the character budget, so the final `[:MAX_CONTEXT_CHARS]` cut can only shorten the
+    recency digest, never a map the campaign's verdict depends on. Whatever the rendering had to
+    leave out is reported on the result, not dropped silently.
+    """
     # The capability tool schema requires `objective_id`, and the session - not the model - assigns
     # it: without this line a live model can only invent one, and every such call is refused
     # (measured, item 95: two sessions denied INPUT_INVALID before the id was in the prompt).
@@ -206,8 +314,18 @@ def context_message(
             idle=idle_cycles,
         )
     )
-    if services:
-        parts.append("\n".join(_service_lines(services)))
+    head = "\n\n".join(parts)
+    room = MAX_CONTEXT_CHARS - len(head) - 2
+    service_lines, rendered_service_keys, hidden_services = _service_block(services, room)
+    service_text = "\n".join(service_lines)
+    room -= len(service_text) + 2
+    surface_lines, hidden_assets = _surface_block(
+        surface, services, rendered_service_keys, max(0, room)
+    )
+    if surface_lines:
+        parts.append("\n".join(surface_lines))
+    if service_text:
+        parts.append(service_text)
     if observations:
         rendered = []
         for observation in observations[:30]:
@@ -233,7 +351,11 @@ def context_message(
             + "\n".join(_capability_lines(capabilities))
         )
     text = "\n\n".join(parts)[:MAX_CONTEXT_CHARS]
-    return _text_message("user", text)
+    return ContextPrompt(
+        message=_text_message("user", text),
+        hidden_assets=hidden_assets,
+        hidden_services=hidden_services,
+    )
 
 
 def assistant_message(blocks: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
