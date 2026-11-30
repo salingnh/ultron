@@ -239,6 +239,16 @@
           "description": "Giá trị finish/stop reason nguyên văn của provider.",
           "type": "string",
           "maxLength": 100
+        },
+        "served_model": {
+          "description": "Model upstream thực sự trả lời, khi lớp model là gateway tự host (header `x-litellm-model-name`). Vắng mặt = provider gọi trực tiếp hoặc gateway không khai báo; không suy đoán.",
+          "type": "string",
+          "maxLength": 200
+        },
+        "served_endpoint": {
+          "description": "Id endpoint đã cấu hình của gateway đã trả lời (header `x-litellm-model-id`). Chỉ là id cấu hình, không bao giờ là URL/base-API hay giá trị mang credential.",
+          "type": "string",
+          "maxLength": 200
         }
       }
     },

@@ -786,3 +786,67 @@ def test_the_demo_gate_compares_the_feed_with_the_rows(
         if entry["kind"] == "decision" and "job_id" in entry
     }
     assert sessions["job"] in approved_jobs and sessions["rest_job"] in approved_jobs
+
+
+# --------------------------------------------------------------------- served identity (item 95)
+
+
+def test_a_finished_session_reports_which_endpoint_answered(dsn: str) -> None:
+    """The session entry carries the gateway's answer per call, from `model_usage` - additive."""
+    campaign, sessions = agent_activity(dsn)
+    with psycopg.connect(dsn, autocommit=True, row_factory=dict_row) as connection:
+        connection.execute("SET search_path = aegis, public")
+        for index, (model, endpoint, calls) in enumerate(
+            (
+                ("opencode_go/deepseek-v4.1-flash", "opencode-go", 2),
+                ("openrouter/nvidia/nemotron-3.5-super-vl:free", "openrouter-free", 1),
+            )
+        ):
+            for call in range(calls):
+                connection.execute(
+                    "INSERT INTO model_usage (usage_id, campaign_id, session_id, provider, model,"
+                    " input_tokens, output_tokens, cost_usd, latency_ms, status, trace_id,"
+                    " served_model, served_endpoint)"
+                    " VALUES (%s, %s, %s, 'openai', 'aegis-smart', 10, 5, 0.001, 1, 'ok', %s,"
+                    " %s, %s)",
+                    (
+                        str(uuid7()),
+                        campaign.campaign_id,
+                        sessions["stopped"],
+                        f"{index}{call}".ljust(32, "0"),
+                        model,
+                        endpoint,
+                    ),
+                )
+        # a call with no gateway metadata (a direct/scripted call) must not invent one
+        connection.execute(
+            "INSERT INTO model_usage (usage_id, campaign_id, session_id, provider, model,"
+            " input_tokens, output_tokens, cost_usd, latency_ms, status, trace_id)"
+            " VALUES (%s, %s, %s, 'openai', 'aegis-smart', 10, 5, 0.001, 1, 'ok', %s)",
+            (str(uuid7()), campaign.campaign_id, sessions["stopped"], "9" * 32),
+        )
+
+    document = _get(_client(dsn), campaign.campaign_id).json()
+    assert validation.problems("agent/activity.v2.schema.json", document) == []
+    finished = next(
+        entry
+        for entry in document["items"]
+        if entry["kind"] == "session_finished" and entry["session_id"] == sessions["stopped"]
+    )
+    assert finished["served"] == [
+        {"model": "opencode_go/deepseek-v4.1-flash", "endpoint": "opencode-go", "calls": 2},
+        {
+            "model": "openrouter/nvidia/nemotron-3.5-super-vl:free",
+            "endpoint": "openrouter-free",
+            "calls": 1,
+        },
+    ]
+
+
+def test_a_session_without_gateway_metadata_has_no_served_field(dsn: str) -> None:
+    """Absent, never an invented endpoint: the field is optional and only real rows fill it."""
+    campaign, _sessions = agent_activity(dsn)
+    document = _get(_client(dsn), campaign.campaign_id).json()
+    finished = [entry for entry in document["items"] if entry["kind"] == "session_finished"]
+    assert finished, "the fixture campaign has a finished session"
+    assert all("served" not in entry for entry in finished)

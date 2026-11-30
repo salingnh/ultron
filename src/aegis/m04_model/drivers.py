@@ -88,6 +88,8 @@ class ProviderDriver(Protocol):
         validate: OutputValidator | None = None,
         latency_ms: int = 0,
         cost_usd: float = 0.0,
+        served_model: str | None = None,
+        served_endpoint: str | None = None,
     ) -> ModelResponse: ...
 
 
@@ -182,6 +184,8 @@ def _build_response(
     validate: OutputValidator | None,
     latency_ms: int,
     cost_usd: float,
+    served_model: str | None = None,
+    served_endpoint: str | None = None,
 ) -> ModelResponse:
     finish = parsed.finish
     if parsed.protocol_error is not None:
@@ -229,11 +233,16 @@ def _build_response(
                 parsed_output = candidate
 
     assert finish is not None  # every branch above selects a normalized value
+    meta = dict(parsed.provider_meta)
+    if served_model:
+        meta["served_model"] = _clamp(served_model, 200)
+    if served_endpoint:
+        meta["served_endpoint"] = _clamp(served_endpoint, 200)
     payload: dict[str, Any] = {
         "provider": provider.value,
         "model": _clamp(parsed.model_version or model, 200),
         "finish_reason": finish.value,
-        "provider_meta": parsed.provider_meta,
+        "provider_meta": meta,
         "usage": {
             "input_tokens": parsed.input_tokens,
             "output_tokens": parsed.output_tokens,
@@ -346,6 +355,8 @@ class OpenAIChatDriver:
         validate: OutputValidator | None = None,
         latency_ms: int = 0,
         cost_usd: float = 0.0,
+        served_model: str | None = None,
+        served_endpoint: str | None = None,
     ) -> ModelResponse:
         return _build_response(
             self.provider,
@@ -354,6 +365,8 @@ class OpenAIChatDriver:
             validate=validate,
             latency_ms=latency_ms,
             cost_usd=cost_usd,
+            served_model=served_model,
+            served_endpoint=served_endpoint,
         )
 
     def _parse(self, raw: Mapping[str, Any]) -> _Parsed:
@@ -503,6 +516,8 @@ class AnthropicMessagesDriver:
         validate: OutputValidator | None = None,
         latency_ms: int = 0,
         cost_usd: float = 0.0,
+        served_model: str | None = None,
+        served_endpoint: str | None = None,
     ) -> ModelResponse:
         return _build_response(
             self.provider,
@@ -511,6 +526,8 @@ class AnthropicMessagesDriver:
             validate=validate,
             latency_ms=latency_ms,
             cost_usd=cost_usd,
+            served_model=served_model,
+            served_endpoint=served_endpoint,
         )
 
     def _parse(self, raw: Mapping[str, Any]) -> _Parsed:

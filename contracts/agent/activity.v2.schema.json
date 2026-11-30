@@ -190,6 +190,14 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 30
+        },
+        "served": {
+          "description": "Model upstream và endpoint gateway đã trả lời trong phiên (từ model_usage của chính phiên). Vắng mặt = phiên không có lời gọi nào đi qua gateway, hoặc bản ghi cũ chưa có thông tin.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ServedModel"
+          },
+          "maxItems": 20
         }
       }
     },
@@ -425,6 +433,30 @@
             "type": "string",
             "maxLength": 200
           }
+        }
+      }
+    },
+    "ServedModel": {
+      "description": "Một cặp (model upstream, endpoint gateway) đã phục vụ các lời gọi trong phiên, kèm số lời gọi. Chỉ id cấu hình của gateway, không bao giờ là URL hay giá trị mang credential.",
+      "type": "object",
+      "required": [
+        "model",
+        "endpoint",
+        "calls"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "endpoint": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "calls": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     }

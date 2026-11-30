@@ -40,6 +40,11 @@ MAX_BODY_BYTES = 1_000_000
 GATEWAY_COST_HEADER = "x-litellm-response-cost"
 #: The distribution whose version the product user agent reports.
 DISTRIBUTION = "aegis"
+#: The gateway's own identity of the answer (item 95): which configured endpoint answered and which
+#: upstream model it served. Read from the headers only - never from `x-litellm-model-api-base`,
+#: which is a URL - and left absent when the call did not go through a gateway.
+GATEWAY_SERVED_MODEL_HEADER = "x-litellm-model-name"
+GATEWAY_SERVED_ENDPOINT_HEADER = "x-litellm-model-id"
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +65,9 @@ class TransportResponse:
     raw: dict[str, Any]
     latency_ms: int
     cost_usd: float
+    #: The upstream model the gateway says it served, and the configured endpoint id that answered.
+    served_model: str | None = None
+    served_endpoint: str | None = None
 
 
 class TransportError(RuntimeError):
@@ -158,6 +166,15 @@ def product_agent() -> str:
     return f"aegis-ultron/{version}"
 
 
+def _served(headers: Mapping[str, str], name: str) -> str | None:
+    """One gateway identity header, trimmed and capped; absent or empty means "not recorded"."""
+    value = _header(headers, name)
+    if value is None:
+        return None
+    trimmed = value.strip()
+    return trimmed[:200] or None
+
+
 def _header(headers: Mapping[str, str], name: str) -> str | None:
     """One header, matched case-insensitively (HTTP names are not case sensitive)."""
     wanted = name.lower()
@@ -242,7 +259,9 @@ class HttpTransport:
         self._anthropic_version = anthropic_version
         self._post = post or _post_json
         #: A gateway prices the call it routed, so its reported cost is authoritative; a direct
-        #: provider call has no such header and is priced from the deployment's table.
+        #: provider call has no such header and is priced from the deployment's table. The same
+        #: switch decides whether the gateway's identity headers are trusted: only a call routed
+        #: through our gateway may claim which endpoint and upstream model answered (item 95).
         self._read_response_cost = read_response_cost
         #: Headers every call carries (the product user agent); the credential and content type are
         #: added per call and always win, so an injected header cannot replace them.
@@ -313,12 +332,27 @@ class HttpTransport:
             ) from error
         if not isinstance(raw, dict):
             raise TransportError(ErrorCode.INTERNAL_ERROR, "provider response is not a JSON object")
+        served_model = None
+        served_endpoint = None
+        if (
+            self._read_response_cost
+        ):  # the gateway switch: a direct provider cannot claim an endpoint
+            served_model = _served(answer.headers, GATEWAY_SERVED_MODEL_HEADER)
+            served_endpoint = _served(answer.headers, GATEWAY_SERVED_ENDPOINT_HEADER)
         reported = _reported_cost(answer.headers) if self._read_response_cost else None
         if reported is not None:
-            return TransportResponse(raw=raw, latency_ms=latency_ms, cost_usd=reported)
+            return TransportResponse(
+                raw=raw,
+                latency_ms=latency_ms,
+                cost_usd=reported,
+                served_model=served_model,
+                served_endpoint=served_endpoint,
+            )
         input_tokens, output_tokens = usage_tokens(provider, raw)
         return TransportResponse(
             raw=raw,
             latency_ms=latency_ms,
             cost_usd=price.cost_usd(input_tokens, output_tokens),
+            served_model=served_model,
+            served_endpoint=served_endpoint,
         )

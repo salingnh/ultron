@@ -42,6 +42,15 @@ class Decision2(StrEnum):
     denied = "denied"
 
 
+class ServedModel(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    model: constr(max_length=200)
+    endpoint: constr(max_length=200)
+    calls: conint(ge=1)
+
+
 class SessionStarted(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -81,6 +90,11 @@ class SessionFinished(BaseModel):
     steps_used: conint(ge=0, le=30) = Field(
         ...,
         description="Số bước model đã dùng trong phiên (agent_session.steps_used, trần 30).",
+    )
+    served: list[ServedModel] | None = Field(
+        None,
+        description="Model upstream và endpoint gateway đã trả lời trong phiên (từ model_usage của chính phiên). Vắng mặt = phiên không có lời gọi nào đi qua gateway, hoặc bản ghi cũ chưa có thông tin.",
+        max_length=20,
     )
 
 

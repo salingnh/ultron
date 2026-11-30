@@ -525,3 +525,67 @@ def test_status_reports_the_gateway_and_its_endpoint(
     assert status["gateway"] is True
     assert status["endpoint"] == "http://127.0.0.1:4000/v1/messages"
     assert SECRET not in json.dumps(status)
+
+
+def test_a_gateway_answer_records_the_served_model_and_endpoint() -> None:
+    """Item 95: the group is in `model`; the gateway's answer names what actually served it."""
+    live = ModelDeployment.from_env(
+        live_env("openai", base_url="http://127.0.0.1:4000/v1", gateway="1")
+    )
+    raw = recorded("openai-completed")
+
+    def post(url: str, headers: dict[str, str], body: bytes, timeout: float) -> HttpAnswer:
+        return HttpAnswer(
+            200,
+            json.dumps(raw).encode(),
+            {
+                "x-litellm-response-cost": "0.0005",
+                "x-litellm-model-name": "opencode_go/deepseek-v4.1-flash",
+                "x-litellm-model-id": "opencode-go",
+                "x-litellm-model-api-base": "https://opencode.ai/inference/go/openai/v1",
+            },
+        )
+
+    sink = InMemoryUsageSink()
+    answer = asyncio.run(
+        live.client(sink, post=post).complete(
+            request(Provider.openai, "configured-model"), budget()
+        )
+    )
+    assert answer.provider_meta.served_model == "opencode_go/deepseek-v4.1-flash"
+    assert answer.provider_meta.served_endpoint == "opencode-go"
+    assert sink.rows[-1].served_model == "opencode_go/deepseek-v4.1-flash"
+    assert sink.rows[-1].served_endpoint == "opencode-go"
+    # the base-API URL is never kept, and the group stays in `model`
+    stored = answer.model_dump(mode="json")
+    assert "opencode.ai" not in json.dumps(stored), "no URL is stored"
+    assert stored["model"] != "opencode_go/deepseek-v4.1-flash", (
+        "the served model never replaces it"
+    )
+    assert sink.rows[-1].model == "configured-model", (
+        "the group (the request's model) names the row"
+    )
+
+
+def test_a_direct_provider_call_records_no_served_identity() -> None:
+    """No gateway, no claim: the fields are absent, never guessed from the group or the body."""
+    live = ModelDeployment.from_env(live_env("openai", base_url="http://127.0.0.1:4000/v1"))
+    raw = recorded("openai-completed")
+
+    def post(url: str, headers: dict[str, str], body: bytes, timeout: float) -> HttpAnswer:
+        return HttpAnswer(
+            200,
+            json.dumps(raw).encode(),
+            {"x-litellm-model-name": "someone/else", "x-litellm-model-id": "not-ours"},
+        )
+
+    sink = InMemoryUsageSink()
+    answer = asyncio.run(
+        live.client(sink, post=post).complete(
+            request(Provider.openai, "configured-model"), budget()
+        )
+    )
+    assert answer.provider_meta.served_model is None
+    assert answer.provider_meta.served_endpoint is None
+    assert sink.rows[-1].served_model is None
+    assert sink.rows[-1].served_endpoint is None

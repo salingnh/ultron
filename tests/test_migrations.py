@@ -429,3 +429,60 @@ def test_cli_refuses_mark_applied_with_a_wrong_sha(
 def test_write_chain_helper_versions(tmp_path: Path) -> None:
     chain: Sequence[Migration] = write_chain(tmp_path, {"0001_a.sql": "SELECT 1;\n"})
     assert [migration.version for migration in chain] == ["0001_a.sql"]
+
+
+@requires_postgres
+def test_0015_adds_the_served_columns_to_a_database_built_before_it() -> None:
+    """Upgrade check: a database at 0014 keeps its usage rows and gains the two nullable columns."""
+    fifteen = "0015_model_usage_served.sql"
+    with throwaway_database() as dsn, psycopg.connect(dsn, autocommit=True) as connection:
+        connection.execute("SET search_path = aegis, public")
+        plan = contract_migrations()
+        before = tuple(m for m in plan if m.path.name != fifteen)
+        assert before and before[-1].path.name == "0014_verification_run.sql"
+        apply_migrations(connection, before)
+        connection.execute(
+            "INSERT INTO model_usage (usage_id, campaign_id, session_id, provider, model,"
+            " input_tokens, output_tokens, cost_usd, latency_ms, status, trace_id)"
+            " VALUES (gen_random_uuid(), NULL, NULL, 'openai', 'old-group', 1, 1, 0.5, 1, 'ok',"
+            " %s)",
+            ("0" * 32,),
+        )
+
+        applied = apply_migrations(connection, plan)
+
+        assert [version.rsplit("/", 1)[-1] for version in applied.applied] == [fifteen], (
+            "only the new migration ran"
+        )
+        columns = {
+            row[0]
+            for row in connection.execute(
+                "SELECT column_name FROM information_schema.columns"
+                " WHERE table_schema = 'aegis' AND table_name = 'model_usage'"
+            ).fetchall()
+        }
+        assert {"served_model", "served_endpoint"} <= columns
+        legacy = connection.execute(
+            "SELECT served_model, served_endpoint, cost_usd FROM model_usage"
+            " WHERE model = 'old-group'"
+        ).fetchone()
+        assert legacy is not None
+        assert (legacy[0], legacy[1]) == (None, None), "history: NULL means not recorded"
+        assert float(legacy[2]) == 0.5
+        connection.execute(
+            "INSERT INTO model_usage (usage_id, campaign_id, session_id, provider, model,"
+            " input_tokens, output_tokens, cost_usd, latency_ms, status, trace_id,"
+            " served_model, served_endpoint)"
+            " VALUES (gen_random_uuid(), NULL, NULL, 'openai', 'group', 1, 1, 0.5, 1, 'ok', %s,"
+            " 'opencode_go/deepseek-v4.1-flash', 'opencode-go')",
+            ("1" * 32,),
+        )
+        with pytest.raises(psycopg.errors.CheckViolation):
+            connection.execute(
+                "INSERT INTO model_usage (usage_id, campaign_id, session_id, provider, model,"
+                " input_tokens, output_tokens, cost_usd, latency_ms, status, trace_id,"
+                " served_model)"
+                " VALUES (gen_random_uuid(), NULL, NULL, 'openai', 'group', 1, 1, 0.5, 1, 'ok',"
+                " %s, %s)",
+                ("2" * 32, "x" * 201),
+            )

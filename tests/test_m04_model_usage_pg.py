@@ -145,3 +145,42 @@ def test_one_usage_row_per_attempt_lands_in_model_usage() -> None:
         assert float(denied[0][2]) == 0.0
         assert denied[0][4] == "POLICY_DENIED"
         assert len(transport.calls) == 2
+
+
+@requires_postgres
+def test_the_served_identity_is_stored_on_the_usage_row() -> None:
+    """Item 95: the gateway's answer (upstream model + endpoint id) is a column, not a guess."""
+    from aegis.contracts_gen.agent.model_response_v2_schema import ModelResponse
+    from aegis.m04_model.usage import model_usage_row
+
+    with throwaway_database() as dsn, psycopg.connect(dsn, autocommit=True) as connection:
+        apply_contract_migrations(connection)
+        seed_campaign(dsn)
+        response = ModelResponse.model_validate(
+            {
+                "provider": "openai",
+                "model": "aegis-smart",
+                "message": {"role": "assistant", "content": [{"type": "text", "text": "ok"}]},
+                "finish_reason": "completed",
+                "provider_meta": {
+                    "provider": "openai",
+                    "model_version": "aegis-smart",
+                    "served_model": "opencode_go/deepseek-v4.1-flash",
+                    "served_endpoint": "opencode-go",
+                },
+                "usage": {
+                    "input_tokens": 10,
+                    "output_tokens": 5,
+                    "cost_usd": 0.0001,
+                    "latency_ms": 1,
+                },
+            }
+        )
+        row = model_usage_row(
+            request(), ProviderSpec(Provider.openai, "aegis-smart"), response, status="ok"
+        )
+        asyncio.run(PostgresUsageSink(dsn).record(row))
+        stored = connection.execute(
+            "SELECT model, served_model, served_endpoint FROM aegis.model_usage"
+        ).fetchone()
+        assert stored == ("aegis-smart", "opencode_go/deepseek-v4.1-flash", "opencode-go")
