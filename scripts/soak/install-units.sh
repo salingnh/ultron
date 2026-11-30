@@ -52,6 +52,20 @@ printf 'SOAK_RUN_ID=%s\nSOAK_MODE=%s\nSOAK_HOURS=%s\n' "$RUN_ID" "$MODE" "$HOURS
 chmod 644 "$driver_env"
 printf '[soak] wrote %s (run %s, mode %s, %s h)\n' "$driver_env" "$RUN_ID" "$MODE" "$HOURS"
 
+# The deployment settings a run flips live -> bulk. Kept out of `.env`, which is part of the stack
+# configuration fingerprint (see the unit comment); edit this file, not `.env`, to change them.
+model_env="$REPO_ROOT/.local/soak120/model.env"
+if [ ! -f "$model_env" ]; then
+  cat >"$model_env" <<'MODELENV'
+# model deployment of the soak stack (unit EnvironmentFile; item 120).
+# AEGIS_MODEL_NAME asks the gateway for one deployment, not the owner's routing group.
+AEGIS_SESSION_LIVE_MODEL=1
+AEGIS_MODEL_NAME=opencode-go
+MODELENV
+  chmod 644 "$model_env"
+  printf '[soak] wrote %s\n' "$model_env"
+fi
+
 systemctl --user daemon-reload
 systemctl --user enable aegis-soak120.service aegis-soak120-driver.service \
   aegis-soak120-watch.timer >/dev/null

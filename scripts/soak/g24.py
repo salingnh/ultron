@@ -370,16 +370,25 @@ def _live_phase(run: Run, conn: Any) -> None:
 
 
 def _flip_to_bulk(run: Run) -> None:
-    env_file = support.REPO / ".env"
-    text = env_file.read_text(encoding="utf-8")
+    """Turn the live model off in the unit's model.env and restart the stack once.
+
+    Not `.env`: run-local fingerprints `.env` as the stack configuration and (correctly) refuses to
+    start a stack whose configuration changed, so a mid-run flag flip there would stop the stack
+    instead of reconfiguring it. `model.env` is the unit's own EnvironmentFile, outside the
+    fingerprint.
+    """
+    model_env = support.STATE_DIR / "soak120" / "model.env"
+    text = model_env.read_text(encoding="utf-8") if model_env.is_file() else ""
     updated, replacements = re.subn(
         r"(?m)^AEGIS_SESSION_LIVE_MODEL=.*$", "AEGIS_SESSION_LIVE_MODEL=0", text
     )
-    if replacements != 1:
-        run.log("live: AEGIS_SESSION_LIVE_MODEL not found in .env; not flipping")
+    if replacements:
+        model_env.write_text(updated, encoding="utf-8")
+        run.log("live: AEGIS_SESSION_LIVE_MODEL=0 written to model.env")
     else:
-        env_file.write_text(updated, encoding="utf-8")
-        run.log("live: AEGIS_SESSION_LIVE_MODEL=0 written to .env")
+        model_env.write_text(text.rstrip("\n") + "\nAEGIS_SESSION_LIVE_MODEL=0\n",
+                             encoding="utf-8")
+        run.log("live: model.env had no AEGIS_SESSION_LIVE_MODEL; appended 0")
     unit = os.environ.get(STACK_UNIT_ENV, DEFAULT_STACK_UNIT)
     run.log(f"bulk: restarting {unit} (drill: full unit restart)")
     subprocess.run(["systemctl", "--user", "restart", unit], check=False)
@@ -765,7 +774,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         if run.manifest.get("phase") == "live":
             _live_phase(run, conn)
         bulk_loop(run, conn)
-        failed = run_check_round(run, conn)
+        run_check_round(run, conn)
         render_report(run, conn)
         verdict = _verdict(run, conn)
         _write_json(run.directory / "summary.json", verdict)

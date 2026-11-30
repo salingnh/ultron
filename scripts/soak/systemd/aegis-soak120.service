@@ -13,6 +13,10 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=@REPO@
+# Deployment settings a run changes without reconfiguring the stack: the live-model flag (the
+# driver flips it once, live window -> bulk) and the model name. Kept out of `.env` because
+# `run-local` fingerprints `.env` and refuses to start a stack whose configuration changed.
+EnvironmentFile=-@REPO@/.local/soak120/model.env
 Environment=MCP_PORT=8207
 ExecStart=@REPO@/scripts/soak/stack-up.sh
 KillMode=control-group
