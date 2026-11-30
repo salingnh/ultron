@@ -31,6 +31,8 @@ from aegis.m03_agent.mcp import ToolOutcome
 from aegis.m03_agent.surface import (
     service_host,
     service_needs_work,
+    services_missing_fingerprint,
+    services_missing_probe,
     surface_entries,
 )
 
@@ -172,6 +174,10 @@ def _service_block(
     """
     outstanding = [service for service in services if service_needs_work(service)]
     header = f"Open services (complete inventory): {len(services)} total"
+    if not services:
+        # A fresh campaign has discovered nothing: saying "every service has a result" here is
+        # vacuously true and reads as "the work is done" (item 123: the live model stopped on it).
+        return [header + ", none discovered yet."], set(), 0
     if not outstanding:
         return (
             [header + ", every service has a fingerprint result and, for http(s), a probe."],
@@ -240,6 +246,25 @@ def _surface_block(
     if len(header) > room:
         return [], sum(1 for asset in needing if not visible(asset))
     lines = [header]
+    # What the facts say the campaign has not done yet, without naming a capability: the model
+    # chooses the tool from the catalogue. This is what makes a fresh campaign actionable instead
+    # of a list of zeroes (item 123).
+    next_steps: list[str] = []
+    unscanned = [asset for asset in needing if str(asset.get("discovery")) == "none"]
+    if unscanned:
+        next_steps.append(
+            f"{len(unscanned)} host asset(s) have not been scanned yet (discovery=none)"
+        )
+    missing_fingerprint = len(services_missing_fingerprint(services))
+    if missing_fingerprint:
+        next_steps.append(f"{missing_fingerprint} open service(s) have no fingerprint result")
+    missing_probe = len(services_missing_probe(services))
+    if missing_probe:
+        next_steps.append(f"{missing_probe} http(s) service(s) have no probe result")
+    if next_steps:
+        next_line = "Next from the facts: " + "; ".join(next_steps) + "."
+        if len("\n".join([*lines, next_line])) <= room:
+            lines.append(next_line)
     shown = 0
     for asset in needing:
         if shown >= MAX_SURFACE_LINES:
@@ -255,6 +280,21 @@ def _surface_block(
         if len("\n".join([*lines, tail])) <= room:
             lines.append(tail)
     return lines, hidden
+
+
+def _observation_lines(items: Sequence[Mapping[str, Any]]) -> list[str]:
+    """One prompt line per bundle observation; a raw value stays inside the untrusted wrapper."""
+    rendered: list[str] = []
+    for observation in items:
+        summary = str(observation.get("summary") or "")[:500]
+        value = observation.get("untrusted")
+        rendered.append(
+            f"- {summary}\n"
+            + format_untrusted(str(value), source=f"observation/{observation.get('ref')}")
+            if value
+            else f"- {summary}"
+        )
+    return rendered
 
 
 def _surface_entry(asset: Mapping[str, Any]) -> str:
@@ -327,17 +367,20 @@ def context_message(
     if service_text:
         parts.append(service_text)
     if observations:
-        rendered = []
-        for observation in observations[:30]:
-            summary = str(observation.get("summary") or "")[:500]
-            value = observation.get("untrusted")
-            rendered.append(
-                f"- {summary}\n"
-                + format_untrusted(str(value), source=f"observation/{observation.get('ref')}")
-                if value
-                else f"- {summary}"
+        window = list(observations[:30])
+
+        def is_seed(item: Mapping[str, Any]) -> bool:
+            return str(item.get("summary") or "").startswith(SEED_SUMMARY_PREFIX)
+
+        seeds = [item for item in window if is_seed(item)]
+        recent = [item for item in window if not is_seed(item)]
+        if seeds:
+            parts.append(
+                "Campaign seed targets (raw values are untrusted):\n"
+                + "\n".join(_observation_lines(seeds))
             )
-        parts.append("Recent observations:\n" + "\n".join(rendered))
+        if recent:
+            parts.append("Recent observations:\n" + "\n".join(_observation_lines(recent)))
     if completed_objectives:
         parts.append(
             "Finished job steps (capability job_id status):\n"
