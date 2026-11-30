@@ -38,13 +38,15 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 from uuid import uuid4
 
 import psycopg
+from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from aegis import validation
@@ -52,6 +54,7 @@ from aegis.common.ports import Budget, BudgetExceeded, ModelClient
 from aegis.contracts_gen.agent.model_request_v2_schema import ModelRequest
 from aegis.contracts_gen.agent.model_response_v2_schema import FinishReason
 from aegis.m04_model.usage import PostgresUsageSink
+from aegis.m20_vuln.matching import SEARCH_PATH
 from aegis.m27_ingestion.ids import uuid7
 
 __all__ = [
@@ -528,6 +531,7 @@ class SeverityAssessor:
         self,
         connection: psycopg.Connection[Any],
         *,
+        connect: Callable[[], psycopg.Connection[Any]] | None = None,
         model: ModelClient | None = None,
         provider: str | None = None,
         model_name: str | None = None,
@@ -537,6 +541,9 @@ class SeverityAssessor:
         trace_id: str | None = None,
     ) -> None:
         self._conn = connection
+        #: Where the assessment's `agent_session` row is opened and closed. Its own connection,
+        #: because the row must be committed before the provider is called (see `_session`).
+        self._connect = connect or _same_database(connection)
         self._model = model
         self._provider = provider
         self._model_name = model_name
@@ -655,7 +662,43 @@ class SeverityAssessor:
         self, context: _Context, finding_id: str, trigger: str
     ) -> Assessment:
         session_id = str(uuid7())
-        self._open_session(context, session_id)
+        # The row is committed (on its own connection) before the provider is called: the usage
+        # sink writes `model_usage` from another connection, and its FK needs this row to exist.
+        # The caller's connection keeps its finding lock for the whole call.
+        with self._session() as session:
+            self._open_session(session, context, session_id)
+            if not self._session_visible(session_id):
+                # No provider call may happen whose usage row cannot be written (item 106).
+                self._finish_session(session, session_id, "FAILED", "INTERNAL_ERROR")
+                record = _fallback(
+                    input_revision=context.input_revision,
+                    trigger=trigger,
+                    dedup_key=context.dedup_key,
+                    code="INTERNAL_ERROR",
+                    message=(
+                        "the agent_session row of this assessment is not visible from another "
+                        "connection, so a model call could not be recorded; no provider call was "
+                        "made and the finding stays UNRATED"
+                    ),
+                    signals=context.signals,
+                    inputs=context.inputs,
+                    provider=self._provider,
+                    model_name=self._model_name,
+                    session_id=session_id,
+                )
+                return self._store(
+                    context, record, kind="rule", session_id=session_id, model_name=None
+                )
+            return await self._call_model(session, context, finding_id, trigger, session_id)
+
+    async def _call_model(
+        self,
+        session: psycopg.Connection[Any],
+        context: _Context,
+        finding_id: str,
+        trigger: str,
+        session_id: str,
+    ) -> Assessment:
         request = ModelRequest.model_validate(
             {
                 "provider": self._provider,
@@ -675,7 +718,7 @@ class SeverityAssessor:
         try:
             response = await self._model.complete(request, context.budget)
         except BudgetExceeded as error:
-            self._finish_session(session_id, "FAILED", "POLICY_DENIED")
+            self._finish_session(session, session_id, "FAILED", "POLICY_DENIED")
             record = _fallback(
                 input_revision=context.input_revision,
                 trigger=trigger,
@@ -690,20 +733,30 @@ class SeverityAssessor:
             )
             return self._store(context, record, kind="rule", session_id=session_id, model_name=None)
         except Exception as error:  # noqa: BLE001 - every failure becomes a stored UNRATED record
-            self._finish_session(session_id, "FAILED", "INTERNAL_ERROR")
+            self._finish_session(session, session_id, "FAILED", "INTERNAL_ERROR")
             record = _fallback(
                 input_revision=context.input_revision,
                 trigger=trigger,
                 dedup_key=context.dedup_key,
                 code="INTERNAL_ERROR",
-                message=f"model call failed: {error}"[:1800],
+                message=(
+                    f"model call failed: {error}; the attempt is not in model_usage, so any spend "
+                    "it caused is not counted against the campaign budget"
+                )[:1800],
                 signals=context.signals,
                 inputs=context.inputs,
                 provider=self._provider,
                 model_name=self._model_name,
                 session_id=session_id,
             )
-            return self._store(context, record, kind="rule", session_id=session_id, model_name=None)
+            return self._store(
+                context,
+                record,
+                kind="rule",
+                session_id=session_id,
+                model_name=None,
+                model_called=True,
+            )
 
         finish = response.finish_reason
         if finish is not FinishReason.completed or response.parsed is None:
@@ -712,7 +765,7 @@ class SeverityAssessor:
                 if finish is FinishReason.provider_error and response.error is not None
                 else "OUTPUT_INVALID"
             )
-            self._finish_session(session_id, "FAILED", code)
+            self._finish_session(session, session_id, "FAILED", code)
             record = _fallback(
                 input_revision=context.input_revision,
                 trigger=trigger,
@@ -731,7 +784,7 @@ class SeverityAssessor:
         problems = validation.problems(f"{SEVERITY_SCHEMA}#/$defs/ModelOutput", response.parsed)
         if problems:
             pointer, message = problems[0]
-            self._finish_session(session_id, "FAILED", "OUTPUT_INVALID")
+            self._finish_session(session, session_id, "FAILED", "OUTPUT_INVALID")
             record = _fallback(
                 input_revision=context.input_revision,
                 trigger=trigger,
@@ -749,7 +802,7 @@ class SeverityAssessor:
 
         unresolved = self._unresolved_citations(finding_id, response.parsed)
         if unresolved:
-            self._finish_session(session_id, "FAILED", "OUTPUT_INVALID")
+            self._finish_session(session, session_id, "FAILED", "OUTPUT_INVALID")
             record = _fallback(
                 input_revision=context.input_revision,
                 trigger=trigger,
@@ -785,7 +838,7 @@ class SeverityAssessor:
         problems = validation.problems(SEVERITY_SCHEMA, record)
         if problems:
             pointer, message = problems[0]
-            self._finish_session(session_id, "FAILED", "OUTPUT_INVALID")
+            self._finish_session(session, session_id, "FAILED", "OUTPUT_INVALID")
             fallback = _fallback(
                 input_revision=context.input_revision,
                 trigger=trigger,
@@ -802,7 +855,7 @@ class SeverityAssessor:
             return self._store(
                 context, fallback, kind="rule", session_id=session_id, model_name=None
             )
-        self._finish_session(session_id, "SUCCEEDED", None)
+        self._finish_session(session, session_id, "SUCCEEDED", None)
         return self._store(
             context,
             record,
@@ -853,18 +906,56 @@ class SeverityAssessor:
 
     # --- writes -----------------------------------------------------------------------------
 
-    def _open_session(self, context: _Context, session_id: str) -> None:
-        self._conn.execute(
+    @contextmanager
+    def _session(self) -> Iterator[psycopg.Connection[Any]]:
+        """One short connection for this assessment's `agent_session` row (item 106).
+
+        The row is the provenance of the call, and another connection has to reference it: M04's
+        usage sink writes `model_usage` (with its own connection), whose FK to `agent_session`
+        only passes once the row is committed. Opening it on the caller's connection is what broke
+        the live path: `assess_pending` holds that connection in a transaction (and a `FOR UPDATE`
+        on the finding) for the whole model call, so the sink could never see the row. This
+        connection lives for one assessment (open, model call, close - each write committed at
+        once, like M03's session store) and leaves the caller's transaction, and its finding lock,
+        alone.
+        """
+        with self._connect() as session:
+            session.execute(SEARCH_PATH)
+            yield session
+
+    def _open_session(
+        self, session: psycopg.Connection[Any], context: _Context, session_id: str
+    ) -> None:
+        """Insert the row and commit it: a call whose usage row could not be written is not made."""
+        session.execute(
             "INSERT INTO agent_session (session_id, campaign_id, policy_version, revision_from,"
             " status, steps_used) VALUES (%s, %s, %s, %s, 'RUNNING', 0)",
             (session_id, context.campaign_id, context.policy_version, context.input_revision),
         )
+        session.commit()
 
-    def _finish_session(self, session_id: str, status: str, stop_reason: str | None) -> None:
-        self._conn.execute(
+    def _finish_session(
+        self,
+        session: psycopg.Connection[Any],
+        session_id: str,
+        status: str,
+        stop_reason: str | None,
+    ) -> None:
+        """Close the row and commit it, so a failed assessment leaves no RUNNING orphan."""
+        session.execute(
             "UPDATE agent_session SET status = %s, decision = 'stop', stop_reason = %s,"
             " steps_used = 1, finished_at = now() WHERE session_id = %s",
             (status, stop_reason, session_id),
+        )
+        session.commit()
+
+    def _session_visible(self, session_id: str) -> bool:
+        """Whether another connection can see the row (the caller's connection is one)."""
+        return (
+            self._conn.execute(
+                "SELECT 1 FROM agent_session WHERE session_id = %s", (session_id,)
+            ).fetchone()
+            is not None
         )
 
     def _store(
@@ -875,6 +966,7 @@ class SeverityAssessor:
         kind: str,
         session_id: str | None,
         model_name: str | None,
+        model_called: bool | None = None,
     ) -> Assessment:
         severity = str(record["severity"])
         assessment_id = str(uuid7())
@@ -901,7 +993,9 @@ class SeverityAssessor:
             finding_id=str(context.finding["finding_id"]),
             severity=severity,
             record=dict(record),
-            model_called=session_id is not None and kind == "agent",
+            model_called=(
+                session_id is not None and kind == "agent" if model_called is None else model_called
+            ),
             created=True,
         )
 
@@ -909,6 +1003,37 @@ class SeverityAssessor:
         self, finding_ids: Iterable[str], *, trigger: str = "scan"
     ) -> list[Assessment]:
         return [await self.assess(finding_id, trigger=trigger) for finding_id in finding_ids]
+
+
+def _same_database(connection: psycopg.Connection[Any]) -> Callable[[], psycopg.Connection[Any]]:
+    """A factory of short connections to the caller's database (the session row's home).
+
+    The assessor is handed a borrowed connection and no DSN, so the factory copies the connection's
+    own parameters; `search_path` is set again by `_session`. A closed connection is a programming
+    error and says so here rather than at the first assessment.
+    """
+    try:
+        info = connection.info
+        host, port = info.host, info.port
+        user, dbname, password = info.user, info.dbname, info.password
+    except psycopg.ProgrammingError as error:  # the caller's connection is already closed
+        raise SeverityError(
+            "the severity assessor needs an open connection: it opens its own for the "
+            "agent_session row of each assessment"
+        ) from error
+
+    def connect() -> psycopg.Connection[Any]:
+        opened: psycopg.Connection[Any] = psycopg.connect(
+            host=host,
+            port=port,
+            user=user,
+            dbname=dbname,
+            password=password,
+            row_factory=dict_row,
+        )
+        return opened
+
+    return connect
 
 
 def _epoch(value: object) -> float:
