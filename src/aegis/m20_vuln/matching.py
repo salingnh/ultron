@@ -37,6 +37,14 @@ A delta run (`--changed-since <seq>`) restricts the catalogue to the CVE ids of 
 `intel.revision.v2` events after that cursor, which is what "re-run matching when a feed snapshot
 loads" means without walking the whole catalogue; such a run only retracts the CVEs it decided,
 plus any candidate whose CVE is now withdrawn (a fact about the feed, not a scope of the run).
+
+`product_keys` narrows the *targets* as well (item 118): when a pass already knows which products
+the CVEs it re-checks can name (`revision_products`), only the assets whose newest product
+observation intersects that set can be decided, and the rest are not visited at all. The assets
+that already hold a decision on one of those CVEs are kept regardless, because a withdrawal or a
+product-dropping revision retracts an earlier decision of an asset whose current banner may no
+longer name the product. Narrowing is an optimisation, never a correctness change: `None` means
+every target is visited.
 """
 
 from __future__ import annotations
@@ -44,7 +52,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
@@ -279,6 +287,7 @@ class MatchReport:
     dry_run: bool = False
     cursor: int | None = None
     vulnerabilities_filter: int | None = None
+    product_keys_filter: int | None = None
     coverage: dict[str, Any] = field(default_factory=dict)
     matches: list[dict[str, Any]] = field(default_factory=list)
     retractions: list[dict[str, Any]] = field(default_factory=list)
@@ -449,7 +458,10 @@ def _dedupe_labels(labels: Iterable[str]) -> tuple[str, ...]:
 
 
 def _targets(
-    connection: Connection, campaign_id: str | None
+    connection: Connection,
+    campaign_id: str | None,
+    product_keys: Collection[str] | None = None,
+    keep_asset_ids: Collection[str] | None = None,
 ) -> tuple[list[Target], int, dict[str, Any]]:
     """Every matchable asset, narrowed to one campaign's assets by membership, not by observer.
 
@@ -459,6 +471,10 @@ def _targets(
     must see the same candidates. Narrowing `--campaign` by `observation.campaign_id` made the
     asset invisible to every campaign but the first observer (D5); `asset_campaign` is the row
     that says which campaigns upstream to the asset.
+
+    `product_keys` drops the rows of assets whose newest product observation cannot name a product
+    of the pass (item 118); `keep_asset_ids` overrides it for the assets that already hold a
+    decision on a CVE the pass re-checks, so an earlier match is still retractable.
     """
     rows = connection.execute(
         "SELECT DISTINCT ON (o.subject_asset_id, o.predicate)"
@@ -483,6 +499,10 @@ def _targets(
             has_cpes[subject_key] = False
             subject_order.append(subject_key)
         inspection = inspect_product_observation(str(row["predicate"]), row["value"])
+        if product_keys is not None and not _in_scope(
+            inspection, product_keys, keep_asset_ids, str(row["subject_asset_id"])
+        ):
+            continue
         skipped += inspection.skipped
         if inspection.versionless_products:
             versionless_by_subject.setdefault(subject_key, []).extend(
@@ -544,6 +564,65 @@ def _targets(
         "by_subject": by_subject,
     }
     return targets, skipped, coverage
+
+
+def _in_scope(
+    inspection: ProductInspection,
+    product_keys: Collection[str],
+    keep_asset_ids: Collection[str] | None,
+    asset_id: str,
+) -> bool:
+    """True when this observation can decide one of the pass's CVEs (item 118)."""
+    if keep_asset_ids is not None and asset_id in keep_asset_ids:
+        return True
+    return any(cpe.product_index_key in product_keys for cpe in inspection.cpes)
+
+
+def _assets_with_decisions(connection: Connection, vulnerability_ids: Iterable[str]) -> set[str]:
+    """Assets that already hold a package_vuln_match decision on one of these CVEs.
+
+    These targets survive the `product_keys` narrowing: a revision that stops naming the observed
+    product (or a withdrawal) must still reach the asset holding the earlier decision so the
+    matcher can retract it. `package_vuln_match_vulnerability` (0004) answers it.
+    """
+    wanted = sorted({value for value in vulnerability_ids if value})
+    if not wanted:
+        return set()
+    rows = connection.execute(
+        "SELECT DISTINCT package_asset_id FROM package_vuln_match"
+        " WHERE vulnerability_id = ANY(%s::text[])",
+        (wanted,),
+    ).fetchall()
+    return {str(row["package_asset_id"]) for row in rows}
+
+
+def revision_products(connection: Connection, vulnerability_ids: Iterable[str]) -> set[str] | None:
+    """The `part:vendor:product` keys of these CVEs' NVD revisions (item 118).
+
+    A selective pass visits only the assets that observed one of these products, because a match
+    needs a *vulnerable* product observed (the GIN helper only extracts those). Every revision of
+    the ids is read, not only the newest, so a revision that drops a product or a withdrawal still
+    reaches the asset that holds the previous decision.
+
+    `None` means the database has no `aegis.nvd_cpe_products` helper (it predates 0007): the pass
+    must then visit every asset. Narrowing is an optimisation; it may never lose a decision.
+    """
+    wanted = sorted({value for value in vulnerability_ids if value})
+    if not wanted:
+        return set()
+    ready = connection.execute(
+        "SELECT to_regprocedure('aegis.nvd_cpe_products(jsonb)') IS NOT NULL AS ready"
+    ).fetchone()
+    if ready is None or not ready["ready"]:
+        return None
+    rows = connection.execute(
+        "SELECT DISTINCT unnest(aegis.nvd_cpe_products(affected)) AS product_key"
+        "  FROM vulnerability_revision"
+        " WHERE source = 'nvd' AND affected IS NOT NULL"
+        "   AND vulnerability_id = ANY(%s::text[])",
+        (wanted,),
+    ).fetchall()
+    return {str(row["product_key"]) for row in rows if row["product_key"]}
 
 
 def inspect_product_observation(predicate: str, value: object) -> ProductInspection:
@@ -670,17 +749,28 @@ class Matcher:
         *,
         campaign_id: str | None = None,
         only_vulnerabilities: set[str] | None = None,
+        product_keys: Iterable[str] | None = None,
         dry_run: bool = False,
         cursor: int | None = None,
     ) -> MatchReport:
+        keys = None if product_keys is None else set(product_keys)
+        # An asset that already holds a decision on one of the CVEs under test keeps its target
+        # even when its newest banner no longer names the product: that is exactly the asset a
+        # withdrawal has to retract (see `_retractions`).
+        keep = (
+            _assets_with_decisions(self._conn, only_vulnerabilities)
+            if only_vulnerabilities is not None and keys is not None
+            else None
+        )
         report = MatchReport(
             dry_run=dry_run,
             cursor=cursor,
             vulnerabilities_filter=(
                 None if only_vulnerabilities is None else len(only_vulnerabilities)
             ),
+            product_keys_filter=None if keys is None else len(keys),
         )
-        targets, skipped, coverage = _targets(self._conn, campaign_id)
+        targets, skipped, coverage = _targets(self._conn, campaign_id, keys, keep)
         report.targets = len(targets)
         report.skipped_values = skipped
         report.targets_with_cpe = sum(1 for target in targets if target.cpes)
