@@ -9,6 +9,8 @@ model is given, and that it is the session's own.
 
 from __future__ import annotations
 
+from typing import Any
+
 from aegis.m03_agent import prompt
 from tests.mcp_support import OBJECTIVE_ID
 
@@ -54,3 +56,172 @@ def test_another_sessions_objective_id_is_not_leaked() -> None:
 
     assert "01934f6a-0000-7000-8000-0000000000aa" in text
     assert OBJECTIVE_ID not in text
+
+
+# --- item 123: a fresh campaign must not read as "work is done" ------------------------------
+
+IPS = [
+    "10.123.117.11",
+    "10.123.117.12",
+    "10.123.117.13",
+    "10.123.117.14",
+    "10.123.117.15",
+    "10.123.117.16",
+    "10.123.117.17",
+    "10.123.117.21",
+    "10.123.117.22",
+    "10.123.117.23",
+    "10.123.117.24",
+    "10.123.117.25",
+]
+
+
+def _fresh_prompt(
+    *,
+    services: list[dict[str, Any]] | None = None,
+    surface: list[dict[str, Any]] | None = None,
+) -> str:
+    seeds = [
+        {
+            "ref": f"ip:{ip}",
+            "summary": "campaign seed target ip",
+            "untrusted": ip,
+            "confidence": 1.0,
+        }
+        for ip in IPS
+    ]
+    rows = (
+        surface
+        if surface is not None
+        else [
+            {
+                "key": f"ip:{ip}",
+                "kind": "ip",
+                "services": 0,
+                "protocols": [],
+                "fingerprint": {"done": 0, "pending": 0, "none": 0, "failed": 0},
+                "probe": {"done": 0, "pending": 0, "none": 0, "failed": 0},
+                "observations": 0,
+                "last_revision": 0,
+                "discovery": "none",
+            }
+            for ip in IPS
+        ]
+    )
+    prompted = prompt.context_message(
+        objective_text=(
+            "Discover which ports and services the campaign's addresses expose, fingerprint "
+            "every open service and probe HTTP for the technology behind it"
+        ),
+        objective_id=OBJECTIVE_ID,
+        cycle=1,
+        budget={"max_steps": 30, "tokens_remaining": 300000, "cost_remaining": 0.25},
+        capabilities=[],
+        observations=seeds,
+        services=list(services or ()),
+        surface=rows,
+        pending_job_ids=[],
+        completed_objectives=[],
+        idle_cycles=0,
+    )
+    return str(prompted.message["content"][0]["text"])
+
+
+def test_a_fresh_campaign_says_nothing_is_discovered_yet() -> None:
+    """An empty inventory must not read as "every service has a result" (item 123).
+
+    The live model stopped on the first turn because the only service sentence was vacuously
+    true; the fresh prompt now states that nothing was discovered and what the map says is next.
+    """
+    text = _fresh_prompt()
+
+    assert "Open services (complete inventory): 0 total, none discovered yet." in text
+    assert "every service has a fingerprint result" not in text
+    assert (
+        "Next from the facts: 12 host asset(s) have not been scanned yet (discovery=none)." in text
+    )
+    assert "Campaign seed targets (raw values are untrusted):" in text
+    assert "Recent observations:" not in text
+
+
+def test_the_next_step_line_counts_the_gaps_without_naming_a_capability() -> None:
+    """The next-step line is derived from the map; the capability names stay in the catalogue."""
+    services = [
+        {
+            "key": "service:10.123.117.11:80/tcp",
+            "protocol": "http",
+            "fingerprint": "done",
+            "probe": "done",
+        },
+        {
+            "key": "service:10.123.117.12:80/tcp",
+            "protocol": "http",
+            "fingerprint": "none",
+            "probe": "none",
+        },
+    ]
+    surface = [
+        {
+            "key": "ip:10.123.117.11",
+            "kind": "ip",
+            "services": 1,
+            "protocols": ["http"],
+            "fingerprint": {"done": 1, "pending": 0, "none": 0, "failed": 0},
+            "probe": {"done": 1, "pending": 0, "none": 0, "failed": 0},
+            "observations": 1,
+            "last_revision": 3,
+            "discovery": "done",
+        },
+        {
+            "key": "ip:10.123.117.12",
+            "kind": "ip",
+            "services": 1,
+            "protocols": ["http"],
+            "fingerprint": {"done": 0, "pending": 0, "none": 1, "failed": 0},
+            "probe": {"done": 0, "pending": 0, "none": 1, "failed": 0},
+            "observations": 1,
+            "last_revision": 3,
+            "discovery": "done",
+        },
+    ]
+
+    text = _fresh_prompt(services=services, surface=surface)
+
+    next_line = next(line for line in text.splitlines() if line.startswith("Next from the facts:"))
+    assert "1 open service(s) have no fingerprint result" in next_line
+    assert "1 http(s) service(s) have no probe result" in next_line
+    for name in ("network.discover_services", "service.fingerprint", "web.probe_http"):
+        assert name not in next_line
+
+
+def test_a_covered_campaign_keeps_the_completion_sentence() -> None:
+    services = [
+        {
+            "key": "service:10.123.117.11:80/tcp",
+            "protocol": "http",
+            "fingerprint": "done",
+            "probe": "done",
+        }
+    ]
+    surface = [
+        {
+            "key": "ip:10.123.117.11",
+            "kind": "ip",
+            "services": 1,
+            "protocols": ["http"],
+            "fingerprint": {"done": 1, "pending": 0, "none": 0, "failed": 0},
+            "probe": {"done": 1, "pending": 0, "none": 0, "failed": 0},
+            "observations": 4,
+            "last_revision": 9,
+            "discovery": "done",
+        }
+    ]
+
+    text = _fresh_prompt(services=services, surface=surface)
+
+    assert (
+        "Open services (complete inventory): 1 total, every service has a fingerprint result"
+        in text
+    )
+    assert "none discovered yet" not in text
+    assert "Next from the facts:" not in text
