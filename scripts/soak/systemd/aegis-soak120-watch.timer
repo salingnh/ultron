@@ -1,0 +1,11 @@
+[Unit]
+Description=ultron G2.4 soak watchdog (every 2 min, item 120)
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+AccuracySec=15s
+Unit=aegis-soak120-watch.service
+
+[Install]
+WantedBy=timers.target

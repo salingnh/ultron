@@ -1,0 +1,10 @@
+# One liveness sweep of the G2.4 soak stack; started by aegis-soak120-watch.timer (item 120).
+[Unit]
+Description=ultron G2.4 soak watchdog sweep (item 120)
+
+[Service]
+Type=oneshot
+WorkingDirectory=@REPO@
+Environment=SOAK_STACK_UNIT=aegis-soak120
+ExecStart=@REPO@/scripts/soak/watchdog.sh
+Nice=5
