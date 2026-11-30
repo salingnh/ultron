@@ -33,21 +33,26 @@ ACTOR = {"kind": "operator", "id": "fixture-operator"}
 POLICY = '{"network_profile": "lab", "max_parallel_jobs": 10, "max_duration_hours": 168}'
 
 
-def seed_campaign(connection: psycopg.Connection[tuple[object, ...]]) -> None:
+def seed_campaign(
+    connection: psycopg.Connection[tuple[object, ...]], *, policy: str | None = None
+) -> None:
     """Campaign + scope + policy + one domain seed, in the shape the DDL accepts.
 
     M01 writes the snapshot before the campaign row, so the two deferred FKs require one
-    transaction; a caller connection in autocommit mode is wrapped here.
+    transaction; a caller connection in autocommit mode is wrapped here. `policy` replaces the
+    fixture RoE verbatim (a budget test needs a bounded one); the default is unchanged.
     """
     with connection.transaction():
-        _seed_campaign_rows(connection)
+        _seed_campaign_rows(connection, policy=policy)
 
 
-def _seed_campaign_rows(connection: psycopg.Connection[tuple[object, ...]]) -> None:
+def _seed_campaign_rows(
+    connection: psycopg.Connection[tuple[object, ...]], *, policy: str | None = None
+) -> None:
     connection.execute(
         "INSERT INTO policy_snapshot (policy_version, campaign_id, policy, policy_hash, created_by)"
         " VALUES (%s, %s, %s, %s, %s)",
-        (POLICY_VERSION, CAMPAIGN_ID, POLICY, "1" * 64, Jsonb(ACTOR)),
+        (POLICY_VERSION, CAMPAIGN_ID, policy or POLICY, "1" * 64, Jsonb(ACTOR)),
     )
     connection.execute(
         "INSERT INTO scope_snapshot (scope_id, campaign_id, targets) VALUES (%s, %s, %s)",
