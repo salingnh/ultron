@@ -1,0 +1,39 @@
+{
+  "campaign_id": "01934f6a-0000-7000-8000-000000000001",
+  "session_id": "01934f6a-0000-7000-8000-000000000002",
+  "objective": {
+    "objective_id": "01934f6a-0000-7000-8000-000000000003",
+    "text": "Discover the ports and services the campaign's addresses expose"
+  },
+  "policy_version": "roe-1",
+  "graph_revision": 3,
+  "observations": [],
+  "services": [],
+  "surface": [
+    {
+      "key": "ip:10.114.53.10",
+      "kind": "ip",
+      "services": 0,
+      "protocols": [],
+      "fingerprint": {
+        "done": 0,
+        "pending": 0,
+        "none": 0,
+        "failed": 0
+      },
+      "probe": {
+        "done": 0,
+        "pending": 0,
+        "none": 0,
+        "failed": 0
+      },
+      "observations": 0,
+      "last_revision": 0
+    }
+  ],
+  "surface_total": 1,
+  "capabilities": [],
+  "budget": {
+    "max_steps": 30
+  }
+}

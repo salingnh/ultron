@@ -4,10 +4,14 @@
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, conint, constr
+from pydantic import BaseModel, ConfigDict, Field, RootModel, conint, constr
 
 from ..common import ids_v2_schema
 from . import hypothesis_update_v2_schema
+
+
+class Protocol(RootModel[constr(min_length=1, max_length=32)]):
+    root: constr(min_length=1, max_length=32)
 
 
 class Budget(BaseModel):
@@ -25,6 +29,16 @@ class ServiceCoverage(StrEnum):
     pending = "pending"
     done = "done"
     failed = "failed"
+
+
+class SurfaceCounts(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    done: conint(ge=0)
+    pending: conint(ge=0)
+    none: conint(ge=0)
+    failed: conint(ge=0)
 
 
 class Objective(BaseModel):
@@ -72,6 +86,43 @@ class Service(BaseModel):
     probe_reason: constr(max_length=200) | None = None
 
 
+class SurfaceItem(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    key: ids_v2_schema.CanonicalKey = Field(
+        ..., description="Khóa chuẩn của tài sản host (ip:... hoặc domain:...)."
+    )
+    kind: ids_v2_schema.AssetKind
+    services: conint(ge=0) = Field(
+        ..., description="Số dịch vụ đang mở dưới host này (theo inventory M27/M05)."
+    )
+    protocols: list[Protocol] | None = Field(
+        None,
+        description="Giao thức ứng dụng đã biết của các dịch vụ dưới host (tối đa 16 giá trị).",
+        max_length=16,
+    )
+    fingerprint: SurfaceCounts = Field(
+        ..., description="Số dịch vụ dưới host theo trạng thái phủ fingerprint."
+    )
+    probe: SurfaceCounts = Field(
+        ...,
+        description="Số dịch vụ http(s) dưới host theo trạng thái phủ probe (dịch vụ không phải http(s) không có probe nên không được đếm).",
+    )
+    observations: conint(ge=0) = Field(
+        ..., description="Số observation của chiến dịch có subject là tài sản này."
+    )
+    last_revision: conint(ge=0) = Field(
+        ..., description="Revision lớn nhất trong các observation đó (0 khi chưa có)."
+    )
+    discovery: ServiceCoverage = Field(
+        ...,
+        description="Trạng thái job discovery mới nhất nhắm tới tài sản này (network.discover_services cho địa chỉ; dns.enumerate_subdomains/dns.resolve cho tên): none = chưa quét, pending = đang chạy/chờ, done = có kết quả SUCCEEDED, failed = job FAILED/CANCELLED (mã lỗi ở discovery_reason).",
+    )
+    discovery_job_id: ids_v2_schema.Id | None = None
+    discovery_reason: constr(max_length=200) | None = None
+
+
 class Ledger(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -115,6 +166,15 @@ class ContextBundle(BaseModel):
         None,
         description="Danh sách ĐẦY ĐỦ dịch vụ đang mở của chiến dịch, đọc từ read model M27/M05 (không phải cửa sổ observations bị cắt): agent chọn target fingerprint/probe từ đây, nên một context bị cắt không làm mất dịch vụ. `services_omitted` (khi có) nghĩa là chính danh sách này cũng bị cắt — phiên phải ghi hạn chế phủ.",
         max_length=256,
+    )
+    surface: list[SurfaceItem] | None = Field(
+        None,
+        description="Bản đồ toàn bộ bề mặt của chiến dịch: một dòng cho mỗi tài sản host (kind domain/ip) mà chiến dịch đã chạm tới, kèm số dịch vụ đang mở, giao thức, số đếm fingerprint/probe theo trạng thái, số observation và trạng thái discovery của chính tài sản đó. `discovery: done` + `services: 0` nghĩa là đã quét và không thấy cổng mở; `discovery: none` nghĩa là chưa quét — hai trạng thái này khác nhau và không suy ra từ việc thiếu dịch vụ. `surface_omitted` (khi có) nghĩa là chính bản đồ này bị cắt — phiên phải ghi hạn chế phủ. Cửa sổ observations KHÔNG phải nguồn đầy đủ: bản đồ và danh sách services mới là.",
+        max_length=256,
+    )
+    surface_total: conint(ge=0) | None = Field(
+        None,
+        description="Tổng số tài sản host của chiến dịch; lớn hơn len(surface) nghĩa là bản đồ bị cắt ở trần 256.",
     )
     open_hypotheses: list[hypothesis_update_v2_schema.HypothesisView] | None = Field(
         None, max_length=50
