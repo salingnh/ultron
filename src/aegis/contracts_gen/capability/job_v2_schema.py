@@ -19,15 +19,6 @@ class JobStatus(StrEnum):
     CANCELLED = "CANCELLED"
 
 
-class CancelIntent(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    requested_at: ids_v2_schema.Timestamp
-    requested_by: ids_v2_schema.Actor
-    reason: constr(max_length=2000) | None = None
-
-
 class Code(StrEnum):
     DEPENDENCY_PENDING = "DEPENDENCY_PENDING"
     DEPENDENCY_FAILED = "DEPENDENCY_FAILED"
@@ -37,6 +28,15 @@ class Code(StrEnum):
     RATE_LIMITED = "RATE_LIMITED"
     PROVIDER_UNAVAILABLE = "PROVIDER_UNAVAILABLE"
     MANUAL_HOLD = "MANUAL_HOLD"
+
+
+class CancelIntent(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    requested_at: ids_v2_schema.Timestamp
+    requested_by: ids_v2_schema.Actor
+    reason: constr(max_length=2000) | None = None
 
 
 class WaitReason(BaseModel):

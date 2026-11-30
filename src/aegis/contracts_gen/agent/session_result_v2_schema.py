@@ -24,11 +24,6 @@ class StopReason(StrEnum):
     operator = "operator"
 
 
-class DeniedItem(BaseModel):
-    capability: str
-    code: error_v2_schema.ErrorCode
-
-
 class Usage(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -37,6 +32,11 @@ class Usage(BaseModel):
     output_tokens: conint(ge=0)
     cost_usd: confloat(ge=0.0)
     models: list[str] | None = None
+
+
+class DeniedItem(BaseModel):
+    capability: str
+    code: error_v2_schema.ErrorCode
 
 
 class SessionResult(BaseModel):

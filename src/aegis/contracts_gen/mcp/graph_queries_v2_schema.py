@@ -17,67 +17,6 @@ class GraphQueries(RootModel[Any]):
     )
 
 
-class LimitsApplied(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    max_hops: conint(ge=1, le=2) = Field(
-        ..., description="Trần bước nhảy đã áp cho lần gọi này (M23 cố định 2)."
-    )
-    limit: conint(ge=1, le=200) = Field(
-        ...,
-        description="Trần số bản ghi đã áp (trần server 200; giá trị client yêu cầu có thể nhỏ hơn).",
-    )
-    timeout_ms: conint(ge=1, le=2000) = Field(
-        ..., description="Trần thời gian đã áp cho truy vấn (M23 cố định 2000 ms)."
-    )
-
-
-class LimitsApplied1(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    limit: conint(ge=1, le=200) = Field(
-        ...,
-        description="Trần số bản ghi đã áp (trần server 200; giá trị client yêu cầu có thể nhỏ hơn).",
-    )
-    timeout_ms: conint(ge=1, le=2000) = Field(
-        ..., description="Trần thời gian đã áp cho truy vấn (M23 cố định 2000 ms)."
-    )
-
-
-class Highlight(BaseModel):
-    ref: str
-    summary: constr(max_length=500)
-
-
-class Output4(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    from_revision: int
-    to_revision: int
-    counts: dict[str, int]
-    highlights: list[Highlight] = Field(..., max_length=30)
-    truncated: bool
-    limits_applied: LimitsApplied1 = Field(
-        ...,
-        description="Các trần hiệu lực server đã áp cho lần gọi này; có mặt ở mọi output.",
-    )
-
-
-class LimitsApplied5(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    max_bytes: conint(ge=64, le=8192) = Field(
-        ..., description="Trần byte của đoạn trích đã áp (tối đa 8192)."
-    )
-    timeout_ms: conint(ge=1, le=2000) = Field(
-        ..., description="Trần thời gian đã áp cho truy vấn (M23 cố định 2000 ms)."
-    )
-
-
 class Input(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -108,6 +47,22 @@ class Edge(BaseModel):
     valid_to: ids_v2_schema.Timestamp | None = None
     source_job_id: ids_v2_schema.Id
     confidence: ids_v2_schema.Confidence
+
+
+class LimitsApplied(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    max_hops: conint(ge=1, le=2) = Field(
+        ..., description="Trần bước nhảy đã áp cho lần gọi này (M23 cố định 2)."
+    )
+    limit: conint(ge=1, le=200) = Field(
+        ...,
+        description="Trần số bản ghi đã áp (trần server 200; giá trị client yêu cầu có thể nhỏ hơn).",
+    )
+    timeout_ms: conint(ge=1, le=2000) = Field(
+        ..., description="Trần thời gian đã áp cho truy vấn (M23 cố định 2000 ms)."
+    )
 
 
 class Output(BaseModel):
@@ -148,6 +103,19 @@ class Observation(BaseModel):
     confidence: ids_v2_schema.Confidence | None = None
     observed_at: ids_v2_schema.Timestamp
     evidence_id: ids_v2_schema.Id | None = None
+
+
+class LimitsApplied1(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    limit: conint(ge=1, le=200) = Field(
+        ...,
+        description="Trần số bản ghi đã áp (trần server 200; giá trị client yêu cầu có thể nhỏ hơn).",
+    )
+    timeout_ms: conint(ge=1, le=2000) = Field(
+        ..., description="Trần thời gian đã áp cho truy vấn (M23 cố định 2000 ms)."
+    )
 
 
 class Output1(BaseModel):
@@ -227,6 +195,26 @@ class Input4(BaseModel):
     to_revision: conint(ge=0) | None = None
 
 
+class Highlight(BaseModel):
+    ref: str
+    summary: constr(max_length=500)
+
+
+class Output4(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    from_revision: int
+    to_revision: int
+    counts: dict[str, int]
+    highlights: list[Highlight] = Field(..., max_length=30)
+    truncated: bool
+    limits_applied: LimitsApplied1 = Field(
+        ...,
+        description="Các trần hiệu lực server đã áp cho lần gọi này; có mặt ở mọi output.",
+    )
+
+
 class SummarizeCampaignDelta(BaseModel):
     input: Input4 | None = None
     output: Output4 | None = None
@@ -241,6 +229,18 @@ class Input5(BaseModel):
     evidence_id: ids_v2_schema.Id
     offset: conint(ge=0) | None = 0
     max_bytes: conint(ge=64, le=8192) | None = 4096
+
+
+class LimitsApplied5(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    max_bytes: conint(ge=64, le=8192) = Field(
+        ..., description="Trần byte của đoạn trích đã áp (tối đa 8192)."
+    )
+    timeout_ms: conint(ge=1, le=2000) = Field(
+        ..., description="Trần thời gian đã áp cho truy vấn (M23 cố định 2000 ms)."
+    )
 
 
 class Output5(BaseModel):
