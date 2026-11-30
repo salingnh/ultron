@@ -195,6 +195,11 @@ class FinalCampaign:
     #: `error.v2` codes of the campaign's failed/cancelled jobs (`EXECUTION_TIMEOUT`, ...); a
     #: job that produced no result at all is a hole in the surface too (review round 1, item 83).
     failure_codes: tuple[str, ...] = ()
+    #: Open services with no fingerprint result and http(s) services with no probe result
+    #: (`surface.services_missing_fingerprint`/`services_missing_probe`, item 122). A non-empty
+    #: tuple turns an `objective_met` proposal into `coverage_incomplete`; the keys are also named
+    #: in the reason. A recorded failure is not listed here (the job path reports it).
+    surface_gaps: tuple[str, ...] = ()
     #: Candidates the matcher produced or retracted for this campaign, and why it failed.
     matches: int = 0
     retractions: int = 0

@@ -16,7 +16,8 @@ committed fixture slice (no network).
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import uuid
+from collections.abc import Iterator, Sequence
 from typing import Any, cast
 
 import psycopg
@@ -587,3 +588,137 @@ def test_no_evidence_does_not_override_a_non_objective_stop(
         result = finalize(connection, CAMPAIGN_ID, "budget_exhausted")
     assert result.reason == "budget_exhausted"
     assert NO_EVIDENCE not in result.reason
+
+
+# --- item 122: the surface the agent never targeted -------------------------------------------
+
+#: 14 open services, all http: the live 12-seed shape (11/14 fingerprinted was the gap).
+SERVICE_KEYS = [f"service:10.9.0.{index}:80/tcp" for index in range(1, 15)]
+RAW_REF = [{"local_ref": "raw"}]
+
+
+def _open_services(
+    dsn: str, job_id: str, keys: Sequence[str] = (), *, protocols: dict[str, str] | None = None
+) -> None:
+    """Ingest `keys` as open services of the fixture campaign (M27's own rows)."""
+    from tests.support_ingestion import SEED_ASSET_KEY, asset, observation
+
+    selected = list(keys or SERVICE_KEYS)
+    protocol_of = protocols or {}
+    assets = [asset(SEED_ASSET_KEY, "domain")] + [
+        asset(key, "service", discovered_from=(SEED_ASSET_KEY,)) for key in selected
+    ]
+    observations = [
+        observation(key, "net.port_state", "open", evidence_refs=RAW_REF) for key in selected
+    ] + [
+        observation(key, "service.protocol", protocol_of.get(key, "http"), evidence_refs=RAW_REF)
+        for key in selected
+    ]
+    ingest(dsn, job_id, assets=assets, observations=observations, coverage=selected)
+
+
+def _coverage_job(
+    dsn: str, capability: str, keys: Sequence[str], *, status: str = "SUCCEEDED"
+) -> str:
+    """A terminal job naming `keys`, the way M06 leaves it (no envelope needed for coverage)."""
+    from tests.support_ingestion import seed_job
+
+    with connect(dsn) as connection, connection.transaction():
+        job_id = seed_job(
+            cast(psycopg.Connection[tuple[object, ...]], connection),
+            f"item122:{capability}:{status}:{len(keys)}:{uuid.uuid4().hex[:8]}",
+            capability=capability,
+            targets=keys,
+        )
+        connection.execute(
+            "UPDATE scan_job SET status = %s, finished_at = now(), error = %s WHERE job_id = %s",
+            (
+                status,
+                Jsonb({"code": "TOOL_ERROR", "message": "fixture failure", "trace_id": "a" * 32})
+                if status == "FAILED"
+                else None,
+                job_id,
+            ),
+        )
+    return job_id
+
+
+def test_services_never_fingerprinted_block_objective_met() -> None:
+    """Item 122: 11/14 fingerprinted -> coverage_incomplete, naming the three services.
+
+    This is the live opencode-go gap: the model stopped after 11 services and the campaign still
+    claimed `objective_met`. The verdict is read from the same inventory M03 gives the model and
+    the same `surface.services_missing_fingerprint` definition, so the two cannot disagree.
+    """
+    with pipeline_database(jobs=1) as (dsn, jobs):
+        _open_services(dsn, jobs[0])
+        fingerprinted = SERVICE_KEYS[:11]
+        _coverage_job(dsn, "service.fingerprint", fingerprinted)
+        _coverage_job(dsn, "web.probe_http", fingerprinted)
+        with connect(dsn) as connection:
+            result = finalize(connection, CAMPAIGN_ID, OBJECTIVE_MET)
+
+    missing = tuple(sorted(SERVICE_KEYS[11:]))
+    assert result.reason.startswith(f"{COVERAGE_INCOMPLETE}: ")
+    assert result.surface_gaps == missing
+    for key in missing:
+        assert key in result.reason
+    assert "3 open service(s) never got a fingerprint or probe result" in result.reason
+    assert result.reason.endswith("the objective is not claimed")
+
+
+def test_every_service_fingerprinted_and_probed_keeps_objective_met() -> None:
+    """14/14 fingerprinted and probed -> the surface is complete, `objective_met` stays."""
+    with pipeline_database(jobs=1) as (dsn, jobs):
+        _open_services(dsn, jobs[0])
+        _coverage_job(dsn, "service.fingerprint", SERVICE_KEYS)
+        _coverage_job(dsn, "web.probe_http", SERVICE_KEYS)
+        with connect(dsn) as connection:
+            result = finalize(connection, CAMPAIGN_ID, OBJECTIVE_MET)
+
+    assert result.reason == OBJECTIVE_MET
+    assert result.surface_gaps == ()
+
+
+def test_an_http_service_never_probed_is_a_surface_gap() -> None:
+    """A fingerprinted http service without a probe result still needs work (item 122)."""
+    with pipeline_database(jobs=1) as (dsn, jobs):
+        _open_services(dsn, jobs[0])
+        _coverage_job(dsn, "service.fingerprint", SERVICE_KEYS)
+        _coverage_job(dsn, "web.probe_http", SERVICE_KEYS[:-1])
+        with connect(dsn) as connection:
+            result = finalize(connection, CAMPAIGN_ID, OBJECTIVE_MET)
+
+    assert result.reason.startswith(f"{COVERAGE_INCOMPLETE}: ")
+    assert result.surface_gaps == (SERVICE_KEYS[-1],)
+    assert SERVICE_KEYS[-1] in result.reason
+    assert "1 open service(s) never got a fingerprint or probe result" in result.reason
+
+
+def test_a_failed_fingerprint_job_keeps_the_existing_coverage_path() -> None:
+    """A recorded failure is a job hole, not a surface gap: the existing path names the job.
+
+    The failed service is ssh (no probe to make) and has an older SUCCEEDED job before the newer
+    FAILED one, so the read must take the newest job (state `failed`, not `done` or `none`).
+    """
+    with pipeline_database(jobs=1) as (dsn, jobs):
+        failed_key = "service:10.9.0.14:22/tcp"
+        _open_services(
+            dsn,
+            jobs[0],
+            SERVICE_KEYS[:-1] + [failed_key],
+            protocols={failed_key: "ssh"},
+        )
+        # ssh has no probe; the other 13 are http and get their results.
+        _coverage_job(dsn, "service.fingerprint", SERVICE_KEYS[:-1])
+        _coverage_job(dsn, "web.probe_http", SERVICE_KEYS[:-1])
+        _coverage_job(dsn, "service.fingerprint", [failed_key])
+        _coverage_job(dsn, "service.fingerprint", [failed_key], status="FAILED")
+        with connect(dsn) as connection:
+            result = finalize(connection, CAMPAIGN_ID, OBJECTIVE_MET)
+
+    assert result.reason.startswith(f"{COVERAGE_INCOMPLETE}: ")
+    assert "job(s) did not complete" in result.reason
+    assert failed_key not in result.surface_gaps
+    assert result.surface_gaps == ()
+    assert result.failure_codes == ("TOOL_ERROR",)

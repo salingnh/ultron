@@ -35,14 +35,25 @@ surface, so it cannot claim the objective: it ends `no_evidence`. This is distin
 `coverage_incomplete` (something ran but left a hole) and from `matching_failed` (the matcher
 itself broke): here nothing ran at all. The check is a query, not a reading of the model's words.
 
+Item 122 adds the fifth question, about the surface the agent never targeted: did every open
+service get a fingerprint result, and every http(s) service a probe result? The check is the same
+`surface.services_missing_fingerprint`/`services_missing_probe` definition the prompt and the
+scripted policy use, over the same `context.read_service_inventory` read, so the verdict cannot
+disagree with the map the model saw. A service whose job FAILED/CANCELLED is not a surface gap -
+that is the existing incomplete-coverage path - and the model's own text is never a recorded
+reason (only platform job outcomes are).
+
 **Verdict precedence** (only an `objective_met` proposal is ever downgraded; any other proposed
 stop keeps its own name and carries the notes). When notes were raised the first that applies wins:
-`coverage_incomplete` (a failed/cancelled job, an incomplete result, or a truncated context) →
+`coverage_incomplete` (a failed/cancelled job, an incomplete result, a truncated context, or an
+open service never fingerprinted/probed) →
 `matching_failed` (the matcher raised) → `findings_failed` (the finding producer raised). When no
 note was raised, `no_evidence` is the floor: an `objective_met` with no `SUCCEEDED` job and no
 observation is downgraded even though the matcher and finding producer ran cleanly - they simply
 ran on nothing (no candidates, no error, no finding), so the only honest verdict is that nothing
-was done. Everything else keeps `objective_met`.
+was done. Everything else keeps `objective_met`. Surface gaps sit with the other
+`coverage_incomplete` holes: they are checked before `no_evidence`, so a campaign that observed
+services but never fingerprinted them ends `coverage_incomplete`, not `no_evidence`.
 """
 
 from __future__ import annotations
@@ -53,6 +64,8 @@ import psycopg
 
 from aegis.common.ports import ModelClient
 from aegis.m02_orchestrator.types import FinalCampaign, IncrementalFindings
+from aegis.m03_agent.context import read_service_inventory
+from aegis.m03_agent.surface import services_missing_fingerprint, services_missing_probe
 
 __all__ = [
     "CONTEXT_LIMITATION_SQL",
@@ -185,6 +198,21 @@ def context_limitations(
     """
     rows = connection.execute(CONTEXT_LIMITATION_SQL, (campaign_id, CONTEXT_TRUNCATED)).fetchall()
     return [{"seq": int(row["seq"]), "payload": dict(row["payload"] or {})} for row in rows]
+
+
+def surface_gaps(connection: psycopg.Connection[Any], campaign_id: str) -> list[str]:
+    """Open services with no fingerprint result, and http(s) services with no probe result.
+
+    The definition is imported from `surface.py` (`services_missing_fingerprint` /
+    `services_missing_probe`) and the inventory is the same `context.read_service_inventory` read
+    M03 builds the bundle from, so finalize cannot disagree with the map the model saw. A service
+    whose job failed or is still running is NOT listed: the existing `INCOMPLETE_COVERAGE_SQL`
+    path already reports the failed/cancelled job, and a running job cannot reach finalize.
+    """
+    services, _total = read_service_inventory(connection, campaign_id)
+    keys = {str(service["key"]) for service in services_missing_fingerprint(services)}
+    keys.update(str(service["key"]) for service in services_missing_probe(services))
+    return sorted(keys)
 
 
 def has_evidence(connection: psycopg.Connection[Any], campaign_id: str) -> bool:
@@ -328,6 +356,7 @@ def _notes(
     error: str | None,
     truncated: list[dict[str, Any]] | None = None,
     findings_error: str | None = None,
+    gaps: list[str] | None = None,
 ) -> list[str]:
     """The human half of the reason: what left a hole, and whether matching/findings failed."""
     notes: list[str] = []
@@ -364,6 +393,12 @@ def _notes(
         shown = ", ".join(f"{capability} {code}" for capability, code in groups[:5])
         more = "" if len(groups) <= 5 else f" and {len(groups) - 5} more"
         notes.append(f"{len(failed)} job(s) did not complete ({shown}{more})")
+    if gaps:
+        shown = ", ".join(gaps[:5])
+        more = "" if len(gaps) <= 5 else f" and {len(gaps) - 5} more"
+        notes.append(
+            f"{len(gaps)} open service(s) never got a fingerprint or probe result ({shown}{more})"
+        )
     if error:
         notes.append(f"candidate matching failed ({error})")
     if findings_error:
@@ -390,16 +425,17 @@ def finalize(
     """
     incomplete = incomplete_jobs(connection, campaign_id)
     truncated = context_limitations(connection, campaign_id)
+    gaps = surface_gaps(connection, campaign_id)
     codes = _limitation_codes(incomplete, truncated)
     matches, retractions, error = run_matcher(connection, campaign_id)
     findings, findings_error = run_findings(
         connection, campaign_id, model=model, provider=provider, model_name=model_name
     )
-    notes = _notes(incomplete, codes, error, truncated, findings_error)
+    notes = _notes(incomplete, codes, error, truncated, findings_error, gaps)
     reason = proposed
     if notes:
         if proposed == OBJECTIVE_MET:
-            if incomplete or truncated:
+            if incomplete or truncated or gaps:
                 code = COVERAGE_INCOMPLETE
             elif error:
                 code = MATCHING_FAILED
@@ -421,6 +457,7 @@ def finalize(
         context_truncated=bool(truncated),
         incomplete_jobs=tuple(row["job_id"] for row in incomplete),
         limitation_codes=tuple(codes),
+        surface_gaps=tuple(gaps),
         failure_codes=tuple(sorted({row["error_code"] for row in _failed_rows(incomplete)})),
         matches=matches,
         retractions=retractions,

@@ -78,20 +78,24 @@ def _decision(
     *,
     capability: str = CAPABILITY,
     provider: str = PROVIDER,
+    targets: Sequence[str] = (),
 ) -> None:
+    """One approved decision whose resolved target_refs are the job's (the DB checks equality)."""
+    refs = [{"canonical_key": target} for target in targets] if targets else [{"seed_id": SEED_ID}]
     connection.execute(
         "INSERT INTO policy_decision (decision_id, campaign_id, capability, provider, targets,"
         " input, decision, rationale, requested_by, target_refs, policy_version, scope_id,"
-        " idempotency_key, trace_id) VALUES (%s, %s, %s, %s, '{}', %s, 'approved', 'G1.4a', %s,"
+        " idempotency_key, trace_id) VALUES (%s, %s, %s, %s, %s, %s, 'approved', 'G1.4a', %s,"
         " %s, %s, %s, %s, %s)",
         (
             decision_id,
             CAMPAIGN_ID,
             capability,
             provider,
+            list(targets),
             input_json,
             Jsonb(ACTOR),
-            Jsonb([{"seed_id": SEED_ID}]),
+            Jsonb(refs),
             POLICY_VERSION,
             SCOPE_ID,
             key,
@@ -108,17 +112,30 @@ def seed_job(
     provider: str = PROVIDER,
     provider_version: str = PROVIDER_VERSION,
     input_json: str = '{"domains": ["seed.internal.example"]}',
+    targets: Sequence[str] = (),
 ) -> str:
-    """One approved decision + one QUEUED job with the pins and target_refs M27 checks."""
+    """One approved decision + one QUEUED job with the pins and target_refs M27 checks.
+
+    `targets` is the job's canonical-key projection (empty for a seed-only job); the target_refs
+    are then one `canonical_key` per entry, which is what the projection check requires.
+    """
     decision_id = str(uuid7())
     job_id = str(uuid7())
-    _decision(connection, decision_id, key, input_json, capability=capability, provider=provider)
+    _decision(
+        connection,
+        decision_id,
+        key,
+        input_json,
+        capability=capability,
+        provider=provider,
+        targets=targets,
+    )
     connection.execute(
         "INSERT INTO scan_job (job_id, campaign_id, decision_id, capability, provider,"
         " provider_version, adapter_version, image_digest, manifest_sha256, scan_cycle,"
         " job_fingerprint, policy_version, scope_id, input, targets, target_refs, requested_by,"
         " rationale, trace_id) VALUES (%s, %s, %s, %s, %s, %s, '1.0.0', %s, %s, %s, %s, %s, %s,"
-        " %s, '{}', %s, %s, 'G1.4a', %s)",
+        " %s, %s, %s, %s, 'G1.4a', %s)",
         (
             job_id,
             CAMPAIGN_ID,
@@ -133,7 +150,12 @@ def seed_job(
             POLICY_VERSION,
             SCOPE_ID,
             input_json,
-            Jsonb([{"seed_id": SEED_ID}]),
+            list(targets),
+            Jsonb(
+                [{"canonical_key": target} for target in targets]
+                if targets
+                else [{"seed_id": SEED_ID}]
+            ),
             Jsonb(ACTOR),
             TRACE,
         ),
