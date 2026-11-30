@@ -196,7 +196,8 @@ def _steps_per_campaign(conn: Any, run_id: str, fallback: float) -> float:
     row = _run_sql(
         conn,
         "WITH soak AS (SELECT campaign_id FROM aegis.campaign"
-        "              WHERE labels->>'soak_run' = %s),"
+        "              WHERE labels->>'soak_run' = %s"
+        "                AND labels->>'lane' IN ('bulk','honesty')),"
         " done AS (SELECT s.campaign_id, sum(s.steps_used) AS steps"
         "          FROM soak c JOIN aegis.agent_session s USING (campaign_id)"
         "          JOIN aegis.campaign k USING (campaign_id)"
@@ -351,6 +352,22 @@ def _live_phase(run: Run, conn: Any) -> None:
                                        "campaign_id": campaign_id, "lane": "live"})
         run.log(f"live: created #{index} {campaign_id}")
         status = _wait_terminal(campaign_id, timeout=900.0)
+        if str(status.get("status")) == "PAUSED":
+            # The live model proposed nothing and the campaign paused on no-progress. That is an
+            # honest state, not something to wait 15 minutes for: cancel it through the operator
+            # API so the window moves on, and record the reason with the campaign.
+            try:
+                _cancel_campaign(
+                    campaign_id, "soak: live window, campaign paused without progress"
+                )
+            except Exception as error:  # noqa: BLE001
+                run.log(f"live: cancel of paused #{index} failed: {error}")
+            run.append("campaigns.jsonl", {
+                "at": _iso(), "event": "live-paused-cancel", "index": index,
+                "campaign_id": campaign_id, "reason": status.get("status_reason"),
+            })
+            run.log(f"live: #{index} PAUSED ({status.get('status_reason')}) - cancelled")
+            status = {"status": "CANCELLED", "status_reason": status.get("status_reason")}
         run.campaigns[str(index)]["status"] = status.get("status")
         run.campaigns[str(index)]["terminal_at"] = _now()
         run.save_state()
