@@ -93,7 +93,7 @@ CANARY_KINDS = ("empty", "missing-input", "denied-target")
 CAMPAIGN_TIMEOUT_SECONDS = 1_200.0
 #: The live window: a bounded number of live-model campaigns at the start of the pilot, and the
 #: measured spend at which it stops even if the budgeted campaigns are not finished.
-LIVE_CAMPAIGNS = 8
+LIVE_CAMPAIGNS = 6
 LIVE_SPEND_CAP_USD = 0.30
 #: The plan horizon (the 7-day gate) is what paces campaigns, even when a pilot stops after 24 h.
 PACE_HORIZON_SECONDS = 7 * 24 * 3600.0
