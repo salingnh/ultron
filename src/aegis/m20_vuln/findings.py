@@ -303,6 +303,8 @@ class FindingsEngine(FindingWriter):
         provider: str | None = None,
         model_name: str | None = None,
         prompt_version: str = severity.PROMPT_VERSION,
+        cause: str = "scan",
+        origin: str | None = None,
     ) -> FindingsReport:
         report = FindingsReport(dry_run=dry_run)
         only = None if only_vulnerabilities is None else sorted(set(only_vulnerabilities))
@@ -320,7 +322,7 @@ class FindingsEngine(FindingWriter):
                 )
                 continue
             with self._conn.transaction():
-                finding_id, created, changed = self._raise(pair, report)
+                finding_id, created, changed = self._raise(pair, report, cause=cause, origin=origin)
             if changed:
                 report.findings.append(
                     {
@@ -521,7 +523,21 @@ class FindingsEngine(FindingWriter):
 
     # --- writes -----------------------------------------------------------------------------
 
-    def _raise(self, pair: _Pair, report: FindingsReport) -> tuple[str, bool, bool]:
+    def _raise(
+        self,
+        pair: _Pair,
+        report: FindingsReport,
+        *,
+        cause: str = "scan",
+        origin: str | None = None,
+    ) -> tuple[str, bool, bool]:
+        """Raise or refresh one finding; `cause`/`origin` mark a creation by an intel revision.
+
+        Only the creating transition carries them (item 118): a CANDIDATE raised because a feed
+        revision named a product the campaign already saw is not "found by" a scan now, and the
+        history must say `intel_revision` with the revision in its reason. Every later transition
+        this engine writes is still `scan`: its evidence is a rescan that observed the product.
+        """
         rule_id = f"cve:{pair.vulnerability_id}"
         location: dict[str, Any] = {}
         fingerprint = finding_fingerprint(pair.asset_id, rule_id, location)
@@ -541,12 +557,9 @@ class FindingsEngine(FindingWriter):
                 finding_id=finding_id,
                 from_status=None,
                 to_status="CANDIDATE",
-                reason=(
-                    f"CPE/version match {pair.vulnerability_id} at intel revision "
-                    f"{pair.vuln_rev_id} ({pair.match_method})"
-                ),
+                reason=_creation_reason(pair, origin),
                 evidence_id=seen_plans[0].evidence_id,
-                cause="scan",
+                cause=cause,
                 old_severity="UNRATED",
                 new_severity="UNRATED",
                 campaign_id=self._campaign_of(pair),
@@ -818,6 +831,22 @@ class FindingsEngine(FindingWriter):
                 "vuln_rev_id": pair.vuln_rev_id,
             }
         )
+
+
+def _creation_reason(pair: _Pair, origin: str | None) -> str:
+    """The seq-1 reason: the match, the intel revision that decided it, and what triggered it.
+
+    `origin` is set only when an `intel.revision.v2` event raised the finding (item 118), so the
+    history names the feed snapshot the operator can look up; a scan-raised finding keeps its
+    original wording.
+    """
+    reason = (
+        f"CPE/version match {pair.vulnerability_id} at intel revision {pair.vuln_rev_id}"
+        f" ({pair.match_method})"
+    )
+    if origin is None:
+        return reason
+    return f"{reason}, raised by intel.revision.v2 {origin}"
 
 
 def _title(pair: _Pair, product: Sequence[Cpe]) -> str:

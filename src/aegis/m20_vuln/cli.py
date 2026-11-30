@@ -11,12 +11,14 @@
   (`aegis.m20_vuln.candidates`), and assesses their severity (C07) when a live model is
   configured; `--no-findings` keeps the run at the candidate level (the G1.6 behaviour) and
   `--no-scanner-findings` skips only the artifact-chain pass.
-* `reassess` - consume the `intel.revision.v2` events published since the consumer's checkpoint
-  and re-assess the findings whose CVEs they name (`aegis.m20_vuln.intel_reassess`). It is the
-  feed-driven half of C07: a KEV/EPSS/withdrawal/distro change updates the history without a scan
-  job, exactly once per finding and input revision; a replay of the same events adds no row and
-  calls no model. A second live instance is refused by the dispatcher lease instead of duplicating
-  the work.
+* `reassess` - consume the `intel.revision.v2` events published since the consumer's checkpoint,
+  match the CVEs each one names against the stored assets (a newly published CVE for a product an
+  asset already observed becomes a CANDIDATE finding, item 118), then re-assess the findings whose
+  inputs those revisions changed (`aegis.m20_vuln.intel_reassess`). It is the feed-driven half of
+  C07: a new/re-ranged/withdrawn CVE, a KEV/EPSS/withdrawal/distro change updates candidates,
+  findings and history without a scan job, exactly once per finding and input revision; a replay of
+  the same events adds no row and calls no model. A second live instance is refused by the
+  dispatcher lease instead of duplicating the work.
 * `status` - candidate counts per asset (the operator's view of what matching produced: the
   newest decision of every pair, so a retraction removes the pair from the count).
 
@@ -171,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
         help="keep the CPE findings pass but skip the artifact-chain scanner candidates",
     )
     reassess = sub.add_parser(
-        "reassess", help="re-assess the findings an intel.revision.v2 event names"
+        "reassess", help="match a feed revision against stored assets, then re-assess its findings"
     )
     reassess.add_argument(
         "--consumer",

@@ -94,14 +94,16 @@ def _options() -> Any:
 
 @activity.defn(name="run_intel_sync")
 async def run_intel_sync(request: IntelSyncRequest) -> dict[str, Any]:
-    """Refresh every feed, then re-assess the findings the new revisions name (G2-C).
+    """Refresh every feed, then match the new revisions against stored assets and assess (G2-C).
 
     The refresh publishes `intel.revision.v2` events for the CVEs whose KEV/EPSS/NVD/distro data
-    changed. The feed-driven half of C07 is to re-assess the open findings those events name,
-    exactly once per finding and input revision - without a scan job and without an operator
-    remembering the CLI. Item 102 PR 2 moves that step into the product: after the refresh,
-    `intel_reassess.run_once` drains the events this sync just published. Both run in the activity's
-    worker thread (the assessor uses `asyncio.run`, illegal on the activity's own event loop).
+    changed. The product half of C07 is what happens to those events without an operator and
+    without a scan job (item 118): `intel_reassess.run_once` drains the events this sync just
+    published - it first matches the CVEs a feed revision names against the assets already stored
+    (narrowed to the products those revisions name), raising a CANDIDATE finding and its seq-1
+    `intel_revision` transition when a newly published CVE hits an observation, then re-assesses
+    the findings the same revisions changed. Both run in the activity's worker thread (the
+    assessor uses `asyncio.run`, illegal on the activity's own event loop).
 
     A re-assessment failure never fails the sync: the refresh already happened and is recorded, so
     the reassess outcome is returned under `reassess` (an `ok: false`/error leg) the same way the
@@ -118,14 +120,17 @@ async def run_intel_sync(request: IntelSyncRequest) -> dict[str, Any]:
 
 
 def _reassess_after_refresh(refresh: dict[str, Any]) -> dict[str, Any]:
-    """Re-assess the findings the just-synced feed revisions name (G2-C); returns the report.
+    """Match and re-assess the finding inputs the just-synced revisions change (G2-C, item 118).
 
     Runs only when the refresh recorded a run (`ok`): a failed refresh may have published nothing
     and its own error is already in the result. Reads `AEGIS_PG_DSN`, resolves the deployment's
     severity model (`None` for a scripted deployment, so every assessment is UNRATED with a
-    reason), and runs one `intel_reassess` pass. The pass is its own idempotent outbox consumer
-    (dedup on `(finding_id, input_revision)`), so a retried intel-sync activity re-runs it safely.
-    Any failure is captured, not raised, so the recorded refresh is never undone by a reassess bug.
+    reason), and runs one `intel_reassess` pass: it matches the CVEs each event names against the
+    stored assets (a new CVE becomes a CANDIDATE finding), then assesses the findings whose inputs
+    changed. The pass is its own idempotent outbox consumer (dedup on the candidate key, the
+    finding fingerprint and `(finding_id, input_revision)`), so a retried intel-sync activity
+    re-runs it safely. Any failure is captured, not raised, so the recorded refresh is never undone
+    by a matching/reassessment bug.
     """
     if not refresh.get("ok", True):
         return {"ran": False, "reason": "refresh did not record a run"}

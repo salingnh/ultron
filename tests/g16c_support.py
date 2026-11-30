@@ -157,6 +157,9 @@ def nvd_with_rejected_cve() -> bytes:
 
 HTTPD = ("a", "apache", "http_server")
 WINDOWS = ("o", "microsoft", "windows")
+NGINX = ("a", "f5", "nginx")
+#: A CVE the committed slice does not contain, for the intel-driven raising tests (item 118).
+NEW_NGINX_CVE = "CVE-2026-11801"
 
 
 def _cpe(product: tuple[str, str, str], version: str, **bounds: object) -> dict[str, object]:
@@ -186,6 +189,45 @@ def _cve(
             "configurations": configurations,
         }
     }
+
+
+def nvd_with_new_nginx_cve(*, version_end_excluding: str = "1.18.1") -> bytes:
+    """The NVD slice plus one newly published CVE for nginx before 1.18.1 (item 118).
+
+    This is the feed delta the intel pass must turn into a finding without a scan: the stored
+    observation is nginx 1.18.0 (see `service_observations`), which is inside the new range, so the
+    pass that follows the sync has to produce a CANDIDATE on the asset already in the database.
+    The record is new content, so the sync writes exactly one revision and one `new_vuln` event.
+    `version_end_excluding` lets a test publish a later revision of the same CVE (a re-analysis):
+    the candidate is unchanged, but the finding's input revision is not, so it is assessed again.
+    """
+    import json
+
+    document = json.loads(NVD.read_text(encoding="utf-8"))
+    assert not any(entry["cve"]["id"] == NEW_NGINX_CVE for entry in document["vulnerabilities"]), (
+        "the fixture already lists the CVE"
+    )
+    document["vulnerabilities"].append(
+        _cve(
+            NEW_NGINX_CVE,
+            [
+                {
+                    "nodes": [
+                        _node(
+                            _cpe(
+                                NGINX,
+                                "*",
+                                versionStartIncluding="0.6.18",
+                                versionEndExcluding=version_end_excluding,
+                            )
+                        )
+                    ]
+                }
+            ],
+            "Simulated newly published nginx advisory (item 118 fixture, not a real CVE)",
+        )
+    )
+    return json.dumps(document).encode("utf-8")
 
 
 def nvd_with_retracted_match() -> bytes:
