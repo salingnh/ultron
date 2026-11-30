@@ -1,0 +1,28 @@
+# The G2.4 soak stack: `make run-local` under a persistent systemd --user unit (item 120 §3.2).
+#
+# Why a unit and not the up script alone: an agent session is a child-subreaper and tears down its
+# whole process subtree, so the six app processes `run-local` starts with `nohup` (scripts/dev/lib.sh
+# `start_bg`) die with the session while their containers keep running (item 97 fixed the containers
+# only). `KillMode=control-group` also makes a restart a clean stop-then-start: run-local refuses a
+# port that is still in use, so killing the whole cgroup first is load-bearing.
+[Unit]
+Description=ultron G2.4 soak stack (item 120)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=@REPO@
+Environment=MCP_PORT=8207
+ExecStart=@REPO@/scripts/soak/stack-up.sh
+KillMode=control-group
+MemoryHigh=12G
+MemoryMax=18G
+CPUQuota=600%
+TasksMax=2048
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=90
+
+[Install]
+WantedBy=default.target
