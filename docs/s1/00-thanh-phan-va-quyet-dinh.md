@@ -18,6 +18,12 @@ Phạm vi nghiệp vụ vẫn gồm pentest chủ động, xác minh động và
 
 D29 — bổ sung ngày 2026-11-28: Kiểm chứng động chỉ chạy một tập check đã duyệt, khai trong pack có hash; đây là ràng buộc đầu vào của tool, không phải tier/profile hay cơ chế đổi tên để phân loại quyền chạy. Mỗi check khai `class` (E1 cấu hình | L1 hành vi | C1 credential) và `labOnly` trong pack đã duyệt; check L1/C1 chỉ được ký khi `network_profile` đã ký của chiến dịch là `lab`. Ba lớp kiểm lại, fail closed: M05 lúc ký (danh sách check được duyệt trong cấu hình triển khai + profile đã ký), M06 lúc chạy (pack + hash từng file + `labOnly` + ảnh provider) và profile triển khai (template L1 chỉ có trong `deploy/lab`, profile internet không có entry Nuclei). Danh sách duyệt là cấu hình triển khai, không phải thuộc tính người dùng hay chiến dịch; không có đường nào để người vận hành bật một check L1 trên internet. CPU/RAM/timeout, cách ly mạng, schema validation, ngân sách và provenance vẫn là thuộc tính thực thi cụ thể như đoạn trên. Check lab đầu tiên được chủ duyệt: `cve-2021-41773-traversal` (chủ sản phẩm 2026-11-28).
 
+## Chỉ đạo chủ sản phẩm ngày 2026-11-29 và 2026-11-30 (finding, xác minh, ngân sách đánh giá)
+
+- Finding được sinh ngay khi campaign còn chạy để operator yêu cầu xác minh động trong lúc đó; yêu cầu xác minh trên campaign đã kết thúc bị từ chối (403), không mở lại campaign và không tạo campaign xác minh riêng (2026-11-29).
+- httpx dò thêm một đường dẫn không tồn tại cho mỗi application, áp dụng cả profile lab lẫn internet (2026-11-29).
+- Đánh giá lại mức nghiêm trọng do intel đổi tính vào ngân sách LLM của campaign đầu tiên ghi nhận finding; campaign đó hết ngân sách thì không đánh giá lại, không có ngân sách nền tảng riêng. Lần bị từ chối là một dòng lịch sử và không thay mức đã chấm (2026-11-30).
+
 ## Lựa chọn triển khai giữ lại
 
 Python 3.14; Temporal + LangGraph; Podman rootless; UUIDv7; PostgreSQL metadata; Neo4j projection; SeaweedFS/S3; collector tải raw và parser cô lập; evidence SHA-256; lịch sử append-only và trạng thái có history; React/TypeScript cho UI. Các lựa chọn này đã có trong thiết kế, chưa có bằng chứng triển khai dịch vụ.
