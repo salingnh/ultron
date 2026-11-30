@@ -571,6 +571,24 @@ def c10_policy_limits(conn: Any, context: Context) -> list[Check]:
 # --- C11: graph and projector -----------------------------------------------------------
 
 
+#: The edge types `aegis.relationship` owns (`m23_graph/contract.RELATIONSHIP_TYPES`). The graph
+#: also holds `HAS_FINDING`/`SUPPORTED_BY` (finding template) and `AFFECTED_BY` (M20 candidates),
+#: which have no `relationship` row, so counting every edge compares two different things - that is
+#: how the first smoke run "found" 70 graph edges against 58 PG rows.
+RELATIONSHIP_EDGE_TYPES = (
+    "SUBDOMAIN_OF",
+    "RESOLVES_TO",
+    "EXPOSES",
+    "SERVES",
+    "HAS_ENDPOINT",
+    "HAS_ARTIFACT",
+    "CONTAINS_PACKAGE",
+    "DISCOVERED_FROM",
+    "SNAPSHOT_OF",
+    "ALIAS_OF",
+)
+
+
 def c11_graph_and_projection(conn: Any, context: Context) -> list[Check]:
     """C11 the graph holds what PostgreSQL holds and the projector keeps up with the outbox."""
     head = _n(conn, "SELECT coalesce(max(seq), 0) AS n FROM aegis.outbox_event")
@@ -593,7 +611,12 @@ def c11_graph_and_projection(conn: Any, context: Context) -> list[Check]:
         conn, "SELECT count(*) AS n FROM aegis.relationship WHERE valid_to IS NULL"
     )
     graph_assets = _graph_count("MATCH (a:Asset) RETURN count(a) AS n")
-    graph_edges = _graph_count("MATCH ()-[r]->() RETURN count(r) AS n")
+    types = ", ".join(f"'{name}'" for name in RELATIONSHIP_EDGE_TYPES)
+    graph_edges = _graph_count(
+        f"MATCH ()-[r]->() WHERE type(r) IN [{types}] RETURN count(r) AS n"
+    )
+    pg_findings = _n(conn, "SELECT count(*) AS n FROM aegis.finding")
+    graph_findings = _graph_count("MATCH ()-[r:HAS_FINDING]->() RETURN count(r) AS n")
     # Exact equality is only meaningful once the projector reached the head: while it has work
     # left, `lag` itself is the measurement (the first check round of a fresh stack is one batch
     # behind and that is not a mismatch).
@@ -601,7 +624,14 @@ def c11_graph_and_projection(conn: Any, context: Context) -> list[Check]:
     ok = (
         lag is not None
         and lag <= PROJECTOR_LAG_LIMIT
-        and (not caught_up or (graph_assets == pg_assets and graph_edges == pg_edges))
+        and (
+            not caught_up
+            or (
+                graph_assets == pg_assets
+                and graph_edges == pg_edges
+                and graph_findings == pg_findings
+            )
+        )
     )
     return [
         Check(
@@ -617,8 +647,10 @@ def c11_graph_and_projection(conn: Any, context: Context) -> list[Check]:
                 "graph_assets": graph_assets,
                 "postgres_open_edges": pg_edges,
                 "graph_edges": graph_edges,
+                "postgres_findings": pg_findings,
+                "graph_has_finding": graph_findings,
             },
-            f"lag <= {PROJECTOR_LAG_LIMIT}, assets and edges equal",
+            f"lag <= {PROJECTOR_LAG_LIMIT}, assets/edges/findings equal",
         )
     ]
 
