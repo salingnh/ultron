@@ -82,7 +82,11 @@ RESPONSE_SCHEMA: dict[str, Any] = {"$ref": MODEL_OUTPUT_REF}
 PROMPT_VERSION = "severity-v1"
 #: Same value M03 uses for "no campaign ceiling" (a missing cap is absent, never 0).
 UNBOUNDED = 1_000_000_000
-DEFAULT_MAX_OUTPUT_TOKENS = 1024
+#: Room for a reasoning model's answer, not just its JSON: a live assessment spent 2 916 completion
+#: tokens (9.7 k characters of reasoning) before writing 725 characters of JSON, and every call
+#: capped at 1 024 ended with no content at all. An answer cut off by the cap is stored UNRATED and
+#: the whole call is wasted, so the ceiling is generous - unused output tokens are not billed.
+DEFAULT_MAX_OUTPUT_TOKENS = 8192
 DEFAULT_TIMEOUT_SECONDS = 120.0
 #: Evidence references a prompt carries; a finding can accumulate one run per scan per year.
 PROMPT_EVIDENCE_LIMIT = 10

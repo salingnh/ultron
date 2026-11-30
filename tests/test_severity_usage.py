@@ -128,6 +128,11 @@ def remaining_cost(dsn: str) -> float:
         )
 
 
+def test_the_default_output_budget_leaves_room_for_a_reasoning_answer() -> None:
+    """Item 106's live run: 1 024 tokens were consumed entirely by reasoning, with no content."""
+    assert severity.DEFAULT_MAX_OUTPUT_TOKENS >= 4096
+
+
 def test_a_live_assessment_records_its_usage_and_charges_the_campaign_budget(database: str) -> None:
     before = remaining_cost(database)
     client = live_client(database, PostgresUsageSink(database))
