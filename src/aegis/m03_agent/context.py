@@ -25,7 +25,7 @@ Every field a session puts in front of the model is either typed data or text th
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -38,7 +38,7 @@ __all__ = [
     "MAX_SERVICES",
     "PostgresContextSource",
     "UNBOUNDED",
-    "service_inventory",
+    "read_service_inventory",
 ]
 
 #: `Budget.remaining_tokens`/`remaining_cost_usd` are plain numbers (M04); a policy that sets no
@@ -74,7 +74,7 @@ class CampaignContext:
     #: "revision", "confidence"}]
     observations: tuple[Mapping[str, Any], ...] = ()
     #: The campaign's complete open-service inventory with its fingerprint/probe coverage
-    #: (`service_inventory`). Never derived from the observation window.
+    #: (`read_service_inventory`). Never derived from the observation window.
     services: tuple[Mapping[str, Any], ...] = ()
     #: How many open services exist; > len(services) means the inventory itself was cut.
     services_total: int = 0
@@ -204,36 +204,7 @@ class PostgresContextSource:
                     surface_map.MAX_SURFACE,
                 ),
             ).fetchall()
-            service_rows = conn.execute(
-                """
-                WITH latest_port AS (
-                    SELECT DISTINCT ON (o.subject_asset_id)
-                           o.subject_asset_id, o.value #>> '{}' AS value
-                      FROM observation o
-                     WHERE o.campaign_id = %s AND o.predicate = 'net.port_state'
-                     ORDER BY o.subject_asset_id, o.revision DESC, o.observed_at DESC,
-                              o.observation_id DESC
-                ), latest_protocol AS (
-                    SELECT DISTINCT ON (o.subject_asset_id)
-                           o.subject_asset_id, o.value #>> '{}' AS value
-                      FROM observation o
-                     WHERE o.campaign_id = %s AND o.predicate = 'service.protocol'
-                     ORDER BY o.subject_asset_id, o.revision DESC,
-                              CASE WHEN o.value #>> '{}' = 'tcp' THEN 1 ELSE 0 END,
-                              o.observed_at DESC, o.observation_id DESC
-                )
-                SELECT a.canonical_key AS key,
-                       coalesce(lp.value, 'tcp') AS protocol,
-                       count(*) OVER () AS total
-                  FROM latest_port lo
-                  JOIN asset a ON a.asset_id = lo.subject_asset_id
-                  LEFT JOIN latest_protocol lp ON lp.subject_asset_id = lo.subject_asset_id
-                 WHERE lo.value = 'open'
-                 ORDER BY a.canonical_key
-                 LIMIT %s
-                """,
-                (campaign_id, campaign_id, MAX_SERVICES),
-            ).fetchall()
+            services, services_total = read_service_inventory(conn, campaign_id)
             spend = conn.execute(
                 """
                 SELECT coalesce(sum(input_tokens + output_tokens), 0) AS tokens,
@@ -253,10 +224,6 @@ class PostgresContextSource:
                 """,
                 (campaign_id,),
             ).fetchall()
-        services = service_inventory(
-            [{"key": str(row["key"]), "protocol": str(row["protocol"])} for row in service_rows],
-            jobs,
-        )
         return CampaignContext(
             campaign_id=campaign_id,
             objective_text=str(campaign["objective"]),
@@ -296,7 +263,7 @@ class PostgresContextSource:
                 for row in jobs
             ),
             services=tuple(services),
-            services_total=int(service_rows[0]["total"]) if service_rows else 0,
+            services_total=services_total,
             surface=tuple(
                 surface_map.build_surface([_host_row(row) for row in host_rows], services)
             ),
@@ -328,64 +295,111 @@ def _host_row(row: Mapping[str, Any]) -> dict[str, Any]:
     return host
 
 
-def service_inventory(
-    open_services: Sequence[Mapping[str, Any]],
-    jobs: Sequence[Mapping[str, Any]],
-) -> list[dict[str, Any]]:
-    """The complete open-service inventory with its current fingerprint/probe coverage.
+#: The campaign's open services with their newest fingerprint/probe job, in one read. The lateral
+#: joins are per service (not a newest-200 job list), so a service fingerprinted early in a long
+#: campaign is still `done` at finalize. `read_service_inventory` is the only production read of
+#: this inventory: M03 builds its bundle from it and M02's finalize decides the verdict from it.
+SERVICE_INVENTORY_SQL = """
+WITH latest_port AS (
+    SELECT DISTINCT ON (o.subject_asset_id)
+           o.subject_asset_id, o.value #>> '{}' AS value
+      FROM observation o
+     WHERE o.campaign_id = %s AND o.predicate = 'net.port_state'
+     ORDER BY o.subject_asset_id, o.revision DESC, o.observed_at DESC,
+              o.observation_id DESC
+), latest_protocol AS (
+    SELECT DISTINCT ON (o.subject_asset_id)
+           o.subject_asset_id, o.value #>> '{}' AS value
+      FROM observation o
+     WHERE o.campaign_id = %s AND o.predicate = 'service.protocol'
+     ORDER BY o.subject_asset_id, o.revision DESC,
+              CASE WHEN o.value #>> '{}' = 'tcp' THEN 1 ELSE 0 END,
+              o.observed_at DESC, o.observation_id DESC
+)
+SELECT a.canonical_key AS key,
+       coalesce(lp.value, 'tcp') AS protocol,
+       fp.job_id AS fingerprint_job_id, fp.status AS fingerprint_status,
+       fp.error->>'code' AS fingerprint_error,
+       pr.job_id AS probe_job_id, pr.status AS probe_status,
+       pr.error->>'code' AS probe_error,
+       count(*) OVER () AS total
+  FROM latest_port lo
+  JOIN asset a ON a.asset_id = lo.subject_asset_id
+  LEFT JOIN latest_protocol lp ON lp.subject_asset_id = lo.subject_asset_id
+  LEFT JOIN LATERAL (
+        SELECT job_id, status, error
+          FROM scan_job
+         WHERE campaign_id = %s
+           AND capability = 'service.fingerprint'
+           AND a.canonical_key = ANY(targets)
+         ORDER BY created_at DESC, job_id DESC
+         LIMIT 1
+  ) fp ON true
+  LEFT JOIN LATERAL (
+        SELECT job_id, status, error
+          FROM scan_job
+         WHERE campaign_id = %s
+           AND capability = 'web.probe_http'
+           AND a.canonical_key = ANY(targets)
+         ORDER BY created_at DESC, job_id DESC
+         LIMIT 1
+  ) pr ON true
+ WHERE lo.value = 'open'
+ ORDER BY a.canonical_key
+ LIMIT %s
+"""
 
-    Target selection must not come from the observation window (30 items): the window is a slice of
-    the newest rows and cuts real services, especially when the campaign has many seeds. This
-    inventory is read from the campaign's own rows - every service whose newest `net.port_state` is
-    `open`, its newest application protocol, and the newest `service.fingerprint` / `web.probe_http`
-    job that names it (job `targets` are the service keys, so a result exists even when the tool
-    emitted no observation, e.g. AJP):
+
+def read_service_inventory(
+    connection: Any, campaign_id: str, *, limit: int = MAX_SERVICES
+) -> tuple[list[dict[str, Any]], int]:
+    """The campaign's open services with their fingerprint/probe coverage; `(services, total)`.
+
+    Target selection must not come from the observation window (30 items): this inventory is every
+    service whose newest `net.port_state` is `open`, its newest application protocol, and the newest
+    `service.fingerprint` / `web.probe_http` job that names it (job `targets` are the service keys,
+    so a result exists even when the tool emitted no observation, e.g. AJP):
 
     * `done`    - the newest job naming it SUCCEEDED (a result exists, even an empty one);
     * `pending` - that job is still QUEUED/VALIDATING/RUNNING (the policy waits, never re-queues);
     * `failed`  - it FAILED/CANCELLED; `reason` carries the `error.v2` code (or the status);
-    * `none`    - no job ever named it: the policy must propose one.
+    * `none`    - no job ever named it: the policy must propose one (and finalize refuses
+      `objective_met`, item 122).
 
-    The inventory is a cap (`MAX_SERVICES`); the caller compares `services_total` to detect it.
+    The connection is either M03's read-only one or M20/M02's `dict_row` one; the statements are
+    read-only and independent of the row factory. The inventory is capped at `MAX_SERVICES`; the
+    caller compares `total` to detect it.
     """
-    rows: list[dict[str, Any]] = []
-    for service in open_services:
-        key = str(service["key"])
-        fingerprint = _coverage(key, "service.fingerprint", jobs)
-        probe = _coverage(key, "web.probe_http", jobs)
+    rows = connection.execute(
+        SERVICE_INVENTORY_SQL, (campaign_id, campaign_id, campaign_id, campaign_id, limit)
+    ).fetchall()
+    services: list[dict[str, Any]] = []
+    for row in rows:
+        fingerprint, fingerprint_reason = surface_map.discovery_from_status(
+            None if row["fingerprint_status"] is None else str(row["fingerprint_status"]),
+            None if row["fingerprint_error"] is None else str(row["fingerprint_error"]),
+        )
+        probe, probe_reason = surface_map.discovery_from_status(
+            None if row["probe_status"] is None else str(row["probe_status"]),
+            None if row["probe_error"] is None else str(row["probe_error"]),
+        )
         item: dict[str, Any] = {
-            "key": key,
-            "protocol": str(service.get("protocol") or "tcp")[:32],
-            "fingerprint": fingerprint[0],
-            "probe": probe[0],
+            "key": str(row["key"]),
+            "protocol": str(row["protocol"] or "tcp")[:32],
+            "fingerprint": fingerprint,
+            "probe": probe,
         }
-        for prefix, state in (("fingerprint", fingerprint), ("probe", probe)):
-            if state[1] is not None:
-                item[f"{prefix}_job_id"] = state[1]
-            if state[2] is not None:
-                item[f"{prefix}_reason"] = state[2][:200]
-        rows.append(item)
-    return rows
-
-
-def _coverage(
-    key: str, capability: str, jobs: Sequence[Mapping[str, Any]]
-) -> tuple[str, str | None, str | None]:
-    """`(state, job_id, reason)` of the newest `capability` job naming `key` (jobs newest first)."""
-    for job in jobs:
-        if str(job.get("capability")) != capability:
-            continue
-        if key not in [str(target) for target in (job.get("targets") or ())]:
-            continue
-        job_id = str(job["job_id"])
-        status = str(job.get("status"))
-        if status == "SUCCEEDED":
-            return "done", job_id, None
-        if status in ("FAILED", "CANCELLED"):
-            reason = job.get("error_code") or status
-            return "failed", job_id, str(reason)
-        return "pending", job_id, None
-    return "none", None, None
+        if row["fingerprint_job_id"] is not None:
+            item["fingerprint_job_id"] = str(row["fingerprint_job_id"])
+        if fingerprint_reason is not None:
+            item["fingerprint_reason"] = fingerprint_reason[:200]
+        if row["probe_job_id"] is not None:
+            item["probe_job_id"] = str(row["probe_job_id"])
+        if probe_reason is not None:
+            item["probe_reason"] = probe_reason[:200]
+        services.append(item)
+    total = int(rows[0]["total"]) if rows else 0
+    return services, total
 
 
 def _trailing_idle(rows: list[Mapping[str, Any]]) -> int:

@@ -424,6 +424,51 @@ class InMemoryStore:
         return None if found is None else dict(found["payload"])
 
 
+def service_inventory_from_jobs(
+    open_services: Sequence[Mapping[str, Any]],
+    jobs: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """A test fixture's stand-in for `context.read_service_inventory` (jobs newest first).
+
+    The production read resolves the newest job per service in SQL; a fixture carries the jobs it
+    invented, so the same rule is applied here. The state mapping is the production
+    `surface.discovery_from_status`, so the fixture cannot drift from the read model's enum.
+    """
+    from aegis.m03_agent.surface import discovery_from_status
+
+    def coverage(key: str, capability: str) -> tuple[str, str | None, str | None]:
+        for job in jobs:
+            if str(job.get("capability")) != capability:
+                continue
+            if key not in [str(target) for target in (job.get("targets") or ())]:
+                continue
+            state, reason = discovery_from_status(
+                str(job.get("status")),
+                None if job.get("error_code") is None else str(job["error_code"]),
+            )
+            return state, str(job["job_id"]), reason
+        return "none", None, None
+
+    rows: list[dict[str, Any]] = []
+    for service in open_services:
+        key = str(service["key"])
+        fingerprint = coverage(key, "service.fingerprint")
+        probe = coverage(key, "web.probe_http")
+        item: dict[str, Any] = {
+            "key": key,
+            "protocol": str(service.get("protocol") or "tcp")[:32],
+            "fingerprint": fingerprint[0],
+            "probe": probe[0],
+        }
+        for prefix, state in (("fingerprint", fingerprint), ("probe", probe)):
+            if state[1] is not None:
+                item[f"{prefix}_job_id"] = state[1]
+            if state[2] is not None:
+                item[f"{prefix}_reason"] = state[2][:200]
+        rows.append(item)
+    return rows
+
+
 class FakeContext:
     """`ContextSource` over a dict; `load` records the cursor it was asked for."""
 

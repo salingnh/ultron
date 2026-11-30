@@ -87,9 +87,8 @@ class Demo:
 
     def context(self) -> Any:
         """What `build_context` reads: the campaign's jobs (M05), the M27 rows and the inventory."""
-        from aegis.m03_agent.context import service_inventory
         from aegis.m03_agent.surface import build_surface, discovery_state
-        from tests.m03_support import FakeContext
+        from tests.m03_support import FakeContext, service_inventory_from_jobs
 
         jobs = [
             {
@@ -141,7 +140,7 @@ class Demo:
                 _add_host(subject, "ip")
             elif subject.startswith("dns:"):
                 _add_host(subject, "domain")
-        services = service_inventory(self._open_service_rows(), jobs)
+        services = service_inventory_from_jobs(self._open_service_rows(), jobs)
         return FakeContext(
             observations=self.observations,
             jobs=jobs,
@@ -539,7 +538,7 @@ def test_the_policy_stops_only_when_every_service_has_a_fingerprint_and_probe_re
 
 def test_service_coverage_comes_from_the_newest_job_that_named_the_service() -> None:
     """`done` / `pending` / `failed` are read from job targets, so an empty result still counts."""
-    from aegis.m03_agent.context import service_inventory
+    from tests.m03_support import service_inventory_from_jobs
 
     key = "service:10.114.53.21:8080/tcp"
     jobs = [
@@ -571,7 +570,7 @@ def test_service_coverage_comes_from_the_newest_job_that_named_the_service() -> 
         },
     ]
 
-    [item] = service_inventory([{"key": key, "protocol": "http"}], jobs)
+    [item] = service_inventory_from_jobs([{"key": key, "protocol": "http"}], jobs)
 
     assert item["fingerprint"] == "done"  # the newest job naming it succeeded
     assert item["fingerprint_job_id"] == "01934f6a-0000-7000-8000-000000000201"
@@ -579,7 +578,7 @@ def test_service_coverage_comes_from_the_newest_job_that_named_the_service() -> 
     assert item["probe_reason"] == "EXECUTION_TIMEOUT"
     assert "probe_job_id" in item
 
-    [pending] = service_inventory(
+    [pending] = service_inventory_from_jobs(
         [{"key": "service:10.114.53.22:80/tcp", "protocol": "http"}], jobs
     )
     assert pending["probe"] == "pending"
