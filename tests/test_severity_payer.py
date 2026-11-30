@@ -24,14 +24,11 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
-from psycopg.types.json import Jsonb
-
 from aegis.m04_model.fake import FakeModelClient
 from aegis.m04_model.usage import PostgresUsageSink
 from aegis.m20_vuln import severity
 from aegis.m20_vuln.findings import FindingsEngine
 from aegis.m20_vuln.matching import Matcher
-from aegis.m27_ingestion.ids import uuid7
 from tests import g16c_support as fixtures
 from tests import severity_support as support
 from tests.db_support import policy_document, requires_postgres
@@ -42,7 +39,6 @@ pytestmark = requires_postgres
 MODEL = "severity-test-model"
 PROVIDER = "openai"
 CVE = "CVE-2021-41773"
-ACTOR = {"kind": "operator", "id": "fixture-operator"}
 
 
 def _policy(*, tokens: int, cost: float) -> str:
@@ -70,38 +66,6 @@ def _database(*, owner_tokens: int = 0, owner_cost: float = 0.0) -> Iterator[str
             Matcher(connection).run()
             FindingsEngine(connection).run(campaign_id=CAMPAIGN_ID, assess=False)
         yield dsn
-
-
-def _second_campaign(dsn: str, *, tokens: int = 100_000, cost: float = 5.0, share: int = 0) -> str:
-    """A campaign that asks for an assessment; `share` copies that many of the assets into it."""
-    campaign_id, scope_id = str(uuid7()), str(uuid7())
-    with connect(dsn) as connection, connection.transaction():
-        connection.execute(
-            "INSERT INTO policy_snapshot (policy_version, campaign_id, policy, policy_hash,"
-            " created_by) VALUES ('roe-2', %s, %s, %s, %s)",
-            (
-                campaign_id,
-                Jsonb(json.loads(_policy(tokens=tokens, cost=cost))),
-                "2" * 64,
-                Jsonb(ACTOR),
-            ),
-        )
-        connection.execute(
-            "INSERT INTO scope_snapshot (scope_id, campaign_id, targets) VALUES (%s, %s, %s)",
-            (scope_id, campaign_id, Jsonb({"domains": ["seed.internal.example"]})),
-        )
-        connection.execute(
-            "INSERT INTO campaign (campaign_id, name, objective, current_policy_version, scope_id,"
-            " created_by) VALUES (%s, 'payer', 'budget attribution', 'roe-2', %s, %s)",
-            (campaign_id, scope_id, Jsonb(ACTOR)),
-        )
-        connection.execute(
-            "INSERT INTO asset_campaign (asset_id, campaign_id, first_seen)"
-            " SELECT asset_id, %s, now() FROM asset WHERE kind = 'service' ORDER BY asset_id"
-            " LIMIT %s",
-            (campaign_id, share),
-        )
-    return campaign_id
 
 
 def _client(dsn: str) -> FakeModelClient:
@@ -139,7 +103,7 @@ def _usage(dsn: str) -> list[dict[str, Any]]:
 def test_the_campaign_that_asks_pays_even_when_the_finders_first_campaign_is_spent() -> None:
     """Live case (item 106): Y exhausted, X has room → X's finalize rates the finding."""
     with _database(owner_tokens=0, owner_cost=0.0) as dsn:
-        payer = _second_campaign(dsn, share=10)
+        payer = support.second_campaign(dsn, share=10)
         report = _assess(dsn, payer, _client(dsn))
         assert report.unrated == 0 and report.model_calls == 1
         with connect(dsn) as connection:
@@ -157,7 +121,7 @@ def test_the_campaign_that_asks_pays_even_when_the_finders_first_campaign_is_spe
 def test_a_campaign_never_pays_for_a_finding_it_did_not_observe() -> None:
     """X's queue is X's assets: a finding of another campaign is neither assessed nor charged."""
     with _database(owner_tokens=100_000, owner_cost=5.0) as dsn:
-        stranger = _second_campaign(dsn, share=0)
+        stranger = support.second_campaign(dsn, share=0)
         assert severity.pending_findings(_connect(dsn), campaign_id=stranger) == [], (
             "a campaign with no assets has an empty queue"
         )
@@ -171,7 +135,7 @@ def test_a_campaign_never_pays_for_a_finding_it_did_not_observe() -> None:
 def test_the_unrated_reason_names_the_campaign_whose_budget_ran_out() -> None:
     """The operator can tell which campaign refused the assessment without a database query."""
     with _database(owner_tokens=0, owner_cost=0.0) as dsn:
-        own = _second_campaign(dsn, tokens=0, cost=0.0, share=10)
+        own = support.second_campaign(dsn, tokens=0, cost=0.0, share=10)
         report = _assess(dsn, own, _client(dsn))
         assert report.unrated == 1
         with connect(dsn) as connection:

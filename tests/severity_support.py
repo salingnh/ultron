@@ -126,3 +126,46 @@ def sync_kev_added(dsn: str, *, version: str = KEV_ADDED_VERSION) -> None:
         source_uri="simulated-kev-add.json",
         snapshot_at=datetime(2026, 11, 29, tzinfo=UTC),
     )
+
+
+def second_campaign(
+    dsn: str, *, tokens: int = 100_000, cost: float = 5.0, share: int = 0, version: str = "roe-2"
+) -> str:
+    """A second campaign that can ask for assessments (item 106): its own RoE and asset share.
+
+    `share` copies that many service assets into the campaign's `asset_campaign` membership, which
+    is the queue `assess_pending(campaign_id=…)` reads; the finding rows stay global.
+    """
+    from psycopg.types.json import Jsonb
+
+    from aegis.m27_ingestion.ids import uuid7 as _uuid7
+    from tests.db_support import policy_document
+    from tests.m23_support import connect
+
+    campaign_id, scope_id = str(_uuid7()), str(_uuid7())
+    policy = policy_document(
+        budget={"max_jobs": 50, "max_llm_tokens": tokens, "max_llm_cost_usd": cost}
+    )
+    actor = {"kind": "operator", "id": "fixture-operator"}
+    with connect(dsn) as connection, connection.transaction():
+        connection.execute(
+            "INSERT INTO policy_snapshot (policy_version, campaign_id, policy, policy_hash,"
+            " created_by) VALUES (%s, %s, %s, %s, %s)",
+            (version, campaign_id, Jsonb(policy), "2" * 64, Jsonb(actor)),
+        )
+        connection.execute(
+            "INSERT INTO scope_snapshot (scope_id, campaign_id, targets) VALUES (%s, %s, %s)",
+            (scope_id, campaign_id, Jsonb({"domains": ["seed.internal.example"]})),
+        )
+        connection.execute(
+            "INSERT INTO campaign (campaign_id, name, objective, current_policy_version, scope_id,"
+            " created_by) VALUES (%s, 'payer', 'budget attribution', %s, %s, %s)",
+            (campaign_id, version, scope_id, Jsonb(actor)),
+        )
+        connection.execute(
+            "INSERT INTO asset_campaign (asset_id, campaign_id, first_seen)"
+            " SELECT asset_id, %s, now() FROM asset WHERE kind = 'service' ORDER BY asset_id"
+            " LIMIT %s",
+            (campaign_id, share),
+        )
+    return campaign_id

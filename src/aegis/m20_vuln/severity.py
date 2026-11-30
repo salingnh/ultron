@@ -1116,6 +1116,22 @@ class SeverityAssessor:
             is not None
         )
 
+    def _rated(self, finding_id: str) -> bool:
+        """Whether the finding's current assessment is a real answer (a record without `failure`).
+
+        An unrated finding has `current_assessment` NULL (or pointing at an earlier refusal), so a
+        refusal may become its current record; a rated one keeps its verdict (item 109).
+        """
+        return (
+            self._conn.execute(
+                "SELECT 1 FROM finding f JOIN severity_assessment a"
+                "  ON a.assessment_id = f.current_assessment"
+                " WHERE f.finding_id = %s AND a.assessment->'failure' IS NULL",
+                (finding_id,),
+            ).fetchone()
+            is not None
+        )
+
     def _store(
         self,
         context: _Context,
@@ -1128,12 +1144,13 @@ class SeverityAssessor:
     ) -> Assessment:
         severity = str(record["severity"])
         assessment_id = str(uuid7())
+        finding_id = str(context.finding["finding_id"])
         self._conn.execute(
             "INSERT INTO severity_assessment (assessment_id, finding_id, severity, assessment,"
             " kind, trigger, session_id, model) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
             (
                 assessment_id,
-                str(context.finding["finding_id"]),
+                finding_id,
                 severity,
                 Jsonb(dict(record)),
                 kind,
@@ -1142,10 +1159,14 @@ class SeverityAssessor:
                 model_name,
             ),
         )
-        self._conn.execute(
-            "UPDATE finding SET severity = %s, current_assessment = %s WHERE finding_id = %s",
-            (severity, assessment_id, str(context.finding["finding_id"])),
-        )
+        # Item 109: a refused or failed assessment is history with its reason - it never replaces
+        # the verdict of a finding that already has a real answer. Only a finding that was never
+        # rated adopts the refusal, so its detail shows UNRATED with the reason instead of silence.
+        if record.get("failure") is None or not self._rated(finding_id):
+            self._conn.execute(
+                "UPDATE finding SET severity = %s, current_assessment = %s WHERE finding_id = %s",
+                (severity, assessment_id, finding_id),
+            )
         return Assessment(
             assessment_id=assessment_id,
             finding_id=str(context.finding["finding_id"]),
