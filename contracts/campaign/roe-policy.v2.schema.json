@@ -83,6 +83,7 @@
           "minimum": 1
         },
         "max_agent_sessions": {
+          "description": "Giới hạn số phiên lập kế hoạch của agent; phiên chấm mức nghiêm trọng không tính, chúng bị giới hạn bởi ngân sách token/chi phí.",
           "type": "integer",
           "minimum": 1
         },
