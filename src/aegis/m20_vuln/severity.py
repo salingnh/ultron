@@ -54,6 +54,7 @@ from aegis import validation
 from aegis.common.ports import Budget, BudgetExceeded, ModelClient
 from aegis.contracts_gen.agent.model_request_v2_schema import ModelRequest
 from aegis.contracts_gen.agent.model_response_v2_schema import FinishReason
+from aegis.m03_agent.ledger import PostgresCampaignLedger
 from aegis.m04_model.usage import PostgresUsageSink
 from aegis.m20_vuln.matching import SEARCH_PATH
 from aegis.m27_ingestion.ids import uuid7
@@ -325,6 +326,15 @@ def _campaign_of(conn: psycopg.Connection[Any], finding: Mapping[str, Any]) -> s
     """
     campaign_id = str(finding["first_campaign_id"])
     return campaign_id
+
+
+def _session_of(record: Mapping[str, Any]) -> str | None:
+    """The session a stored assessment was made in (`assessed_by.session_id`), if any."""
+    assessed_by = record.get("assessed_by")
+    if not isinstance(assessed_by, Mapping):
+        return None
+    session_id = assessed_by.get("session_id")
+    return None if session_id is None else str(session_id)
 
 
 def _stamp(value: object) -> str | None:
@@ -777,11 +787,13 @@ class SeverityAssessor:
         )
         existing = _existing(self._conn, finding_id, context.input_revision)
         if existing is not None:
+            record = _json(existing["assessment"])
+            self._ensure_budget_entry(context, _session_of(record))
             return Assessment(
                 assessment_id=str(existing["assessment_id"]),
                 finding_id=finding_id,
                 severity=str(existing["severity"]),
-                record=_json(existing["assessment"]),
+                record=record,
                 model_called=False,
                 created=False,
             )
@@ -1116,6 +1128,47 @@ class SeverityAssessor:
             is not None
         )
 
+    def _ensure_budget_entry(
+        self, context: _Context, session_id: str | None, *, code: str | None = None
+    ) -> None:
+        """One `budget` ledger entry per assessment session, from what was actually recorded.
+
+        The Activity feed reads per-session group/tokens/cost from `campaign_ledger` (`budget`), and
+        M03 writes it for its planning sessions - an assessment session had none, so the UI showed
+        a session with no cost (item 111). The numbers are the `model_usage` rows of that session
+        (never an estimate); a refused assessment has none, so its entry is zero and carries the
+        refusal code, which is what makes the reason visible next to the missing spend.
+        `remaining_*` is read after the charge, and an entry already present is not written twice
+        (a retried activity, or a crash between the assessment row and this append).
+        """
+        if session_id is None:
+            return
+        ledger = PostgresCampaignLedger(self._connect)
+        if ledger.find(context.campaign_id, "budget", match={"session_id": session_id}):
+            return
+        row = self._conn.execute(
+            "SELECT coalesce(sum(input_tokens + output_tokens), 0) AS tokens,"
+            "       coalesce(sum(cost_usd), 0) AS spent,"
+            "       coalesce(array_agg(DISTINCT model), '{}') AS models"
+            "  FROM model_usage WHERE session_id = %s",
+            (session_id,),
+        ).fetchone()
+        tokens = int(row["tokens"]) if row is not None else 0
+        spent = float(row["spent"]) if row is not None else 0.0
+        models = [str(model) for model in (row["models"] if row is not None else ()) or ()]
+        budget, _ = _campaign_budget(self._conn, context.campaign_id)
+        payload: dict[str, Any] = {
+            "session_id": session_id,
+            "sent_tokens": tokens,
+            "sent_cost_usd": spent,
+            "remaining_tokens": budget.remaining_tokens,
+            "remaining_cost_usd": budget.remaining_cost_usd,
+            "models": models,
+        }
+        if code:
+            payload["code"] = code
+        ledger.append(context.campaign_id, "budget", payload)
+
     def _rated(self, finding_id: str) -> bool:
         """Whether the finding's current assessment is a real answer (a record without `failure`).
 
@@ -1167,6 +1220,12 @@ class SeverityAssessor:
                 "UPDATE finding SET severity = %s, current_assessment = %s WHERE finding_id = %s",
                 (severity, assessment_id, finding_id),
             )
+        failure = record.get("failure")
+        self._ensure_budget_entry(
+            context,
+            session_id,
+            code=None if failure is None else str(failure.get("code") or ""),
+        )
         return Assessment(
             assessment_id=assessment_id,
             finding_id=str(context.finding["finding_id"]),

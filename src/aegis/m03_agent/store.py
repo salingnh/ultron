@@ -28,6 +28,7 @@ from typing import Any, Protocol
 import psycopg
 from psycopg.types.json import Jsonb
 
+from aegis.common import agent_sessions
 from aegis.m01_campaign.ids import new_id
 from aegis.m02_orchestrator import types
 from aegis.m02_orchestrator.types import SessionRequest
@@ -205,13 +206,12 @@ class PostgresAgentSessionStore:
             if ceiling is None and campaign["max_sessions"] is not None:
                 ceiling = int(campaign["max_sessions"])
             if ceiling is not None:
-                used = conn.execute(
-                    "SELECT count(*) AS n FROM agent_session WHERE campaign_id = %s",
-                    (request.campaign_id,),
-                ).fetchone()
-                if used is not None and int(used["n"]) >= ceiling:
+                # Item 111: only planning sessions count; M20's severity provenance rows are
+                # bounded by the token/cost budget (`aegis.common.agent_sessions`).
+                used = agent_sessions.count_planning_sessions(conn, request.campaign_id)
+                if used >= ceiling:
                     raise SessionRefused(
-                        f"campaign {request.campaign_id} already used {used['n']} of its "
+                        f"campaign {request.campaign_id} already used {used} of its "
                         f"{ceiling} agent sessions (policy budget.max_agent_sessions)",
                         code=SessionRefused.BUDGET_EXHAUSTED,
                     )

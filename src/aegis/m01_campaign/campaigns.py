@@ -18,6 +18,8 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
+from aegis.common import agent_sessions
+
 from .audit import record_audit
 from .ids import new_id
 from .targets import SeedTarget, insert_seed_assets, insert_seeds
@@ -58,7 +60,7 @@ def timestamp(value: datetime) -> str:
     return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
-_STATS_CTES = """
+_STATS_CTES_TEMPLATE = """
 job_status_counts AS (
   SELECT j.campaign_id, j.status, count(*)::bigint AS cnt
     FROM aegis.scan_job j
@@ -98,9 +100,12 @@ session_agg AS (
   SELECT s.campaign_id, count(*)::bigint AS sessions_used
     FROM aegis.agent_session s
    WHERE s.campaign_id IN (SELECT campaign_id FROM page)
+     AND {planning_sessions}  -- item 111: planning sessions only, one shared definition
    GROUP BY s.campaign_id
 )
 """
+
+_STATS_CTES = _STATS_CTES_TEMPLATE.format(planning_sessions=agent_sessions.planning_sessions("s."))
 
 _STATS_SELECT = """
   pg.*,
