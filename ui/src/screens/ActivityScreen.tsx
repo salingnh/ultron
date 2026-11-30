@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  Cpu,
   DollarSign,
   Filter,
   GitBranch,
@@ -20,6 +21,7 @@ import { apiClient, toUiError } from '../api/client';
 import { createCoalescedRefresh } from '../api/sse';
 import { useCampaignStatusPoll } from '../hooks/useCampaignStatusPoll';
 import type { ActivityEntry, Campaign, UiError } from '../api/types';
+import { formatServedModels } from '../utils/activity';
 import { CopyableId } from '../components/CopyableId';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { StatusChip } from '../components/StatusChip';
@@ -254,6 +256,18 @@ export const ActivityScreen: React.FC = () => {
       }
     }
     return { approved, denied, sessions, blockers };
+  }, [items]);
+
+  // Item 95: routing group(s) per session come from the Budget snapshot (Budget.models); a
+  // session_finished entry pairs them with `served` (what actually answered the gateway calls).
+  const sessionGroups = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const item of items) {
+      if (item.kind === 'budget' && item.session_id && item.models && item.models.length > 0) {
+        map.set(item.session_id, item.models);
+      }
+    }
+    return map;
   }, [items]);
 
   return (
@@ -625,6 +639,44 @@ export const ActivityScreen: React.FC = () => {
                       Số bước model đã dùng: <strong>{entry.steps_used}</strong> / 30
                     </span>
                   </div>
+                  {(() => {
+                    const lines = formatServedModels(
+                      entry.served,
+                      sessionGroups.get(entry.session_id)
+                    );
+                    if (lines.length === 0) return null;
+                    const hasServed = Boolean(entry.served && entry.served.length > 0);
+                    return (
+                      <div
+                        style={{
+                          marginTop: 8,
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          gap: 6,
+                          alignItems: 'center',
+                          fontSize: 'var(--text-xs)',
+                        }}
+                      >
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 4, color: 'var(--muted)' }}>
+                          <Cpu size={12} />
+                          {hasServed ? 'Model đã trả lời:' : 'Nhóm định tuyến:'}
+                        </span>
+                        {lines.map((line, idx) => (
+                          <span
+                            key={idx}
+                            className="brand-badge tabular"
+                            title={
+                              hasServed
+                                ? 'Nhóm định tuyến → model upstream (endpoint gateway) × số lời gọi'
+                                : 'Chưa có lời gọi nào đi qua gateway trong phiên này (chỉ có nhóm định tuyến)'
+                            }
+                          >
+                            {line.text}
+                          </span>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </article>
               );
             }
