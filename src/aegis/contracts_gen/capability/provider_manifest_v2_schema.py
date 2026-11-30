@@ -18,21 +18,6 @@ from pydantic import (
 from ..common import ids_v2_schema
 
 
-class Metadata(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    name: constr(pattern=r"^[a-z0-9][a-z0-9-]{1,62}$") = Field(
-        ..., description="Tên provider duy nhất, vd subfinder."
-    )
-    version: ids_v2_schema.SemVer = Field(..., description="Phiên bản adapter.")
-    module: ids_v2_schema.ModuleCode
-    license: constr(min_length=1) = Field(..., description="SPDX của công cụ upstream.")
-    licenseNotes: str | None = None
-    upstream: AnyUrl | None = None
-    owners: list[str] | None = None
-
-
 class Type(StrEnum):
     container = "container"
 
@@ -48,43 +33,6 @@ class ArtifactSource(StrEnum):
 
 class RuleSet(StrEnum):
     pinned = "pinned"
-
-
-class Runtime(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    type: Type = Field(
-        ..., description="Một tool invocation chạy trong container sandbox."
-    )
-    image: str | None = Field(
-        None,
-        description="Tên image trong registry nội bộ, chỉ để hiển thị; định danh là imageDigest.",
-    )
-    imageDigest: ids_v2_schema.ImageDigest | None = None
-    argsTemplate: list[str] | None = Field(
-        None,
-        description="Mảng argv cố định; một phần tử hoặc là literal, hoặc là đúng một placeholder ${input.<field>} chiếm trọn phần tử (không nối chuỗi, không hai placeholder, không shell). Trường được chèn phải là số nguyên/số/boolean, chuỗi enum cố định, hoặc mảng các kiểu đó: mảng render thành một phần tử argv cho mỗi item theo thứ tự input, không join. Chuỗi tự do, object và mảng chuỗi tự do bị từ chối vì giá trị bắt đầu bằng - sẽ thành cờ lạ; registry kiểm luật này (contracts/tests/validate_contracts.py).",
-    )
-    outputPath: str | None = Field(
-        "/out", description="Thư mục kết quả trong container."
-    )
-    targetsFormat: TargetsFormat | None = Field(
-        "canonical",
-        description="Dạng giá trị M06 ghi vào file target cho tool đọc (`/in/targets.txt`). `canonical` (mặc định): bỏ tiền tố khóa chuẩn, giữ nguyên phần còn lại - dạng của Subfinder/DNSx. `host_port`: thêm bỏ hậu tố transport của khóa service để tool nhận `host:port` (fingerprintx, httpx); target /udp bị từ chối trước khi chạy vì file không biểu diễn được transport. Registry kiểm luật này và M06 render đúng một lần, không đoán theo tool.",
-    )
-    artifactSource: ArtifactSource | None = Field(
-        None,
-        description="Nguồn artifact mà M06 phải đưa vào sandbox từ mục tiêu của job: `oci-archive` = đúng một target `oci:` của task được lưu thành `image.tar` (docker-archive) trong `/in` từ local image store của runner, không pull registry, không chạy image. Chỉ hợp lệ khi `permissions.networkAccess = none` và manifest nhận target kind `oci_image`; thiếu image trong store là job FAILED `DEPENDENCY_MISSING` trước khi container tồn tại.",
-    )
-    ruleSet: RuleSet | None = Field(
-        None,
-        description="`pinned`: job này chỉ chạy khi deployment đã pin bộ luật/dữ liệu mà kết luận dựa vào (profile `pinnedInputs` có `ruleSet`) và M06 ghi nhãn đã verify vào `coverage.rule_set`. Dùng cho scanner có vulnerability DB offline (Trivy, Grype); một adapter chỉ sinh SBOM không khai báo trường này. Chỉ có nghĩa cùng `artifactSource`.",
-    )
-    scratchMb: conint(ge=16, le=8192) | None = Field(
-        None,
-        description="Dung lượng tmpfs ghi được ở `/cache` (MiB) cho công cụ cần scratch ngoài `/tmp` (vD cache phân tích của Trivy). Không khai báo = không có `/cache`; `/tmp` vẫn là tmpfs 64 MiB của sandbox.",
-    )
 
 
 class NetworkAccess(StrEnum):
@@ -154,16 +102,6 @@ class Parser(BaseModel):
     outputFormat: OutputFormat
 
 
-class Emits(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    assetKinds: list[ids_v2_schema.AssetKind] | None = None
-    predicates: list[str] | None = None
-    relationships: list[str] | None = None
-    findings: bool | None = None
-
-
 class CompatibilityTest(StrEnum):
     schema = "schema"
     policy = "policy"
@@ -183,6 +121,68 @@ class Protocol(StrEnum):
     tls = "tls"
     tcp = "tcp"
     dns = "dns"
+
+
+class Metadata(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: constr(pattern=r"^[a-z0-9][a-z0-9-]{1,62}$") = Field(
+        ..., description="Tên provider duy nhất, vd subfinder."
+    )
+    version: ids_v2_schema.SemVer = Field(..., description="Phiên bản adapter.")
+    module: ids_v2_schema.ModuleCode
+    license: constr(min_length=1) = Field(..., description="SPDX của công cụ upstream.")
+    licenseNotes: str | None = None
+    upstream: AnyUrl | None = None
+    owners: list[str] | None = None
+
+
+class Runtime(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    type: Type = Field(
+        ..., description="Một tool invocation chạy trong container sandbox."
+    )
+    image: str | None = Field(
+        None,
+        description="Tên image trong registry nội bộ, chỉ để hiển thị; định danh là imageDigest.",
+    )
+    imageDigest: ids_v2_schema.ImageDigest | None = None
+    argsTemplate: list[str] | None = Field(
+        None,
+        description="Mảng argv cố định; một phần tử hoặc là literal, hoặc là đúng một placeholder ${input.<field>} chiếm trọn phần tử (không nối chuỗi, không hai placeholder, không shell). Trường được chèn phải là số nguyên/số/boolean, chuỗi enum cố định, hoặc mảng các kiểu đó: mảng render thành một phần tử argv cho mỗi item theo thứ tự input, không join. Chuỗi tự do, object và mảng chuỗi tự do bị từ chối vì giá trị bắt đầu bằng - sẽ thành cờ lạ; registry kiểm luật này (contracts/tests/validate_contracts.py).",
+    )
+    outputPath: str | None = Field(
+        "/out", description="Thư mục kết quả trong container."
+    )
+    targetsFormat: TargetsFormat | None = Field(
+        "canonical",
+        description="Dạng giá trị M06 ghi vào file target cho tool đọc (`/in/targets.txt`). `canonical` (mặc định): bỏ tiền tố khóa chuẩn, giữ nguyên phần còn lại - dạng của Subfinder/DNSx. `host_port`: thêm bỏ hậu tố transport của khóa service để tool nhận `host:port` (fingerprintx, httpx); target /udp bị từ chối trước khi chạy vì file không biểu diễn được transport. Registry kiểm luật này và M06 render đúng một lần, không đoán theo tool.",
+    )
+    artifactSource: ArtifactSource | None = Field(
+        None,
+        description="Nguồn artifact mà M06 phải đưa vào sandbox từ mục tiêu của job: `oci-archive` = đúng một target `oci:` của task được lưu thành `image.tar` (docker-archive) trong `/in` từ local image store của runner, không pull registry, không chạy image. Chỉ hợp lệ khi `permissions.networkAccess = none` và manifest nhận target kind `oci_image`; thiếu image trong store là job FAILED `DEPENDENCY_MISSING` trước khi container tồn tại.",
+    )
+    ruleSet: RuleSet | None = Field(
+        None,
+        description="`pinned`: job này chỉ chạy khi deployment đã pin bộ luật/dữ liệu mà kết luận dựa vào (profile `pinnedInputs` có `ruleSet`) và M06 ghi nhãn đã verify vào `coverage.rule_set`. Dùng cho scanner có vulnerability DB offline (Trivy, Grype); một adapter chỉ sinh SBOM không khai báo trường này. Chỉ có nghĩa cùng `artifactSource`.",
+    )
+    scratchMb: conint(ge=16, le=8192) | None = Field(
+        None,
+        description="Dung lượng tmpfs ghi được ở `/cache` (MiB) cho công cụ cần scratch ngoài `/tmp` (vD cache phân tích của Trivy). Không khai báo = không có `/cache`; `/tmp` vẫn là tmpfs 64 MiB của sandbox.",
+    )
+
+
+class Emits(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    assetKinds: list[ids_v2_schema.AssetKind] | None = None
+    predicates: list[str] | None = None
+    relationships: list[str] | None = None
+    findings: bool | None = None
 
 
 class EgressSource(BaseModel):
