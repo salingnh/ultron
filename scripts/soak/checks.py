@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -30,6 +31,9 @@ DISK_WARN_BYTES = 60 * 1024**3
 DISK_FAIL_BYTES = 30 * 1024**3
 #: Projector lag ceiling: one batch, from the G1.5c soak.
 PROJECTOR_LAG_LIMIT = 1000
+#: The projector's own cursor (`m23-projector#g<N>`). Its `#delta` emitter is another consumer of
+#: the same generation and must not be read as one: `#g1#delta` is not an int.
+PROJECTOR_CURSOR = re.compile(r"^m23-projector#g(\d+)$")
 #: Absolute limits a stuck component may not cross.
 QUEUED_STUCK_SECONDS = 600
 RUNNING_STUCK_SECONDS = 1200
@@ -216,7 +220,7 @@ def c1_duplicate_jobs(conn: Any, context: Context) -> list[Check]:
     return [
         Check(
             "C1",
-            "no duplicate campaign, no duplicate job per capability, no duplicate fingerprint/asset",
+            "no duplicate campaign/job (per capability), no duplicate fingerprint or asset key",
             ok,
             {"duplicate_campaign_indexes": campaigns, "campaign_capability_groups": groups,
              "fingerprint_groups": fingerprints, "asset_key_groups": assets},
@@ -577,7 +581,9 @@ def c11_graph_and_projection(conn: Any, context: Context) -> list[Check]:
         ("m23-projector#%",),
     )
     generations = {
-        int(str(row["consumer"]).split("#g")[1]): int(row["last_seq"]) for row in rows
+        int(match.group(1)): int(row["last_seq"])
+        for row in rows
+        if (match := PROJECTOR_CURSOR.match(str(row["consumer"])))
     }
     generation = max(generations) if generations else None
     cursor = generations.get(generation) if generation is not None else None
