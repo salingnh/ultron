@@ -704,18 +704,25 @@ def test_campaign_list_and_detail_return_counters_and_budget(dsn: str, client: T
     run_job(dsn, done_id)
     complete_job(dsn, done_id, "SUCCEEDED")
 
-    # Seed 2 agent_sessions + 2 model_usage rows directly against the real DDL.
+    # Seed 2 planning agent_sessions + 2 model_usage rows directly against the real DDL: a planning
+    # session carries the objective it plans for (item 111 counts those against max_agent_sessions).
     session_a, session_b = str(m05_uuid7()), str(m05_uuid7())
+    objective_id = str(m05_uuid7())
     with psycopg.connect(dsn) as conn, conn.transaction():
         conn.execute("SET search_path = aegis, public")
+        conn.execute(
+            "INSERT INTO aegis.objective (objective_id, campaign_id, parent_id, text, created_by)"
+            " VALUES (%s, %s, NULL, 'inventory the lab host', %s)",
+            (objective_id, campaign_id, '{"kind": "module", "id": "M03"}'),
+        )
         for sid in (session_a, session_b):
             conn.execute(
                 """
                 INSERT INTO aegis.agent_session
-                    (session_id, campaign_id, policy_version, revision_from, status)
-                VALUES (%s, %s, %s, 0, 'RUNNING')
+                    (session_id, campaign_id, objective_id, policy_version, revision_from, status)
+                VALUES (%s, %s, %s, %s, 0, 'RUNNING')
                 """,
-                (sid, campaign_id, created["policy_version"]),
+                (sid, campaign_id, objective_id, created["policy_version"]),
             )
         for tokens_in, tokens_out, cost in ((100, 50, "0.250000"), (200, 100, "0.500000")):
             conn.execute(
