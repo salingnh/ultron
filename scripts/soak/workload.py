@@ -119,7 +119,9 @@ def campaign_for(
     """
     canary = None if live else canary_kind(index)
     lane = "live" if live else ("honesty" if canary else "bulk")
-    labels: dict[str, Any] = {"soak_run": run_id, "index": index, "lane": lane}
+    # Contract: label values are strings (`campaign-create.v2` labels), so the index is carried as
+    # text and compared as text in the checks.
+    labels: dict[str, Any] = {"soak_run": run_id, "index": str(index), "lane": lane}
     if canary:
         labels["canary"] = canary
     body: dict[str, Any] = {

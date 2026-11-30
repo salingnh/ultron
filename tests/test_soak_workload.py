@@ -48,6 +48,8 @@ def test_campaign_bodies_are_deterministic_and_labelled() -> None:
     assert first != other_run
     assert first["labels"]["soak_run"] == "g24-x"
     assert first["labels"]["lane"] == "bulk"
+    # `campaign-create.v2` labels are strings; the index is carried as text on purpose.
+    assert all(isinstance(value, str) for value in first["labels"].values())
     assert first["targets"] == {"domains": [workload.ZONE]}
     assert first["policy"]["network_profile"] == "lab"
     # The chain needs 7 planning sessions; the cap must not refuse it (item 111).

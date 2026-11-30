@@ -622,18 +622,30 @@ def _run_drill(run: Run, conn: Any, drill: dict[str, Any]) -> None:
 
 
 def run_check_round(run: Run, conn: Any) -> list[checks_module.Check]:
+    """One read-only round; a failure is a violation only when it repeats (restart windows)."""
     context = checks_module.Context(run_id=run.run_id, live=run.manifest.get("phase") == "live")
     collected = checks_module.run_checks(conn, context)
     counters = _counters(conn, run.run_id)
     run.state["last_check_at"] = _now()
+    streaks: dict[str, int] = run.state.setdefault("fail_streaks", {})
+    violations: list[dict[str, Any]] = run.state.setdefault("violations", [])
+    failed: list[checks_module.Check] = []
+    for item in collected:
+        if item.ok or item.id == "C0":
+            streaks.pop(item.id, None)
+            continue
+        failed.append(item)
+        streaks[item.id] = int(streaks.get(item.id, 0)) + 1
+        run.log(f"CHECK FAIL {item.id} (streak {streaks[item.id]}): {item.title}"
+                f" {json.dumps(item.value, default=str)} {item.detail}")
+        if streaks[item.id] == 2:
+            violations.append({"at": _iso(), "id": item.id, "title": item.title,
+                               "detail": item.detail, "value": item.value})
+            run.log(f"VIOLATION {item.id}: failed two consecutive rounds")
     run.save_state()
     run.append("checks.jsonl", {"at": _iso(), "counters": counters,
-                                "checks": [item.as_dict() for item in collected]})
-    failed = [item for item in collected if not item.ok and item.id != "C0"]
-    for item in collected:
-        if not item.ok:
-            run.log(f"CHECK FAIL {item.id}: {item.title} {json.dumps(item.value, default=str)}"
-                    f" {item.detail}")
+                                "checks": [item.as_dict() for item in collected],
+                                "streaks": dict(streaks)})
     return failed
 
 
@@ -641,6 +653,7 @@ def _verdict(run: Run, conn: Any) -> dict[str, Any]:
     counters = _counters(conn, run.run_id)
     last = _last_check_round(run)
     failed = [item for item in last.get("checks", []) if not item.get("ok") and item["id"] != "C0"]
+    violations = list(run.state.get("violations") or [])
     elapsed = _now() - float(run.manifest["started_at"])
     hours = float(run.manifest["hours"])
     steps_ok = counters["steps"] >= int(run.manifest["gate_steps"])
@@ -660,17 +673,22 @@ def _verdict(run: Run, conn: Any) -> dict[str, Any]:
         "jobs": counters["jobs"],
         "cost_usd": counters["cost_usd"],
         "model_calls": counters["model_calls"],
-        "check_failures": [item["id"] for item in failed],
+        "check_failures": sorted({item["id"] for item in failed} | {
+            str(item["id"]) for item in violations
+        }),
         "canaries": canary_value,
         "drills": run.manifest.get("drills") or [],
         "commit": run.manifest.get("commit"),
         "workload_sha256": run.manifest.get("workload_sha256"),
     }
+    verdict["violations"] = violations
     if run.manifest.get("mode") == "pilot":
-        verdict["verdict"] = "pass" if not failed else "fail"
+        verdict["verdict"] = "pass" if (not failed and not violations) else "fail"
         verdict["note"] = "pilot: the step gate is reported, not required"
     else:
-        verdict["verdict"] = "pass" if (not failed and steps_ok and window_ok) else "fail"
+        verdict["verdict"] = (
+            "pass" if (not failed and not violations and steps_ok and window_ok) else "fail"
+        )
     return verdict
 
 
