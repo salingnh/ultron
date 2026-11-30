@@ -180,7 +180,16 @@ class PostgresContextSource:
                           FROM scan_job j
                          WHERE j.campaign_id = %s
                            AND j.capability = ANY(%s)
-                           AND h.canonical_key = ANY(j.targets)
+                           AND (
+                                h.canonical_key = ANY(j.targets)
+                                OR EXISTS (
+                                    SELECT 1
+                                      FROM jsonb_array_elements(j.target_refs) AS ref
+                                      JOIN campaign_target ct
+                                        ON ct.target_id = (ref->>'seed_id')::uuid
+                                     WHERE ct.canonical_key = h.canonical_key
+                                )
+                           )
                          ORDER BY j.created_at DESC, j.job_id DESC
                          LIMIT 1
                   ) j ON true
