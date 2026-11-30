@@ -399,6 +399,9 @@ export const RoEPolicyFields: React.FC<RoEPolicyFieldsProps> = ({
               onChange={(e) => onChange({ maxLlmTokens: e.target.value })}
             />
             <InlineFieldError clientError={clientErrors.maxLlmTokens} serverError={serverErrors.maxLlmTokens} />
+            <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>
+              Một phiên model thật dùng khoảng 24k token (chiến dịch 5 phiên ~120k token).
+            </div>
           </div>
 
           <div className="form-field" style={{ marginBottom: 8 }}>
