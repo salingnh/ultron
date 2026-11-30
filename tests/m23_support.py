@@ -101,12 +101,14 @@ def wipe_graph(driver: Driver) -> int:
 
 
 @contextmanager
-def pipeline_database(jobs: int = 3) -> Iterator[tuple[str, list[str]]]:
-    """A migrated throwaway database with one campaign and `jobs` approved jobs."""
+def pipeline_database(
+    jobs: int = 3, *, policy: str | None = None
+) -> Iterator[tuple[str, list[str]]]:
+    """A migrated throwaway database with one campaign (optionally its RoE) and `jobs` jobs."""
     with throwaway_database() as dsn, psycopg.connect(dsn, autocommit=True) as connection:
         apply_contract_migrations(connection)
         connection.execute("SET search_path = aegis, public")
-        seed_campaign(connection)
+        seed_campaign(connection, policy=policy)
         yield dsn, seed_jobs(connection, jobs)
 
 

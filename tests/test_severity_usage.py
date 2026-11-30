@@ -20,7 +20,9 @@ fake, so the FK is real. Three rules are proven:
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -58,21 +60,26 @@ class CountingSink:
             raise RuntimeError("the usage sink is unavailable")
 
 
+def _seed(dsn: str, jobs: list[str]) -> None:
+    """One ingested SUCCEEDED job, the matcher and the findings a campaign would have."""
+    receipt = ingest(
+        dsn,
+        jobs[0],
+        assets=fixtures.service_assets(),
+        observations=list(fixtures.service_observations()),
+        coverage=fixtures.coverage(),
+    )
+    assert receipt.accepted and not receipt.quarantined, receipt
+    with connect(dsn) as connection:
+        fixtures.seed_intel(dsn)
+        Matcher(connection).run()
+        FindingsEngine(connection).run(campaign_id=CAMPAIGN_ID, assess=False)
+
+
 @pytest.fixture()
 def database() -> Iterator[str]:
     with pipeline_database(jobs=2) as (dsn, jobs):
-        receipt = ingest(
-            dsn,
-            jobs[0],
-            assets=fixtures.service_assets(),
-            observations=list(fixtures.service_observations()),
-            coverage=fixtures.coverage(),
-        )
-        assert receipt.accepted and not receipt.quarantined, receipt
-        with connect(dsn) as connection:
-            fixtures.seed_intel(dsn)
-            Matcher(connection).run()
-            FindingsEngine(connection).run(campaign_id=CAMPAIGN_ID, assess=False)
+        _seed(dsn, jobs)
         yield dsn
 
 
@@ -85,11 +92,24 @@ def live_client(dsn: str, sink: Any) -> FakeModelClient:
 
 
 def assess(dsn: str, client: FakeModelClient) -> severity.QueueReport:
+    """One queue pass over the CVE this module seeds (one finding, one call)."""
     with connect(dsn) as connection:
         return severity.assess_pending(
             connection,
             campaign_id=CAMPAIGN_ID,
             only_vulnerabilities=[CVE],
+            model=client,
+            provider=PROVIDER,
+            model_name=MODEL,
+        )
+
+
+def assess_queue(dsn: str, client: FakeModelClient) -> severity.QueueReport:
+    """One queue pass over every pending finding of the campaign."""
+    with connect(dsn) as connection:
+        return severity.assess_pending(
+            connection,
+            campaign_id=CAMPAIGN_ID,
             model=client,
             provider=PROVIDER,
             model_name=MODEL,
@@ -211,3 +231,95 @@ def test_no_provider_call_is_made_when_the_session_row_is_not_visible(
         assert "no provider call was made" in row["assessment"]["failure"]["message"]
         [session] = session_rows(connection)
         assert session["status"] == "FAILED", "the row must not be left RUNNING"
+
+
+@contextmanager
+def capped_database(cost_usd: float) -> Iterator[tuple[str, list[str]]]:
+    """The pipeline database with a campaign whose LLM budget is bounded (the RoE is a fixture)."""
+    policy = json.dumps(
+        {
+            "network_profile": "lab",
+            "max_parallel_jobs": 10,
+            "max_duration_hours": 168,
+            "budget": {"max_llm_tokens": 100_000, "max_llm_cost_usd": cost_usd},
+        }
+    )
+    with pipeline_database(jobs=2, policy=policy) as (dsn, jobs):
+        yield dsn, jobs
+
+
+def test_an_exhausted_budget_stops_calling_and_leaves_the_finding_unrated() -> None:
+    """No call after the ceiling: UNRATED with the reason and nothing charged."""
+    with capped_database(0.0) as (dsn, jobs):
+        _seed(dsn, jobs)
+        client = live_client(dsn, CountingSink())
+        assess_queue(dsn, client)
+        assert client.calls == [], "no provider call may happen with no budget left"
+        with connect(dsn) as connection:
+            rows = support.assessment_rows(connection)
+            assert rows, "every pending finding still gets its honest record"
+            for row in rows:
+                assert row["severity"] == "UNRATED"
+                assert row["assessment"]["failure"]["code"] == "POLICY_DENIED"
+                assert "budget is exhausted" in row["assessment"]["failure"]["message"]
+            assert usage_rows(connection) == []
+
+
+def test_a_budget_that_runs_out_mid_pass_rates_what_fits_and_refuses_the_rest() -> None:
+    """Mid-pass exhaustion: the queue stops calling, the rest is UNRATED and nothing overspends.
+
+    The pre-check asks "is any budget left", not "does this call fit", so the ceiling can be
+    passed by at most one call - the one already allowed when the check ran. That bound is what
+    this test pins; the campaign's remaining budget is the policy's cap minus the recorded rows.
+    """
+    with capped_database(CALL_COST * 1.5) as (dsn, jobs):
+        _seed(dsn, jobs)
+        with connect(dsn) as connection:
+            evidence = support.evidence_of(
+                connection, str(support.findings_by_cve(connection)[CVE]["finding_id"])
+            )
+        client = FakeModelClient(
+            responses=[
+                support.completed_response(evidence),
+                support.completed_response(evidence),
+                support.completed_response(evidence),
+            ],
+            usage=PostgresUsageSink(dsn),
+        )
+        report = assess_queue(dsn, client)
+        with connect(dsn) as connection:
+            rows = support.assessment_rows(connection)
+            spend_row = connection.execute(
+                "SELECT coalesce(sum(cost_usd), 0) AS cost FROM model_usage WHERE campaign_id = %s",
+                (CAMPAIGN_ID,),
+            ).fetchone()
+            assert spend_row is not None
+            charged = float(spend_row["cost"])
+        rated = [row for row in rows if row["kind"] == "agent"]
+        refused = [row for row in rows if row["kind"] == "rule"]
+        assert report.candidates == 3
+        assert len(rated) == 2, "two calls fit the check before the ceiling is crossed"
+        assert len(refused) == 1
+        failure = (refused[0]["assessment"] or {}).get("failure") or {}
+        assert failure["code"] == "POLICY_DENIED"
+        assert charged == pytest.approx(2 * CALL_COST)
+        assert charged <= CALL_COST * 1.5 + CALL_COST, "never more than one call past the ceiling"
+        assert len(client.calls) == 2, "the refused finding made no provider call"
+
+
+def test_every_citable_ref_the_prompt_offers_resolves(database: str) -> None:
+    """The prompt lists the exact refs the validator accepts - no format a model has to guess."""
+    with connect(database) as connection:
+        finding = support.findings_by_cve(connection)[CVE]
+        finding_id = str(finding["finding_id"])
+        assessor = severity.SeverityAssessor(connection)
+        context = assessor.context(finding_id, trigger="scan")
+        kinds = {entry["kind"] for entry in context.citable}
+        assert {"evidence", "intel", "finding_run"} <= kinds, kinds
+        assert any(entry["ref"].startswith(f"{finding_id}/") for entry in context.citable)
+        assert any(entry["ref"].startswith("nvd:") for entry in context.citable)
+        for entry in context.citable:
+            assert assessor._unresolved_citations(finding_id, {"source_refs": [entry]}) == [], entry
+        prompt = severity._prompt_inputs(context)
+    assert '"citable_refs": [' in prompt
+    assert "Cite only entries of `citable_refs`" in prompt

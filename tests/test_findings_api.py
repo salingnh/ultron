@@ -25,6 +25,7 @@ from aegis import validation
 from aegis.common.repo import repository_root
 from aegis.contracts_gen.agent.model_response_v2_schema import ModelResponse
 from aegis.m04_model.fake import FakeModelClient
+from aegis.m20_vuln import severity
 from aegis.m20_vuln.findings import FindingsEngine
 from aegis.m20_vuln.matching import Matcher
 from aegis.m26_api import findings as findings_module
@@ -577,7 +578,7 @@ def test_assessment_with_a_model_is_agent_authored_and_idempotent(
     assert record["severity"] == "MEDIUM"
     assert record["assessed_by"]["kind"] == "agent"
     assert record["assessed_by"]["model"] == "configured-model"
-    assert record["assessed_by"]["prompt_version"] == "severity-v1"
+    assert record["assessed_by"]["prompt_version"] == severity.PROMPT_VERSION
     assert record["source_refs"] == [{"kind": "evidence", "ref": evidence_id}]
     assert len(fake.calls) == 1
     with connect(dsn) as connection:
