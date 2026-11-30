@@ -32,6 +32,14 @@ class ProviderMeta(BaseModel):
     raw_finish_reason: constr(max_length=100) | None = Field(
         None, description="Giá trị finish/stop reason nguyên văn của provider."
     )
+    served_model: constr(max_length=200) | None = Field(
+        None,
+        description="Model upstream thực sự trả lời, khi lớp model là gateway tự host (header `x-litellm-model-name`). Vắng mặt = provider gọi trực tiếp hoặc gateway không khai báo; không suy đoán.",
+    )
+    served_endpoint: constr(max_length=200) | None = Field(
+        None,
+        description="Id endpoint đã cấu hình của gateway đã trả lời (header `x-litellm-model-id`). Chỉ là id cấu hình, không bao giờ là URL/base-API hay giá trị mang credential.",
+    )
 
 
 class Usage(BaseModel):

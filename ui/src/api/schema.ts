@@ -1102,6 +1102,12 @@ export interface components {
             /** @description Graph revision the session read its context from. */
             revision_from: number;
         };
+        /** @description Một cặp (model upstream, endpoint gateway) đã phục vụ các lời gọi trong phiên, kèm số lời gọi. Chỉ id cấu hình của gateway, không bao giờ là URL hay giá trị mang credential. */
+        ServedModel: {
+            model: string;
+            endpoint: string;
+            calls: number;
+        };
         /** @description Một phiên agent đã kết thúc: trạng thái, quyết định cuối và lý do dừng (agent_session). Cùng sự kiện với campaign_ledger `cycle_finished`/`stop_condition`; dòng agent_session là nguồn. */
         SessionFinished: {
             /** @constant */
@@ -1126,6 +1132,8 @@ export interface components {
             stop_reason?: "objective_met" | "no_new_evidence" | "budget_exhausted" | "step_limit" | "blocked" | "operator";
             /** @description Số bước model đã dùng trong phiên (agent_session.steps_used, trần 30). */
             steps_used: number;
+            /** @description Model upstream và endpoint gateway đã trả lời trong phiên (từ model_usage của chính phiên). Vắng mặt = phiên không có lời gọi nào đi qua gateway, hoặc bản ghi cũ chưa có thông tin. */
+            served?: components["schemas"]["ServedModel"][];
         };
         /** @description Tham chiếu mục tiêu của job/task: hoặc seed của campaign (seed_id = campaign_target.target_id, giữ nguyên kind/raw_value ở campaign_target), hoặc canonical_key của asset đã biết. Đúng một trong hai khóa. Keyword/CIDR không có canonical_key nên phải dùng seed_id; không tạo asset giả cho seed. Bên đọc dùng seed_id để truy nguồn gốc (G5) và ghi provenance, không suy ra khóa chuẩn từ seed. */
         TargetRef: {
@@ -1261,6 +1269,8 @@ export interface components {
                     stop_reason?: "objective_met" | "no_new_evidence" | "budget_exhausted" | "step_limit" | "blocked" | "operator";
                     /** @description Số bước model đã dùng trong phiên (agent_session.steps_used, trần 30). */
                     steps_used: number;
+                    /** @description Model upstream và endpoint gateway đã trả lời trong phiên (từ model_usage của chính phiên). Vắng mặt = phiên không có lời gọi nào đi qua gateway, hoặc bản ghi cũ chưa có thông tin. */
+                    served?: components["schemas"]["ServedModel"][];
                 };
                 /** @description Một quyết định policy cho một lời gọi tool (policy_decision). `requested_by` là người khởi động do server xác minh, `proposed_by` là phiên agent đã đề xuất; job đã cấp (nếu có) đi kèm qua job_id. Không mang rationale hay input của request. */
                 Decision: {
@@ -1324,6 +1334,12 @@ export interface components {
                     remaining_cost_usd?: number;
                     /** @description Model đã dùng trong phiên, theo thứ tự dùng. */
                     models?: string[];
+                };
+                /** @description Một cặp (model upstream, endpoint gateway) đã phục vụ các lời gọi trong phiên, kèm số lời gọi. Chỉ id cấu hình của gateway, không bao giờ là URL hay giá trị mang credential. */
+                ServedModel: {
+                    model: string;
+                    endpoint: string;
+                    calls: number;
                 };
             };
         } & (unknown & unknown);

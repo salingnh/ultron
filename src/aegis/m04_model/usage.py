@@ -39,6 +39,9 @@ class ModelUsage:
     status: UsageStatus
     error_code: ErrorCode | None
     trace_id: str
+    #: What the gateway says it served (item 95); None for a direct provider call or an older row.
+    served_model: str | None = None
+    served_endpoint: str | None = None
 
 
 def model_usage_row(
@@ -50,6 +53,8 @@ def model_usage_row(
     error_code: ErrorCode | None = None,
 ) -> ModelUsage:
     """Build the row of one attempt; `response=None` is the budget denial (no provider call)."""
+    served_model: str | None = None
+    served_endpoint: str | None = None
     if response is None:
         input_tokens = output_tokens = latency_ms = 0
         cost_usd = 0.0
@@ -59,6 +64,10 @@ def model_usage_row(
         output_tokens = usage.output_tokens
         cost_usd = usage.cost_usd
         latency_ms = usage.latency_ms
+        # The group lives in `model`; the gateway's answer names the upstream model and endpoint.
+        meta = response.provider_meta
+        served_model = getattr(meta, "served_model", None)
+        served_endpoint = getattr(meta, "served_endpoint", None)
     return ModelUsage(
         usage_id=str(uuid.uuid4()),
         campaign_id=str(request.campaign_id.root),
@@ -72,6 +81,8 @@ def model_usage_row(
         status=status,
         error_code=error_code,
         trace_id=request.trace_id,
+        served_model=served_model,
+        served_endpoint=served_endpoint,
     )
 
 
@@ -98,8 +109,9 @@ class PostgresUsageSink:
     INSERT = """
         INSERT INTO aegis.model_usage (
             usage_id, campaign_id, session_id, provider, model,
-            input_tokens, output_tokens, cost_usd, latency_ms, status, error_code, trace_id
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            input_tokens, output_tokens, cost_usd, latency_ms, status, error_code, trace_id,
+            served_model, served_endpoint
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
     """
 
     def __init__(self, dsn: str) -> None:
@@ -123,6 +135,8 @@ class PostgresUsageSink:
                     row.status,
                     row.error_code.value if row.error_code is not None else None,
                     row.trace_id,
+                    row.served_model,
+                    row.served_endpoint,
                 ),
             )
             await connection.commit()

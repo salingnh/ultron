@@ -149,6 +149,8 @@ class ModelClient:
                         validate=validate,
                         latency_ms=answer.latency_ms,
                         cost_usd=answer.cost_usd,
+                        served_model=answer.served_model,
+                        served_endpoint=answer.served_endpoint,
                     ),
                     reverse,
                 )

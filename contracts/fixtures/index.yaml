@@ -30,6 +30,7 @@ valid:
   valid/model-response.tool-calls.openai.json: agent/model-response.v2.schema.json
   valid/model-response.completed.anthropic.json: agent/model-response.v2.schema.json
   valid/model-response.invalid-output.openai.json: agent/model-response.v2.schema.json
+  valid/model-response.gateway-served.json: agent/model-response.v2.schema.json
   valid/roe-policy.from-v1.json: campaign/roe-policy.v2.schema.json
   valid/roe-policy.internet.json: campaign/roe-policy.v2.schema.json
   valid/result-envelope.fingerprintx.json: ingestion/result-envelope.v2.schema.json
@@ -87,6 +88,7 @@ invalid:
   invalid/severity-assessment.failure-non-unrated.json: finding/severity-assessment.v2.schema.json
   invalid/model-response.tool-calls-without-call.json: agent/model-response.v2.schema.json
   invalid/model-response.refused-with-parsed.json: agent/model-response.v2.schema.json
+  invalid/model-response.served-model-too-long.json: agent/model-response.v2.schema.json
   invalid/capability-input.resolve-unknown-record.json: capabilities/dns/resolve.v2.schema.json
   invalid/capability-input.enumerate-target-cidr.json: capabilities/dns/enumerate-subdomains.v2.schema.json
   invalid/graph-query.asset-neighbors-no-limits.json: mcp/graph-queries.v2.schema.json#/$defs/get_asset_neighbors/properties/output

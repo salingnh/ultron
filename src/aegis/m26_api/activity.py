@@ -205,6 +205,17 @@ SESSION_ROWS = """
      WHERE session_id = ANY(%s)
 """
 
+#: What the gateway answered for this session's calls (item 95). Only rows that recorded it: a
+#: direct provider call, a scripted deployment and a session with no call all yield nothing, and the
+#: entry then has no `served` at all instead of an invented endpoint.
+SERVED_ROWS = """
+    SELECT session_id, served_model, served_endpoint, count(*) AS calls
+      FROM aegis.model_usage
+     WHERE session_id = ANY(%s) AND served_model IS NOT NULL
+     GROUP BY session_id, served_model, served_endpoint
+     ORDER BY session_id, calls DESC, served_model
+"""
+
 DECISION_ROWS = """
     SELECT d.decision_id, d.session_id, d.capability, d.provider, d.decision, d.rule, d.error,
            d.target_refs, d.requested_by, d.proposed_by, d.policy_version, d.created_at,
@@ -234,7 +245,9 @@ class Key:
     source_id: str
 
 
-def _session_entries(kind: str, row: dict[str, Any]) -> dict[str, Any]:
+def _session_entries(
+    kind: str, row: dict[str, Any], served: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
     """`session_started` reads `started_at`; `session_finished` reads the terminal columns."""
     session_id = str(row["session_id"])
     if kind == "session_started":
@@ -266,6 +279,8 @@ def _session_entries(kind: str, row: dict[str, Any]) -> dict[str, Any]:
             "decision": row["decision"],
             "stop_reason": row["stop_reason"],
             "steps_used": int(row["steps_used"]),
+            # Item 95: which gateway endpoint / upstream model answered this session's calls.
+            "served": list(served) if served else None,
         }
     )
 
@@ -360,12 +375,23 @@ def _entries_by_key(
             (campaign_id, [int(key.source_id) for key in keys if key.kind in LEDGER_KINDS]),
         ).fetchall()
     }
+    served: dict[str, list[dict[str, Any]]] = {}
+    for row in connection.execute(
+        SERVED_ROWS, ([key.source_id for key in keys if key.kind.startswith("session")],)
+    ).fetchall():
+        served.setdefault(str(row["session_id"]), []).append(
+            {
+                "model": str(row["served_model"]),
+                "endpoint": str(row["served_endpoint"]),
+                "calls": int(row["calls"]),
+            }
+        )
     entries: dict[str, dict[str, Any]] = {}
     for key in keys:
         if key.kind.startswith("session"):
             row = sessions.get(key.source_id)
             if row is not None:
-                entries[key.entry_id] = _session_entries(key.kind, row)
+                entries[key.entry_id] = _session_entries(key.kind, row, served.get(key.source_id))
         elif key.kind == "decision":
             row = decisions.get(key.source_id)
             if row is not None:
