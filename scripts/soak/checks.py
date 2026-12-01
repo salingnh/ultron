@@ -752,6 +752,13 @@ def c12_canaries(conn: Any, context: Context) -> list[Check]:
 def c13_stack_health(conn: Any, context: Context) -> list[Check]:
     """C13 every stack component alive, the API healthy, the host above its absolute limits."""
     components = support.components()
+    rss_mb: dict[str, float] = {}
+    for item in components:
+        if item.pid and item.alive:
+            try:
+                rss_mb[item.name] = round(support.rss_kb(item.pid) / 1024.0, 1)
+            except Exception:  # noqa: BLE001 - a vanished pid is already a dead component
+                pass
     dead = [f"{item.name}: {item.problem}" for item in components if not item.alive]
     containers: dict[str, str] = {}
     if not context.project:
@@ -794,6 +801,7 @@ def c13_stack_health(conn: Any, context: Context) -> list[Check]:
         "healthz": {
             key: healthz.get(key) for key in ("status", "model") if key in healthz
         },
+        "rss_mb": rss_mb,
         "disk_free_gib": round(free / 1024**3, 1),
         "disk_warn": free < DISK_WARN_BYTES,
         "memory_available_gib": round(meminfo["available_kb"] / 1024**2, 1),
@@ -910,6 +918,9 @@ def c15_spend(conn: Any, context: Context) -> list[Check]:
 def c16_api_consistency(conn: Any, context: Context) -> list[Check]:
     """C16 the API reports the same status, reason, findings and wait reason as PostgreSQL."""
     problems: list[str] = []
+    recorded = context.recorded.get("wait_reasons") or {}
+    if recorded and not all(bool(item.get("api_matches")) for item in recorded.get("items", [])):
+        problems.append("a captured wait reason did not match between API and database")
     sampled: list[dict[str, Any]] = []
     rows = support.rows(
         conn,
@@ -961,7 +972,12 @@ def c16_api_consistency(conn: Any, context: Context) -> list[Check]:
             "C16",
             "API status/status_reason/findings/wait_reason agree with PostgreSQL",
             not problems,
-            {"sampled_campaigns": sampled, "waiting_job_checked": bool(waiting)},
+            {
+                "sampled_campaigns": sampled,
+                "waiting_job_checked": bool(waiting),
+                "wait_reasons_captured": int(recorded.get("captured", 0)),
+                "wait_reason_api_matches": int(recorded.get("api_matches", 0)),
+            },
             "0 mismatches",
             "; ".join(problems)[:500],
         )
