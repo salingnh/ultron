@@ -127,6 +127,46 @@ def _read_json(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+#: SIGTERM/SIGINT ask the driver to stop; every blocking wait sees the flag within a slice, so the
+#: process exits 0 in a few seconds. systemd's stop timeout was 30 s and the old handler was only
+#: read at the top of the loop - a `stop` during the live window's wait timed out and systemd sent
+#: SIGABRT (2026-11-30T21:08 local, core dump of the driver in time.sleep).
+class Stop:
+    requested: bool = False
+    signal_name: str = ""
+
+
+STOP = Stop()
+#: Longest uninterrupted sleep; a signal is noticed within this (plus one API call).
+SLEEP_SLICE_SECONDS = 0.2
+
+
+def install_stop_handlers() -> None:
+    """SIGTERM and SIGINT both set `STOP`; nothing else is interrupted mid-write."""
+
+    def _handle(signum: int, frame: Any) -> None:
+        del frame
+        STOP.signal_name = signal.Signals(signum).name
+        STOP.requested = True
+
+    signal.signal(signal.SIGTERM, _handle)
+    signal.signal(signal.SIGINT, _handle)
+
+
+def _sleep(seconds: float) -> None:
+    """Sleep in slices so a stop request ends the wait instead of waiting it out."""
+    deadline = _now() + max(0.0, seconds)
+    while not STOP.requested:
+        remaining = deadline - _now()
+        if remaining <= 0:
+            return
+        time.sleep(min(SLEEP_SLICE_SECONDS, remaining))
+
+
+def _stopping(run: Run | None = None) -> bool:
+    return STOP.requested or bool(run is not None and run.stop)
+
+
 # --- connection and counters ---------------------------------------------------------------
 
 
@@ -329,6 +369,9 @@ def _live_phase(run: Run, conn: Any) -> None:
     done = int(run.state.get("live_done") or 0)
     run.log(f"live: {done}/{target} campaigns done, spend cap ${workload.LIVE_SPEND_CAP_USD}")
     while done < target:
+        if _stopping(run):
+            run.log(f"live: stop requested after {done}/{target} campaigns")
+            return
         if _now() >= float(run.manifest["end_at"]):
             break
         counters = _counters(conn, run.run_id)
@@ -337,21 +380,18 @@ def _live_phase(run: Run, conn: Any) -> None:
             break
         index = -(done + 1)
         try:
-            campaign_id = _create_campaign(run, index, live=True)
+            campaign_id = _ensure_created(run, index, live=True)
         except Exception as error:  # noqa: BLE001 - the live window must not kill the pilot
             run.log(f"live: create failed ({type(error).__name__}: {error}); stopping the window")
             break
-        run.campaigns[str(index)] = {
-            "campaign_id": campaign_id,
-            "lane": "live",
-            "index": index,
-            "created_at": _now(),
-        }
-        run.save_state()
-        run.append("campaigns.jsonl", {"at": _iso(), "event": "created", "index": index,
-                                       "campaign_id": campaign_id, "lane": "live"})
+        if campaign_id is None:
+            run.log("live: stopped before the create was recorded")
+            return
         run.log(f"live: created #{index} {campaign_id}")
-        status = _wait_terminal(campaign_id, timeout=900.0)
+        status = _wait_terminal(campaign_id, timeout=900.0, run=run)
+        if status.get("stopped"):
+            run.log(f"live: stop requested while waiting for #{index}; leaving it running")
+            return
         if str(status.get("status")) == "PAUSED":
             # The live model proposed nothing and the campaign paused on no-progress. That is an
             # honest state, not something to wait 15 minutes for: cancel it through the operator
@@ -410,7 +450,7 @@ def _flip_to_bulk(run: Run) -> None:
     run.log(f"bulk: restarting {unit} (drill: full unit restart)")
     subprocess.run(["systemctl", "--user", "restart", unit], check=False)
     deadline = _now() + 300.0
-    while _now() < deadline:
+    while _now() < deadline and not _stopping(run):
         try:
             health = support.api("GET", "/healthz")
             if isinstance(health, dict) and health.get("status") == "ok":
@@ -418,7 +458,7 @@ def _flip_to_bulk(run: Run) -> None:
                 break
         except Exception:  # noqa: BLE001 - the stack is still starting
             pass
-        time.sleep(5.0)
+        _sleep(5.0)
     else:
         run.log("bulk: stack did not become healthy within 300 s")
     run.append("drills.jsonl", {
@@ -429,15 +469,81 @@ def _flip_to_bulk(run: Run) -> None:
     run.save_manifest()
 
 
-def _wait_terminal(campaign_id: str, *, timeout: float) -> dict[str, Any]:
+def _wait_terminal(
+    campaign_id: str, *, timeout: float, run: Run | None = None
+) -> dict[str, Any]:
+    """Poll one campaign; a stop request ends the wait immediately (the campaign keeps running)."""
     deadline = _now() + timeout
     last: dict[str, Any] = {}
-    while _now() < deadline:
+    while _now() < deadline and not _stopping(run):
         last = _campaign_status(campaign_id)
         if str(last.get("status")) in support.TERMINAL_CAMPAIGN:
             return last
-        time.sleep(3.0)
+        _sleep(3.0)
+    if _stopping(run):
+        return {"status": last.get("status"), "stopped": True}
     return last
+
+
+def _record_creating(run: Run, index: int, *, live: bool) -> None:
+    """Write the intent before the POST: a crash between request and record is then reconcilable.
+
+    The record carries the deterministic Idempotency-Key, so the reconciler re-POSTs the same
+    request and the API answers the stored campaign instead of creating a second one.
+    """
+    lane = "live" if live else ("honesty" if workload.canary_kind(index) else "bulk")
+    canary = None if live else workload.canary_kind(index)
+    run.campaigns[str(index)] = {
+        "index": index,
+        "lane": lane,
+        "canary": canary,
+        "creating": True,
+        "idempotency_key": workload.idempotency_key(run.run_id, index),
+        "request_at": _now(),
+    }
+    run.save_state()
+    run.append("campaigns.jsonl", {
+        "at": _iso(), "event": "creating", "index": index, "lane": lane,
+        "canary": canary, "idempotency_key": workload.idempotency_key(run.run_id, index),
+    })
+
+
+def _reconcile_creating(run: Run) -> None:
+    """Finish a creation a previous process recorded but never confirmed (API replay)."""
+    for key, row in list(run.campaigns.items()):
+        if not row.get("creating") or row.get("campaign_id"):
+            continue
+        index = int(row["index"])
+        try:
+            campaign_id = _create_campaign(run, index, live=row.get("lane") == "live")
+        except Exception as error:  # noqa: BLE001 - the next start tries again
+            run.log(f"reconcile #{index} failed ({type(error).__name__}: {error})")
+            continue
+        run.campaigns[key].update(
+            {"campaign_id": campaign_id, "created_at": _now(), "creating": False}
+        )
+        run.save_state()
+        run.append("campaigns.jsonl", {
+            "at": _iso(), "event": "created", "index": index, "campaign_id": campaign_id,
+            "lane": row.get("lane"), "canary": row.get("canary"), "reconciled": True,
+        })
+        run.log(f"reconciled #{index} {campaign_id} (recorded before the request)")
+
+
+def _ensure_created(run: Run, index: int, *, live: bool) -> str | None:
+    """Create one campaign exactly once, recording the intent first; None when stopped."""
+    _record_creating(run, index, live=live)
+    if _stopping(run):
+        return None
+    campaign_id = _create_campaign(run, index, live=live)
+    row = run.campaigns[str(index)]
+    row.update({"campaign_id": campaign_id, "created_at": _now(), "creating": False})
+    run.save_state()
+    run.append("campaigns.jsonl", {
+        "at": _iso(), "event": "created", "index": index, "campaign_id": campaign_id,
+        "lane": row.get("lane"), "canary": row.get("canary"),
+    })
+    return campaign_id
 
 
 # --- bulk loop ---------------------------------------------------------------------------
@@ -450,7 +556,7 @@ def bulk_loop(run: Run, conn: Any) -> None:
     next_reap = 0.0
     next_check = float(run.state.get("last_check_at") or 0.0) + CHECK_SECONDS
     halted = False
-    while not run.stop and _now() < float(run.manifest["end_at"]):
+    while not _stopping(run) and _now() < float(run.manifest["end_at"]):
         if (run.directory / "stop").exists():
             run.log("stop file found; draining")
             break
@@ -496,29 +602,20 @@ def bulk_loop(run: Run, conn: Any) -> None:
         if may_create:
             index = _next_index(run.campaigns)
             try:
-                campaign_id = _create_campaign(run, index, live=False)
+                campaign_id = _ensure_created(run, index, live=False)
             except Exception as error:  # noqa: BLE001 - the API may be restarting; record and retry
                 run.log(f"create failed ({type(error).__name__}: {error}); retrying in 60 s")
                 next_create = now + 60.0
             else:
-                canary = workload.canary_kind(index)
-                lane = "honesty" if canary else "bulk"
-                run.campaigns[str(index)] = {
-                    "campaign_id": campaign_id,
-                    "lane": lane,
-                    "canary": canary,
-                    "index": index,
-                    "created_at": now,
-                }
-                run.save_state()
-                run.append("campaigns.jsonl", {
-                    "at": _iso(now), "event": "created", "index": index,
-                    "campaign_id": campaign_id, "lane": lane, "canary": canary,
-                })
-                created.append(run.campaigns[str(index)])
+                if campaign_id is None:
+                    run.log("stop requested before the create was sent")
+                    break
+                row = run.campaigns[str(index)]
+                created.append(row)
                 next_create = now + interval
                 run.log(
-                    f"created #{index} {lane}{'/' + canary if canary else ''} {campaign_id}"
+                    f"created #{index} {row['lane']}"
+                    f"{'/' + str(row['canary']) if row.get('canary') else ''} {campaign_id}"
                     f" (steps {counters['steps']}, interval {interval:.0f}s,"
                     f" active {len(active) + 1})"
                 )
@@ -532,7 +629,7 @@ def bulk_loop(run: Run, conn: Any) -> None:
                 )
                 halted = True
             render_report(run, conn)
-        time.sleep(POLL_SECONDS)
+        _sleep(POLL_SECONDS)
     _drain(run, conn)
 
 
@@ -584,13 +681,19 @@ def _reap(run: Run, conn: Any) -> None:
 
 
 def _drain(run: Run, conn: Any) -> None:
+    if _stopping(run):
+        # A stop request abandons the drain on purpose: the campaigns keep running in the stack and
+        # nothing is cancelled behind the operator's back. The state file already names them.
+        active = _active_campaigns(run)
+        run.log(f"stop requested: leaving {len(active)} campaign(s) running, not draining")
+        return
     deadline = _now() + DRAIN_GRACE_SECONDS
-    while _active_campaigns(run) and _now() < deadline:
+    while _active_campaigns(run) and _now() < deadline and not _stopping(run):
         try:
             _reap(run, conn)
         except Exception as error:  # noqa: BLE001
             run.log(f"drain reap failed: {type(error).__name__}: {error}")
-        time.sleep(10.0)
+        _sleep(10.0)
     for row in _active_campaigns(run):
         try:
             _cancel_campaign(
@@ -624,12 +727,12 @@ def _run_drill(run: Run, conn: Any, drill: dict[str, Any]) -> None:
         row["detail"] = f"kill failed: {type(error).__name__}: {error}"
     started = _now()
     recovered = None
-    while _now() - started < 360.0:
+    while _now() - started < 360.0 and not _stopping(run):
         states = {item.name: item for item in support.components()}
         if states.get(component) is not None and states[component].alive:
             recovered = _now() - started
             break
-        time.sleep(5.0)
+        _sleep(5.0)
     row["recovered_after_s"] = round(recovered, 1) if recovered is not None else None
     row["ok"] = recovered is not None and recovered < 300.0
     if not row["ok"] and not row["detail"]:
@@ -767,7 +870,38 @@ def render_report(run: Run, conn: Any) -> str:
 # --- commands ----------------------------------------------------------------------------
 
 
+def _stopped_summary(run: Run, conn: Any) -> dict[str, Any]:
+    """The small, fast summary a stop request writes: counters and the open campaigns, no checks."""
+    try:
+        counters = _counters(conn, run.run_id)
+    except Exception as error:  # noqa: BLE001 - the DB may already be going away
+        counters = {"error": f"{type(error).__name__}: {error}"}
+    active = [
+        {"index": row["index"], "campaign_id": row.get("campaign_id")}
+        for row in _active_campaigns(run)
+    ]
+    summary = {
+        "run_id": run.run_id,
+        "verdict": "stopped",
+        "stopped_at": _iso(),
+        "signal": STOP.signal_name or "file",
+        "counters": counters,
+        "active_campaigns": active,
+        "note": "the driver stopped on a signal; running campaigns were left to finish",
+    }
+    (run.directory / "summary.json").write_text(
+        json.dumps(summary, indent=1, sort_keys=True, default=str) + "\n", encoding="utf-8"
+    )
+    run.manifest["stopped_at"] = summary["stopped_at"]
+    run.manifest["stop_signal"] = summary["signal"]
+    run.save_manifest()
+    return summary
+
+
 def cmd_run(args: argparse.Namespace) -> int:
+    # First, before any file is written: a stop request must never be able to kill the process with
+    # the default handler (systemd then sees a failed unit and its restart policy hides the stop).
+    install_stop_handlers()
     support.load_demo_env()
     run = load_run(
         args.run_id,
@@ -781,16 +915,24 @@ def cmd_run(args: argparse.Namespace) -> int:
         f" commit={str(run.manifest.get('commit'))[:12]}"
         f" workload={run.manifest['workload_sha256'][:12]} phase={run.manifest['phase']}"
     )
-    def _stop(signum: int, frame: Any) -> None:
-        del signum, frame
-        run.stop = True
-
-    previous = signal.signal(signal.SIGTERM, _stop)
     conn = _connect()
     try:
+        if _stopping(run):
+            summary = _stopped_summary(run, conn)
+            run.log(f"stopped on {summary['signal']} before the first step")
+            return 0
+        _reconcile_creating(run)
         if run.manifest.get("phase") == "live":
             _live_phase(run, conn)
         bulk_loop(run, conn)
+        if _stopping(run):
+            summary = _stopped_summary(run, conn)
+            run.log(
+                f"stopped on {summary['signal']}: {summary['counters'].get('steps')} steps,"
+                f" {summary['counters'].get('campaigns')} campaigns;"
+                f" {len(summary['active_campaigns'])} left running"
+            )
+            return 0
         run_check_round(run, conn)
         render_report(run, conn)
         verdict = _verdict(run, conn)
@@ -798,8 +940,12 @@ def cmd_run(args: argparse.Namespace) -> int:
         run.log(f"finished: verdict {verdict['verdict']}; steps {verdict['steps']};"
                 f" failures {verdict['check_failures']}")
         return 0 if verdict["verdict"] == "pass" else 1
+    except Exception:
+        # A crash must still leave an accurate state on disk (the state is written after every
+        # transition); re-raise so the unit's Restart=always starts a fresh process.
+        run.save_state()
+        raise
     finally:
-        signal.signal(signal.SIGTERM, previous)
         conn.close()
 
 

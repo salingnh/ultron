@@ -25,7 +25,7 @@ if [ ! -x .venv/bin/uvicorn ]; then
 fi
 
 # The project name comes from this checkout's .env, exactly as run-local reads it. Never default it:
-# a default of `aegis-dev` would point every project-scoped command at another checkout's stack.
+# a guessed name would point every project-scoped command at another checkout's stack.
 if [ ! -f .env ]; then
   printf '[soak] error: .env is missing in %s: run make dev-up once\n' "$REPO_ROOT" >&2
   exit 1

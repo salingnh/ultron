@@ -25,10 +25,19 @@ mkdir -p "$STATE_DIR"
 
 log() { printf '%s soak-watchdog: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" | tee -a "$LOG" >&2; }
 
-# `.env` supplies the project name and image pins, exactly as it does for run-local.
+# `.env` supplies the project name, exactly as it does for run-local. No default: a guessed project
+# would point the liveness check at another checkout's containers (2026-11-30, item 120).
+if [ ! -f "$REPO_ROOT/.env" ]; then
+  log "no .env in $REPO_ROOT - cannot tell which project this unit owns; not restarting"
+  exit 1
+fi
 # shellcheck disable=SC1091
 { set -a; . "$REPO_ROOT/.env"; set +a; } 2>/dev/null || true
-PROJECT=${AEGIS_DEV_PROJECT:-aegis-dev}
+PROJECT=${AEGIS_DEV_PROJECT:-}
+if [ -z "$PROJECT" ]; then
+  log ".env does not set AEGIS_DEV_PROJECT; not restarting"
+  exit 1
+fi
 
 problems=()
 
