@@ -312,6 +312,8 @@ def load_run(run_id: str, *, create: bool = False, mode: str = "pilot", hours: f
         "live_campaigns": live,
         "live_spend_cap_usd": workload.LIVE_SPEND_CAP_USD,
         "commit": commit,
+        "freeze_commit": os.environ.get("SOAK_FREEZE_COMMIT", "") or commit,
+        "harness_delta": bool(os.environ.get("SOAK_FREEZE_COMMIT")),
         "commit_dirty": bool(_git("status", "--porcelain")),
         "workload_sha256": workload.fingerprint(),
         "workload_version": workload.RUN_VERSION,
@@ -569,6 +571,10 @@ def bulk_loop(run: Run, conn: Any) -> None:
             for drill in due_drills:
                 _run_drill(run, conn, drill)
             next_check = 0.0
+        try:
+            _record_wait_reasons(run, conn)
+        except Exception as error:  # noqa: BLE001
+            run.log(f"wait-reason capture failed: {type(error).__name__}: {error}")
         if now >= next_reap:
             next_reap = now + REAP_SECONDS
             try:
@@ -631,6 +637,52 @@ def bulk_loop(run: Run, conn: Any) -> None:
             render_report(run, conn)
         _sleep(POLL_SECONDS)
     _drain(run, conn)
+
+
+def _record_wait_reasons(run: Run, conn: Any) -> None:
+    """Capture every QUEUED job with a wait reason and compare it with the API at that moment.
+
+    The reason is cleared when the job is claimed, so a 5-minute check round can miss it. The
+    scheduler writes `wait_reason` for a job whose predecessor is still running or failed; the
+    drivers' drills (a SIGKILL while a job is in flight) are the deliberate case that produces one.
+    """
+    found = conn.execute(
+        "WITH soak AS (SELECT campaign_id FROM aegis.campaign"
+        "              WHERE labels->>'soak_run' = %s)"
+        " SELECT j.job_id::text AS job_id, j.wait_reason"
+        "   FROM aegis.scan_job j JOIN soak c USING (campaign_id)"
+        "  WHERE j.status = 'QUEUED' AND j.wait_reason IS NOT NULL",
+        [run.run_id],
+    ).fetchall()
+    recorded = run.state.setdefault("wait_reasons", {"captured": 0, "api_matches": 0, "items": []})
+    seen = {item["job_id"] for item in recorded.get("items", [])}
+    for row in found:
+        job_id = str(row["job_id"])
+        if job_id in seen:
+            continue
+        reason = dict(row["wait_reason"] or {})
+        match = False
+        detail = ""
+        try:
+            body = support.api("GET", f"/api/v2/jobs/{job_id}", token=support.operator_token())
+            api_reason = body.get("wait_reason") if isinstance(body, dict) else None
+            match = isinstance(api_reason, dict) and str(api_reason.get("code")) == str(
+                reason.get("code")
+            )
+            if not match:
+                detail = f"api={json.dumps(api_reason, default=str)[:120]}"
+        except Exception as error:  # noqa: BLE001 - recorded, not fatal
+            detail = f"{type(error).__name__}: {error}"[:200]
+        recorded["captured"] = int(recorded.get("captured", 0)) + 1
+        recorded["api_matches"] = int(recorded.get("api_matches", 0)) + (1 if match else 0)
+        recorded.setdefault("items", []).append(
+            {"at": _iso(), "job_id": job_id, "code": reason.get("code"),
+             "api_matches": match, "detail": detail}
+        )
+        run.save_state()
+        run.append("wait-reasons.jsonl", recorded["items"][-1])
+        if not match:
+            run.log(f"WAIT REASON MISMATCH {job_id}: {reason.get('code')} {detail}")
 
 
 def _next_index(all_campaigns: Mapping[str, Any]) -> int:
@@ -711,6 +763,24 @@ def _drain(run: Run, conn: Any) -> None:
 # --- drills ------------------------------------------------------------------------------
 
 
+def _wait_for_work_in_flight(conn: Any, run_id: str, timeout: float = 300.0) -> int:
+    """Wait until at least one job of this run is in the runner's hands; return how many."""
+    deadline = _now() + timeout
+    while _now() < deadline and not _stopping():
+        count = _run_sql(
+            conn,
+            "WITH soak AS (SELECT campaign_id FROM aegis.campaign"
+            "              WHERE labels->>'soak_run' = %s)"
+            " SELECT count(*) AS n FROM aegis.scan_job j JOIN soak c USING (campaign_id)"
+            "  WHERE j.status IN ('DISPATCHED','RUNNING','COLLECTING')",
+            (run_id,),
+        )
+        if int(count.get("n") or 0) > 0:
+            return int(count["n"])
+        _sleep(2.0)
+    return 0
+
+
 def _run_drill(run: Run, conn: Any, drill: dict[str, Any]) -> None:
     component = str(drill["component"])
     pid_file = support.STATE_DIR / f"{component}.pid"
@@ -718,11 +788,15 @@ def _run_drill(run: Run, conn: Any, drill: dict[str, Any]) -> None:
         "at": _iso(), "component": component, "kind": "SIGKILL + watchdog restart",
         "pid": None, "recovered_after_s": None, "ok": False, "detail": "",
     }
+    in_flight = _wait_for_work_in_flight(conn, run.run_id)
+    row["in_flight_jobs"] = in_flight
+    if not in_flight:
+        run.log("drill: no job in flight after 300 s; the drill still runs (idle kill)")
     try:
         pid = int(pid_file.read_text(encoding="utf-8").strip())
         os.kill(pid, signal.SIGKILL)
         row["pid"] = pid
-        run.log(f"drill: SIGKILL {component} pid {pid}")
+        run.log(f"drill: SIGKILL {component} pid {pid} ({in_flight} job(s) in flight)")
     except Exception as error:  # noqa: BLE001
         row["detail"] = f"kill failed: {type(error).__name__}: {error}"
     started = _now()
@@ -752,7 +826,11 @@ def _run_drill(run: Run, conn: Any, drill: dict[str, Any]) -> None:
 
 def run_check_round(run: Run, conn: Any) -> list[checks_module.Check]:
     """One read-only round; a failure is a violation only when it repeats (restart windows)."""
-    context = checks_module.Context(run_id=run.run_id, live=run.manifest.get("phase") == "live")
+    context = checks_module.Context(
+        run_id=run.run_id,
+        live=run.manifest.get("phase") == "live",
+        recorded={"wait_reasons": dict(run.state.get("wait_reasons") or {})},
+    )
     collected = checks_module.run_checks(conn, context)
     counters = _counters(conn, run.run_id)
     run.state["last_check_at"] = _now()
