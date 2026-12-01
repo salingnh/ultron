@@ -25,10 +25,19 @@ mkdir -p "$STATE_DIR"
 
 log() { printf '%s soak-watchdog: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" | tee -a "$LOG" >&2; }
 
-# `.env` supplies the project name and image pins, exactly as it does for run-local.
+# `.env` supplies the project name, exactly as it does for run-local. No default: a guessed project
+# would point the liveness check at another checkout's containers (2026-11-30, item 120).
+if [ ! -f "$REPO_ROOT/.env" ]; then
+  log "no .env in $REPO_ROOT - cannot tell which project this unit owns; not restarting"
+  exit 1
+fi
 # shellcheck disable=SC1091
 { set -a; . "$REPO_ROOT/.env"; set +a; } 2>/dev/null || true
-PROJECT=${AEGIS_DEV_PROJECT:-aegis-dev}
+PROJECT=${AEGIS_DEV_PROJECT:-}
+if [ -z "$PROJECT" ]; then
+  log ".env does not set AEGIS_DEV_PROJECT; not restarting"
+  exit 1
+fi
 
 problems=()
 
@@ -63,6 +72,25 @@ if [ ${#problems[@]} -eq 0 ]; then
 fi
 
 log "problems: ${problems[*]}"
+
+# An intentional restart (the driver's live->bulk flip, a drill that restarts the unit, a host boot)
+# is not a crash: the pid files are stale while the unit is `activating`/`auto-restart`, so a sweep
+# that hits that window must record the problems and do nothing. 2026-11-30T14:09:13Z is exactly
+# that: a deliberate `systemctl restart` was in flight and the watchdog restarted it again.
+unit_state=$(systemctl --user is-active "$UNIT" 2>/dev/null || true)
+if [ "$unit_state" != active ]; then
+  log "unit $UNIT is $unit_state - not a recovery, no restart"
+  exit 0
+fi
+started=$(systemctl --user show "$UNIT" -p ActiveEnterTimestampMonotonic --value 2>/dev/null || true)
+now_mono=$(awk '{print int($1 * 1000000)}' /proc/uptime)
+if [ -n "$started" ] && [ "$started" -gt 0 ] 2>/dev/null; then
+  age_us=$((now_mono - started))
+  if [ "$age_us" -lt 180000000 ]; then
+    log "unit $UNIT started $((age_us / 1000000))s ago - startup window, no restart"
+    exit 0
+  fi
+fi
 
 now=$(date +%s)
 cutoff=$((now - WINDOW_SECONDS))

@@ -7,9 +7,12 @@
 # The containers are started by run-local detached from this session (scripts/lib/stack.sh, item 97)
 # and therefore survive a unit restart; a host reboot recreates them because `dev-up` is idempotent.
 #
-# Memory ceilings: deploy/dev/compose.yaml declares none, and `podman update` is lost when a
-# container is recreated, so they are re-applied on every start. A failed cap is reported by the
-# watchdog/checks, never silently ignored here (the command's own error goes to the journal).
+# Memory ceilings: the unit's own cgroup bounds the six app processes, but the four compose
+# containers run in their own pod/units and compose declares no limit. `podman update --memory` on a
+# container that belongs to a pod silently leaves `HostConfig.Memory` at 0 (measured on this host:
+# exit 0, value unchanged), and `podman pod update` does not exist, so a per-container loop here
+# would only *look* like a cap. A hard container cap needs a compose change (deploy/dev) - a
+# separate item - so this script applies none and C13 records the host/container memory instead.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -21,19 +24,25 @@ if [ ! -x .venv/bin/uvicorn ]; then
   exit 1
 fi
 
-make --no-print-directory run-local
+# The project name comes from this checkout's .env, exactly as run-local reads it. Never default it:
+# a guessed name would point every project-scoped command at another checkout's stack.
+if [ ! -f .env ]; then
+  printf '[soak] error: .env is missing in %s: run make dev-up once\n' "$REPO_ROOT" >&2
+  exit 1
+fi
+# shellcheck disable=SC1091
+PROJECT=$(
+  set -a
+  # Only read the one value; sourcing .env would also import model settings the unit owns.
+  sed -n 's/^AEGIS_DEV_PROJECT=//p' .env | head -n 1
+)
+if [ -z "$PROJECT" ]; then
+  printf '[soak] error: .env does not set AEGIS_DEV_PROJECT (a task-named project is required)\n' >&2
+  exit 1
+fi
+printf '[soak] project %s\n' "$PROJECT"
 
-PROJECT=${AEGIS_DEV_PROJECT:-aegis-dev}
-for pair in pg:3g neo4j:4g seaweedfs:2g temporal:2g; do
-  name=${pair%%:*}
-  limit=${pair##*:}
-  container="$PROJECT-$name"
-  if podman container exists "$container" >/dev/null 2>&1; then
-    if ! podman update --memory "$limit" "$container" >/dev/null 2>&1; then
-      printf '[soak] warn: could not cap %s at %s\n' "$container" "$limit" >&2
-    fi
-  fi
-done
+make --no-print-directory run-local
 
 # Keep the cgroup (and every daemon in it) open until systemd stops or restarts the unit.
 exec sleep infinity

@@ -63,8 +63,9 @@ class Context:
     run_id: str
     live: bool = False
     repo: Path = support.REPO
-    #: Names of the four dev containers, derived from the project.
-    project: str = field(default_factory=lambda: os.environ.get("AEGIS_DEV_PROJECT", "aegis-dev"))
+    #: Names of the four dev containers, derived from the stack's own project. Empty when the
+    #: environment does not name it: C13 reports that instead of probing another checkout's names.
+    project: str = field(default_factory=lambda: os.environ.get("AEGIS_DEV_PROJECT", ""))
     recorded: dict[str, Any] = field(default_factory=dict)
 
 
@@ -747,7 +748,11 @@ def c13_stack_health(conn: Any, context: Context) -> list[Check]:
     components = support.components()
     dead = [f"{item.name}: {item.problem}" for item in components if not item.alive]
     containers: dict[str, str] = {}
-    for name in ("pg", "neo4j", "seaweedfs", "temporal"):
+    if not context.project:
+        problems_project = ["AEGIS_DEV_PROJECT is not set: container liveness was not checked"]
+    else:
+        problems_project = []
+    for name in ("pg", "neo4j", "seaweedfs", "temporal") if context.project else ():
         container = f"{context.project}-{name}"
         running = _podman("inspect", "--format", "{{.State.Running}} {{.State.Pid}}", container)
         state, _, pid = running.partition(" ")
@@ -766,7 +771,7 @@ def c13_stack_health(conn: Any, context: Context) -> list[Check]:
     meminfo = _meminfo()
     load = os.getloadavg()[0] if hasattr(os, "getloadavg") else 0.0
     cpus = os.cpu_count() or 1
-    problems: list[str] = list(dead) + [
+    problems: list[str] = list(dead) + problems_project + [
         f"{name}: {state}" for name, state in containers.items() if state != "alive"
     ]
     if "error" in healthz:
