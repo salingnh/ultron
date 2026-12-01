@@ -611,19 +611,23 @@ def c11_graph_and_projection(conn: Any, context: Context) -> list[Check]:
     pg_edges = _n(
         conn, "SELECT count(*) AS n FROM aegis.relationship WHERE valid_to IS NULL"
     )
-    graph_assets = _graph_count("MATCH (a:Asset) RETURN count(a) AS n")
     types = ", ".join(f"'{name}'" for name in RELATIONSHIP_EDGE_TYPES)
-    graph_edges = _graph_count(
+    graph_assets, assets_error = _graph_count("MATCH (a:Asset) RETURN count(a) AS n")
+    graph_edges, edges_error = _graph_count(
         f"MATCH ()-[r]->() WHERE type(r) IN [{types}] RETURN count(r) AS n"
     )
     pg_findings = _n(conn, "SELECT count(*) AS n FROM aegis.finding")
-    graph_findings = _graph_count("MATCH ()-[r:HAS_FINDING]->() RETURN count(r) AS n")
+    graph_findings, findings_error = _graph_count(
+        "MATCH ()-[r:HAS_FINDING]->() RETURN count(r) AS n"
+    )
+    graph_error = assets_error or edges_error or findings_error
     # Exact equality is only meaningful once the projector reached the head: while it has work
     # left, `lag` itself is the measurement (the first check round of a fresh stack is one batch
     # behind and that is not a mismatch).
     caught_up = lag == 0
     ok = (
-        lag is not None
+        graph_error is None
+        and lag is not None
         and lag <= PROJECTOR_LAG_LIMIT
         and (
             not caught_up
@@ -652,16 +656,18 @@ def c11_graph_and_projection(conn: Any, context: Context) -> list[Check]:
                 "graph_has_finding": graph_findings,
             },
             f"lag <= {PROJECTOR_LAG_LIMIT}, assets/edges/findings equal",
+            "" if graph_error is None else f"graph read failed: {graph_error}"[:300],
         )
     ]
 
 
-def _graph_count(cypher: str) -> int:
+def _graph_count(cypher: str) -> tuple[int, str | None]:
+    """One graph count and, when the read failed, why (a -1 with no reason is not evidence)."""
     try:
         rows = support.neo4j_query(cypher)
-    except Exception:  # noqa: BLE001 - a graph that cannot be read is a mismatch, not a crash
-        return -1
-    return int(rows[0]["n"]) if rows else 0
+    except Exception as error:  # noqa: BLE001 - a graph that cannot be read is a mismatch
+        return -1, f"{type(error).__name__}: {error}"[:300]
+    return (int(rows[0]["n"]) if rows else 0), None
 
 
 # --- C12: honesty canaries ---------------------------------------------------------------

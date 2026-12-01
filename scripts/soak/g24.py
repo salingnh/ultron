@@ -802,21 +802,22 @@ def _verdict(run: Run, conn: Any) -> dict[str, Any]:
         "jobs": counters["jobs"],
         "cost_usd": counters["cost_usd"],
         "model_calls": counters["model_calls"],
-        "check_failures": sorted({item["id"] for item in failed} | {
-            str(item["id"]) for item in violations
-        }),
+        "check_failures": sorted({str(item["id"]) for item in violations}),
+        "final_round_failures": sorted({item["id"] for item in failed}),
         "canaries": canary_value,
         "drills": run.manifest.get("drills") or [],
         "commit": run.manifest.get("commit"),
         "workload_sha256": run.manifest.get("workload_sha256"),
     }
     verdict["violations"] = violations
+    # A check that failed once is not a violation (the streak rule needs two consecutive rounds):
+    # the verdict reads the persisted list, and `final_round_failures` keeps the last round visible.
     if run.manifest.get("mode") == "pilot":
-        verdict["verdict"] = "pass" if (not failed and not violations) else "fail"
+        verdict["verdict"] = "pass" if not violations else "fail"
         verdict["note"] = "pilot: the step gate is reported, not required"
     else:
         verdict["verdict"] = (
-            "pass" if (not failed and not violations and steps_ok and window_ok) else "fail"
+            "pass" if (not violations and steps_ok and window_ok) else "fail"
         )
     return verdict
 
