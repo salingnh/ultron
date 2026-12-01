@@ -17,7 +17,7 @@ import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -188,18 +188,68 @@ def c0_counters(conn: Any, context: Context) -> list[Check]:
 # --- C1: duplicate work -----------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class JobRow:
+    """One `scan_job` row as C1 needs it: identity, grouping and the signed target list."""
+
+    job_id: str
+    campaign_id: str
+    capability: str
+    provider: str
+    status: str
+    targets: tuple[str, ...]
+
+
+#: A job that can still be a duplicate: failed/cancelled work may be retried, and a transient state
+#: (VALIDATING/DISPATCHED/COLLECTING) is the same attempt moving.
+DUPLICATE_CAPABLE_STATUSES = frozenset({"QUEUED", "RUNNING", "SUCCEEDED"})
+
+
+def overlapping_job_pairs(rows: Iterable[JobRow]) -> list[tuple[str, str]]:
+    """Two non-failed jobs of one campaign/capability/provider that share at least one target.
+
+    The 2026-12-01 C1 violation was a false positive: the live model ran naabu, fingerprintx and
+    httpx twice in one campaign, each on *disjoint* targets (an incremental scan), and the old rule
+    counted any repeat of a capability as a duplicate. A duplicate is the same work twice, so the
+    target sets must intersect; two providers of one capability (`vuln.scan_artifact`) and a retry
+    after a failure are different work by design.
+    """
+    groups: dict[tuple[str, str, str], list[JobRow]] = {}
+    for row in rows:
+        if row.status not in DUPLICATE_CAPABLE_STATUSES:
+            continue
+        groups.setdefault((row.campaign_id, row.capability, row.provider), []).append(row)
+    pairs: list[tuple[str, str]] = []
+    for group in groups.values():
+        for index, first in enumerate(group):
+            first_targets = set(first.targets)
+            for second in group[index + 1:]:
+                if first_targets & set(second.targets):
+                    pairs.append((first.job_id, second.job_id))
+    return pairs
+
+
 def c1_duplicate_jobs(conn: Any, context: Context) -> list[Check]:
-    """C1 no duplicate job for the same work in one campaign."""
-    groups = _n(
-        conn,
-        _run_campaigns()
-        + " SELECT count(*) AS n FROM ("
-        " SELECT j.campaign_id, j.capability, j.provider"
-        " FROM soak c JOIN aegis.scan_job j USING (campaign_id)"
-        " WHERE c.canary <> 'missing-input'"
-        " GROUP BY 1,2,3 HAVING count(*) > 1) d",
-        context.run_id,
-    )
+    """C1 no duplicate campaign/job, no duplicate fingerprint/asset, no overlapping work."""
+    job_rows = [
+        JobRow(
+            job_id=str(row["job_id"]),
+            campaign_id=str(row["campaign_id"]),
+            capability=str(row["capability"]),
+            provider=str(row["provider"]),
+            status=str(row["status"]),
+            targets=tuple(str(target) for target in (row["targets"] or ())),
+        )
+        for row in support.rows(
+            conn,
+            _run_campaigns()
+            + " SELECT j.job_id, j.campaign_id, j.capability, j.provider, j.status, j.targets"
+            " FROM soak c JOIN aegis.scan_job j USING (campaign_id)",
+            (context.run_id,),
+        )
+    ]
+    overlaps = overlapping_job_pairs(job_rows)
+    overlapping_campaigns = {pair[0] for pair in overlaps}
     fingerprints = _n(
         conn,
         "SELECT count(*) AS n FROM ("
@@ -217,15 +267,28 @@ def c1_duplicate_jobs(conn: Any, context: Context) -> list[Check]:
         " WHERE labels->>'soak_run' = %s GROUP BY 1 HAVING count(*) > 1) d",
         context.run_id,
     )
-    ok = groups == 0 and fingerprints == 0 and assets == 0 and campaigns == 0
+    ok = (
+        not overlaps
+        and fingerprints == 0
+        and assets == 0
+        and campaigns == 0
+    )
     return [
         Check(
             "C1",
-            "no duplicate campaign/job (per capability), no duplicate fingerprint or asset key",
+            "no duplicate campaign/job (overlapping targets), no duplicate fingerprint/asset",
             ok,
-            {"duplicate_campaign_indexes": campaigns, "campaign_capability_groups": groups,
-             "fingerprint_groups": fingerprints, "asset_key_groups": assets},
-            "0 / 0 / 0 / 0",
+            {
+                "overlapping_job_pairs": len(overlaps),
+                "overlapping_campaigns": len(overlapping_campaigns),
+                "overlapping_examples": [
+                    {"first": pair[0], "second": pair[1]} for pair in overlaps[:5]
+                ],
+                "duplicate_campaign_indexes": campaigns,
+                "fingerprint_groups": fingerprints,
+                "asset_key_groups": assets,
+            },
+            "0 pairs; 0 / 0 / 0",
         )
     ]
 
