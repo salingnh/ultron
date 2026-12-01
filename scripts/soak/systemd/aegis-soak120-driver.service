@@ -10,7 +10,10 @@ Type=simple
 WorkingDirectory=@REPO@
 EnvironmentFile=@REPO@/.local/soak120/driver.env
 ExecStart=@REPO@/scripts/soak/run-driver.sh
-Restart=always
+# on-failure, not always: the driver exits 0 when its window is over and the unit must then stay
+# inactive. `always` restarted it every ~20 s for 21 minutes after the pilot's window closed, each
+# start running another check round (65 rounds, one transient Neo4j read, verdict flipped to fail).
+Restart=on-failure
 RestartSec=10
 MemoryMax=2G
 TasksMax=256
