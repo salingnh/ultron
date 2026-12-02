@@ -75,6 +75,11 @@ class CampaignRunInput:
     #: across Continue-As-New so a pending pass is not lost when the run rolls over; a worst case of
     #: one extra idempotent pass is harmless, and finalize is the catch-up either way.
     findings_dirty: bool = False
+    #: Item 133: the stop reason a session proposed while its own queued jobs were still draining.
+    #: Planning has ended (no further session starts) but execution has not: the loop keeps
+    #: dispatching the stop's queued jobs and finalizes with this reason once none is left. Carried
+    #: across Continue-As-New so a rollover during the drain does not lose the reason.
+    proposed_stop: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +165,11 @@ class DispatchPlan:
     pending: tuple[str, ...] = ()
     #: Jobs left QUEUED with a committed `wait_reason`.
     waiting: tuple[BlockedJob, ...] = ()
+    #: Item 133: QUEUED jobs that can never be dispatched because a transitive predecessor is
+    #: FAILED/CANCELLED. They are still `pending` (non-terminal) so finalize reports them, but a
+    #: stopped campaign must not wait for work that can never run: the drain ends when every
+    #: remaining non-terminal job is in this set.
+    blocked_forever: tuple[str, ...] = ()
     queued: int = 0
     in_flight: int = 0
     #: Set when the workflow must stop: campaign terminal, duration budget, ...

@@ -112,6 +112,34 @@ SELECT count(*) AS count
    AND s.created_at > %s
 """
 
+#: Item 133: QUEUED jobs that cannot run because a predecessor (at any depth) is FAILED/CANCELLED.
+#:
+#: The dependency gate keeps a dependent job QUEUED forever when its predecessor did not succeed
+#: (`DEPENDENCY_FAILED` for a direct predecessor, `DEPENDENCY_PENDING` further down a chain), and a
+#: stopped campaign must not wait for a job that can never start. The recursion follows
+#: `depends_on_job_id` from every failed/cancelled job, so a chain A(failed) -> B -> C marks both B
+#: and C, and a job reopened as generation+1 (status no longer FAILED) drops out on the next tick.
+_BLOCKED_FOREVER_SQL = """
+WITH RECURSIVE blocked(job_id) AS (
+    SELECT d.job_id
+      FROM job_dependency d
+      JOIN scan_job p ON p.job_id = d.depends_on_job_id
+     WHERE d.campaign_id = %s
+       AND p.status IN ('FAILED', 'CANCELLED')
+    UNION
+    SELECT d.job_id
+      FROM job_dependency d
+      JOIN blocked b ON b.job_id = d.depends_on_job_id
+     WHERE d.campaign_id = %s
+)
+SELECT DISTINCT j.job_id
+  FROM scan_job j
+  JOIN blocked b ON b.job_id = j.job_id
+ WHERE j.campaign_id = %s
+   AND j.status = 'QUEUED'
+ ORDER BY j.job_id
+"""
+
 
 class SchedulerError(RuntimeError):
     """The campaign does not exist or its row cannot be scheduled."""
@@ -212,12 +240,14 @@ class PostgresScheduler:
             queue = _rows(conn, _QUEUE_SQL, (campaign_id,))
             in_flight = self._in_flight(conn, campaign_id)
             pending = self._pending(conn, campaign_id)
+            blocked_forever = self._blocked_forever(conn, campaign_id) if queue else ()
 
             if status in TERMINAL_STATUSES:
                 return DispatchPlan(
                     campaign_id=campaign_id,
                     status=status,
                     pending=pending,
+                    blocked_forever=blocked_forever,
                     queued=len(queue),
                     in_flight=in_flight,
                     stop=f"campaign_{status.lower()}",
@@ -246,6 +276,7 @@ class PostgresScheduler:
                     status=status,
                     paused=True,
                     pending=pending,
+                    blocked_forever=blocked_forever,
                     waiting=tuple(waiting + blocked),
                     queued=len(queue),
                     in_flight=in_flight,
@@ -258,6 +289,7 @@ class PostgresScheduler:
                     campaign_id=campaign_id,
                     status=status,
                     pending=pending,
+                    blocked_forever=blocked_forever,
                     waiting=tuple(waiting + blocked),
                     queued=len(queue),
                     in_flight=in_flight,
@@ -312,6 +344,7 @@ class PostgresScheduler:
                 status=status,
                 claimed=tuple(claimed),
                 pending=tuple(sorted(set(pending) | set(claimed))),
+                blocked_forever=blocked_forever,
                 waiting=tuple(waiting),
                 queued=len(queue),
                 in_flight=in_flight + len(claimed),
@@ -382,6 +415,11 @@ class PostgresScheduler:
     def _in_flight(self, conn: psycopg.Connection[Any], campaign_id: str) -> int:
         row = _row(conn, _IN_FLIGHT_SQL, (campaign_id, list(IN_FLIGHT_STATUSES)))
         return int(row["count"]) if row is not None else 0
+
+    def _blocked_forever(self, conn: psycopg.Connection[Any], campaign_id: str) -> tuple[str, ...]:
+        """QUEUED jobs with a FAILED/CANCELLED predecessor at any depth (item 133)."""
+        rows = _rows(conn, _BLOCKED_FOREVER_SQL, (campaign_id, campaign_id, campaign_id))
+        return tuple(str(row["job_id"]) for row in rows)
 
     def _dispatched_last_minute(
         self, conn: psycopg.Connection[Any], campaign_id: str, moment: datetime

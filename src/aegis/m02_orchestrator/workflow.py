@@ -67,6 +67,11 @@ SESSION_ACTIVITY = "run_agent_session"
 #: `produce_findings` command is skipped - the committed replay fixture stays deterministic without
 #: being regenerated. New runs record the marker and run the pass.
 INCREMENTAL_FINDINGS_PATCH = "item87-incremental-findings"
+#: Item 133: the patch marker that gates draining a session stop. Before this change a session's
+#: stop reason completed the campaign immediately, abandoning the jobs that same session proposed;
+#: a pre-change history replays through the old immediate-complete path (no marker, no new
+#: commands), a new run records the marker and drains.
+DRAIN_AFTER_STOP_PATCH = "item133-drain-after-stop"
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,6 +127,9 @@ class CampaignWorkflow:
         self._wake = 0
         self._session_task: asyncio.Task[Any] | None = None
         self._stop_reason: str | None = None
+        #: Item 133: a session stopped planning while its queued jobs still drain. Set once; the
+        #: loop dispatches until no non-terminal job is left, then finalizes with this reason.
+        self._proposed_stop: str | None = None
         #: Item 87: a SUCCEEDED job completed and its finding pass has not run yet. Set by the
         #: `job_completed` signal, cleared once `produce_findings` runs; carried across
         #: Continue-As-New so a pending pass survives a run rollover.
@@ -194,6 +202,7 @@ class CampaignWorkflow:
         self._idle_cycles = inp.idle_cycles
         self._last_revision = inp.last_revision
         self._findings_dirty = inp.findings_dirty
+        self._proposed_stop = inp.proposed_stop
 
         snapshot: CampaignSnapshot = await workflow.execute_activity(
             load_campaign,
@@ -240,6 +249,16 @@ class CampaignWorkflow:
 
             await self._produce_findings_if_dirty(inp)
 
+            if self._proposed_stop is not None:
+                # Item 133: planning ended, execution did not. The approved jobs the stopping
+                # session queued still dispatch under the normal gates; finalize runs only when no
+                # job can still make progress (jobs blocked behind a failed predecessor can never
+                # start, so they are finalize's incomplete set, not something to wait for).
+                if self._drained(plan):
+                    return await self._complete(inp, self._proposed_stop)
+                await self._wait_for_change(inp.tick_seconds)
+                continue
+
             if plan.claimed:
                 await self._wait_for_change(inp.tick_seconds)
                 continue
@@ -252,7 +271,11 @@ class CampaignWorkflow:
             if outcome is None:  # cancelled mid-session; the loop top handles the cancel
                 continue
             if outcome.stop_reason is not None:
-                return await self._complete(inp, outcome.stop_reason)
+                if not self._stop_after_drain():
+                    return await self._complete(inp, outcome.stop_reason)
+                self._stop_reason = outcome.stop_reason
+                self._proposed_stop = outcome.stop_reason
+                continue
             self._cursor = outcome.cursor
             self._cycle += 1
             self._idle_cycles = self._idle_cycles + 1 if outcome.idle else 0
@@ -264,7 +287,11 @@ class CampaignWorkflow:
                 self._state = "PAUSED"
                 continue
             if self._cycle >= inp.max_cycles:
-                return await self._complete(inp, "max_cycles")
+                if not self._stop_after_drain():
+                    return await self._complete(inp, "max_cycles")
+                self._stop_reason = "max_cycles"
+                self._proposed_stop = "max_cycles"
+                continue
 
     # --- steps ---------------------------------------------------------------------------
     async def _run_session(self, inp: CampaignRunInput) -> SessionOutcome | None:
@@ -379,11 +406,13 @@ class CampaignWorkflow:
     async def _complete(self, inp: CampaignRunInput, proposed: str) -> CampaignOutcome:
         """End a campaign that the campaign itself decided to stop.
 
-        The discovery chain's last step runs here: `finalize_campaign` matches the campaign's
-        observed products against the current intel and verifies the coverage of its current job
-        results. Its reason is what the campaign records, so a scan that could not conclude its
-        surface ends `coverage_incomplete` - never `objective_met` - and a matcher failure ends
-        `matching_failed` instead of leaving a silent empty candidate list.
+        `proposed` is the stop the session (or the cycle cap) already recorded; item 133 means it
+        arrives only after the jobs that stop left behind have finished or can never run. The
+        discovery chain's last step runs here: `finalize_campaign` matches the campaign's observed
+        products against the current intel and verifies the coverage of its current job results.
+        Its reason is what the campaign records, so a scan that could not conclude its surface -
+        named unfinished work included - ends `coverage_incomplete`, never `objective_met`, and a
+        matcher failure ends `matching_failed` instead of leaving a silent empty candidate list.
         """
         final: FinalCampaign = await workflow.execute_activity(
             finalize_campaign,
@@ -432,10 +461,37 @@ class CampaignWorkflow:
 
     async def _wait_for_change(self, seconds: float) -> None:
         before = self._wake
-        await workflow.wait_condition(
-            lambda: self._wake != before or self._cancel_requested or self._paused,
-            timeout=timedelta(seconds=max(0.01, seconds)),
-        )
+        try:
+            await workflow.wait_condition(
+                lambda: self._wake != before or self._cancel_requested or self._paused,
+                timeout=timedelta(seconds=max(0.01, seconds)),
+            )
+        except TimeoutError:
+            # The tick elapsed with no signal: the caller re-reads the gates. This is normal
+            # control flow, not an error - `TimeoutError` is a workflow failure exception in the
+            # Temporal SDK, so letting it escape failed the campaign on its first idle tick
+            # (`_wait_for_change` is the only place a workflow timer is armed; the live tests that
+            # acted on a signal within the tick never exposed it). Item 133 depends on it: the
+            # drain after a stop is a series of ticks while the approved jobs finish.
+            pass
+
+    def _stop_after_drain(self) -> bool:
+        """Item 133: does this run drain a session stop instead of completing at once?
+
+        The patch gate keeps a pre-change history replayable: it carries no marker, so replay takes
+        the old immediate-complete path and issues no command the recorded history does not have.
+        """
+        return workflow.patched(DRAIN_AFTER_STOP_PATCH)
+
+    @staticmethod
+    def _drained(plan: DispatchPlan) -> bool:
+        """True when no remaining job can still run (item 133).
+
+        `pending` is every non-terminal job; a job blocked behind a failed/cancelled predecessor is
+        marked `blocked_forever` by the scheduler and can never dispatch, so it is part of
+        finalize's incomplete set rather than something the drain waits for.
+        """
+        return not (set(plan.pending) - set(plan.blocked_forever))
 
     def _continue_as_new_if_needed(self, inp: CampaignRunInput) -> None:
         advanced = self._cycle > self._start_cycle
@@ -456,6 +512,7 @@ class CampaignWorkflow:
                 idle_cycles=self._idle_cycles,
                 last_revision=self._last_revision,
                 findings_dirty=self._findings_dirty,
+                proposed_stop=self._proposed_stop,
             )
         )
 

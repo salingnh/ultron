@@ -43,10 +43,16 @@ disagree with the map the model saw. A service whose job FAILED/CANCELLED is not
 that is the existing incomplete-coverage path - and the model's own text is never a recorded
 reason (only platform job outcomes are).
 
+Item 133 adds the unfinished-job floor: a job that is not terminal at all (`QUEUED`, `VALIDATING`,
+`DISPATCHED`, `RUNNING`, `COLLECTING`) covered nothing, so it is a hole exactly like a failed one.
+The workflow drains a session stop first (no further planning, the approved jobs still run), so at
+finalize this usually means work that could never start - a job queued behind a failed or
+cancelled predecessor - or a direct caller that reached `finalize` without the workflow.
+
 **Verdict precedence** (only an `objective_met` proposal is ever downgraded; any other proposed
 stop keeps its own name and carries the notes). When notes were raised the first that applies wins:
-`coverage_incomplete` (a failed/cancelled job, an incomplete result, a truncated context, or an
-open service never fingerprinted/probed) →
+`coverage_incomplete` (a failed/cancelled/unfinished job, an incomplete result, a truncated
+context, or an open service never fingerprinted/probed) →
 `matching_failed` (the matcher raised) → `findings_failed` (the finding producer raised). When no
 note was raised, `no_evidence` is the floor: an `objective_met` with no `SUCCEEDED` job and no
 observation is downgraded even though the matcher and finding producer ran cleanly - they simply
@@ -103,18 +109,24 @@ CONTEXT_TRUNCATED = "CONTEXT_TRUNCATED"
 
 #: The campaign's jobs that leave a hole in its surface, by *current* state.
 #:
-#: Two kinds of hole, one query, because the verdict is about the campaign and not about why a job
-#: is missing:
+#: Three kinds of hole, one query, because the verdict is about the campaign and not about why a
+#: job is missing:
 #:
 #:   * a current result that reports incomplete coverage (`complete = false`) - the paced/denied
 #:     scan, a partial collection;
 #:   * a scan job whose current state is `FAILED` or `CANCELLED` - it produced no result at all
 #:     (timeout, resource limit, policy refusal, operator cancel). Before this, the campaign could
-#:     claim `objective_met` while its only port scan had failed: review round 1, item 83.
+#:     claim `objective_met` while its only port scan had failed: review round 1, item 83;
+#:   * a job that is not terminal at all (`QUEUED`, `VALIDATING`, `DISPATCHED`, `RUNNING`,
+#:     `COLLECTING`) - item 133: a stop used to complete the campaign while the jobs its own
+#:     session had just proposed were still QUEUED, and those jobs never ran and never appeared in
+#:     the verdict. The workflow now drains them first; this read is the floor under it (a job
+#:     blocked behind a failed predecessor can never run, and a direct `finalize` call must still
+#:     report it).
 #:
 #: "Current" is what makes a re-run count: a job is reopened as generation+1 in the *same* row and
 #: its result columns are cleared, so a job that failed and then succeeded is `SUCCEEDED` with its
-#: new envelope and drops out of both halves. `scan_job_campaign_status` (0001) drives the read and
+#: new envelope and drops out of every half. `scan_job_campaign_status` (0001) drives the read and
 #: the envelope join is by primary key (one row per result).
 INCOMPLETE_COVERAGE_SQL = """
 SELECT j.job_id, j.capability, j.status, j.error->>'code' AS error_code, i.coverage
@@ -122,7 +134,7 @@ SELECT j.job_id, j.capability, j.status, j.error->>'code' AS error_code, i.cover
   LEFT JOIN ingestion_inbox i ON i.event_id = j.envelope_event_id
  WHERE j.campaign_id = %s
    AND (
-        j.status IN ('FAILED', 'CANCELLED')
+        j.status <> 'SUCCEEDED'
         OR (
             j.status = 'SUCCEEDED'
             AND i.coverage IS NOT NULL
@@ -173,7 +185,7 @@ def incomplete_jobs(connection: psycopg.Connection[Any], campaign_id: str) -> li
     The connection is M20's (`dict_row`, autocommit, `search_path = aegis, public`): the same one
     the matcher runs on, so the two reads of one activity see one snapshot of the campaign.
     `error_code` is the `error.v2` code of a failed job (`EXECUTION_TIMEOUT`, `RESOURCE_LIMIT`,
-    `POLICY_DENIED`, ...), the status text for a cancelled one.
+    `POLICY_DENIED`, ...), the status text for a cancelled or unfinished one.
     """
     rows = connection.execute(INCOMPLETE_COVERAGE_SQL, (campaign_id,)).fetchall()
     return [
@@ -206,8 +218,9 @@ def surface_gaps(connection: psycopg.Connection[Any], campaign_id: str) -> list[
     The definition is imported from `surface.py` (`services_missing_fingerprint` /
     `services_missing_probe`) and the inventory is the same `context.read_service_inventory` read
     M03 builds the bundle from, so finalize cannot disagree with the map the model saw. A service
-    whose job failed or is still running is NOT listed: the existing `INCOMPLETE_COVERAGE_SQL`
-    path already reports the failed/cancelled job, and a running job cannot reach finalize.
+    whose job failed, is still running, or is queued is NOT listed: the existing
+    `INCOMPLETE_COVERAGE_SQL` path already reports that job, and a service with a pending job is
+    not a "never targeted" gap.
     """
     services, _total = read_service_inventory(connection, campaign_id)
     keys = {str(service["key"]) for service in services_missing_fingerprint(services)}
@@ -230,6 +243,11 @@ def has_evidence(connection: psycopg.Connection[Any], campaign_id: str) -> bool:
 
 def _failed_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [row for row in rows if row["status"] in ("FAILED", "CANCELLED")]
+
+
+def _unfinished_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Jobs that were still not terminal when the campaign finalized (item 133)."""
+    return [row for row in rows if row["status"] not in ("SUCCEEDED", "FAILED", "CANCELLED")]
 
 
 def _coverage_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -393,6 +411,14 @@ def _notes(
         shown = ", ".join(f"{capability} {code}" for capability, code in groups[:5])
         more = "" if len(groups) <= 5 else f" and {len(groups) - 5} more"
         notes.append(f"{len(failed)} job(s) did not complete ({shown}{more})")
+    unfinished = _unfinished_rows(incomplete)
+    if unfinished:
+        shown = ", ".join(
+            sorted({f"{row['capability']} {row['status']}" for row in unfinished})[:5]
+        )
+        notes.append(
+            f"{len(unfinished)} job(s) were still not finished when the campaign stopped ({shown})"
+        )
     if gaps:
         shown = ", ".join(gaps[:5])
         more = "" if len(gaps) <= 5 else f" and {len(gaps) - 5} more"
@@ -417,11 +443,12 @@ def finalize(
 ) -> FinalCampaign:
     """Run the matcher, raise the findings, and turn the campaign's verified state into its reason.
 
-    `objective_met` is only kept when every current result reported complete coverage, no scan job
-    of the campaign is failed or cancelled, the matcher ran, and the finding producer ran. Any
-    other proposed reason (budget/step/cycle stop) keeps its own name and carries the notes, because
-    it already says why the campaign stopped. The `model` triple is the deployment's severity
-    model; it is `None` for a scripted deployment, where every assessment is UNRATED with a reason.
+    `objective_met` is only kept when every current result reported complete coverage, every scan
+    job of the campaign is terminal and SUCCEEDED, the matcher ran, and the finding producer ran.
+    Any other proposed reason (budget/step/cycle stop) keeps its own name and carries the notes,
+    because it already says why the campaign stopped - including the jobs that were still unfinished
+    or failed (item 133). The `model` triple is the deployment's severity model; it is `None` for a
+    scripted deployment, where every assessment is UNRATED with a reason.
     """
     incomplete = incomplete_jobs(connection, campaign_id)
     truncated = context_limitations(connection, campaign_id)
