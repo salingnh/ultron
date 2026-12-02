@@ -60,7 +60,7 @@ export const Layout: React.FC = () => {
             <span
               className="status-chip warning"
               style={{ fontSize: '11px', padding: '1px 6px' }}
-              title="Dữ liệu mock từ hợp đồng OpenAPI v2. Đặt VITE_USE_MOCK=false để nối backend thật"
+              title="Dữ liệu mock từ hợp đồng OpenAPI v2 (VITE_USE_MOCK=true). Bỏ biến này hoặc đặt VITE_USE_MOCK=false để nối backend thật"
             >
               MOCK MODE
             </span>

@@ -30,13 +30,22 @@ import type {
   VerificationRequest,
   ListVerificationsParams,
 } from './types';
-import { mockHandlers } from '../mock/handlers';
 import {
   recordCampaignEventId,
   subscribeToCampaignEvents,
   type SSEConnection,
   type SSEOptions,
 } from './sse';
+
+type MockHandlers = typeof import('../mock/handlers')['mockHandlers'];
+
+async function getMockHandlers(): Promise<MockHandlers> {
+  if (import.meta.env.VITE_USE_MOCK === 'true' || import.meta.env.MODE === 'test') {
+    const mod = await import('../mock/handlers');
+    return mod.mockHandlers;
+  }
+  throw new Error('Mock handlers are excluded from production builds unless VITE_USE_MOCK=true.');
+}
 
 export type { UiError };
 
@@ -238,7 +247,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 export const apiClient = {
   get isMock(): boolean {
     if (mockOverride !== null) return mockOverride;
-    return import.meta.env.VITE_USE_MOCK !== 'false';
+    return import.meta.env.VITE_USE_MOCK === 'true';
   },
 
   setMock(val: boolean | null) {
@@ -246,7 +255,7 @@ export const apiClient = {
   },
 
   async listCampaigns(params?: { cursor?: string; limit?: number; status?: CampaignStatus }) {
-    if (this.isMock) return mockHandlers.listCampaigns(params);
+    if (this.isMock) return (await getMockHandlers()).listCampaigns(params);
     const query = new URLSearchParams();
     if (params?.cursor) query.set('cursor', params.cursor);
     if (params?.limit) query.set('limit', String(params.limit));
@@ -256,7 +265,7 @@ export const apiClient = {
   },
 
   async getCampaign(id: string): Promise<Campaign> {
-    if (this.isMock) return mockHandlers.getCampaign(id);
+    if (this.isMock) return (await getMockHandlers()).getCampaign(id);
     return request<Campaign>(`/campaigns/${encodeURIComponent(id)}`);
   },
 
@@ -265,7 +274,7 @@ export const apiClient = {
     options?: { idempotencyKey?: string }
   ): Promise<CreateCampaignResponse> {
     const key = options?.idempotencyKey || generateIdempotencyKey();
-    if (this.isMock) return mockHandlers.createCampaign(payload, key);
+    if (this.isMock) return (await getMockHandlers()).createCampaign(payload, key);
     return request<CreateCampaignResponse>('/campaigns', {
       method: 'POST',
       headers: { 'Idempotency-Key': key },
@@ -279,7 +288,7 @@ export const apiClient = {
     options?: { idempotencyKey?: string }
   ): Promise<UpdateCampaignPolicyResponse> {
     const key = options?.idempotencyKey || generateIdempotencyKey();
-    if (this.isMock) return mockHandlers.updateCampaignPolicy(id, payload, key);
+    if (this.isMock) return (await getMockHandlers()).updateCampaignPolicy(id, payload, key);
     return request<UpdateCampaignPolicyResponse>(`/campaigns/${encodeURIComponent(id)}/policy`, {
       method: 'POST',
       headers: { 'Idempotency-Key': key },
@@ -288,7 +297,7 @@ export const apiClient = {
   },
 
   async pauseCampaign(id: string, reason?: string): Promise<Campaign> {
-    if (this.isMock) return mockHandlers.pauseCampaign(id, reason);
+    if (this.isMock) return (await getMockHandlers()).pauseCampaign(id, reason);
     return request<Campaign>(`/campaigns/${encodeURIComponent(id)}/pause`, {
       method: 'POST',
       body: JSON.stringify({ reason: reason || 'Tạm dừng tác chiến theo yêu cầu điều độ' }),
@@ -296,7 +305,7 @@ export const apiClient = {
   },
 
   async resumeCampaign(id: string, reason?: string): Promise<Campaign> {
-    if (this.isMock) return mockHandlers.resumeCampaign(id, reason);
+    if (this.isMock) return (await getMockHandlers()).resumeCampaign(id, reason);
     return request<Campaign>(`/campaigns/${encodeURIComponent(id)}/resume`, {
       method: 'POST',
       body: JSON.stringify({ reason: reason || 'Tiếp tục chiến dịch' }),
@@ -304,7 +313,7 @@ export const apiClient = {
   },
 
   async cancelCampaign(id: string, reason?: string): Promise<Campaign> {
-    if (this.isMock) return mockHandlers.cancelCampaign(id, reason);
+    if (this.isMock) return (await getMockHandlers()).cancelCampaign(id, reason);
     return request<Campaign>(`/campaigns/${encodeURIComponent(id)}/cancel`, {
       method: 'POST',
       body: JSON.stringify({ reason: reason || 'Hủy toàn bộ job và dừng chiến dịch' }),
@@ -312,12 +321,12 @@ export const apiClient = {
   },
 
   async getCampaignFlow(id: string): Promise<CampaignFlow> {
-    if (this.isMock) return mockHandlers.getCampaignFlow(id);
+    if (this.isMock) return (await getMockHandlers()).getCampaignFlow(id);
     return request<CampaignFlow>(`/campaigns/${encodeURIComponent(id)}/flow`);
   },
 
   async listJobs(params: { campaign_id: string; status?: JobStatus; cursor?: string; limit?: number }) {
-    if (this.isMock) return mockHandlers.listJobs(params);
+    if (this.isMock) return (await getMockHandlers()).listJobs(params);
     const query = new URLSearchParams();
     query.set('campaign_id', params.campaign_id);
     if (params.status) query.set('status', params.status);
@@ -327,12 +336,12 @@ export const apiClient = {
   },
 
   async getJob(id: string): Promise<ScanJob> {
-    if (this.isMock) return mockHandlers.getJob(id);
+    if (this.isMock) return (await getMockHandlers()).getJob(id);
     return request<ScanJob>(`/jobs/${encodeURIComponent(id)}`);
   },
 
   async cancelJob(id: string, reason?: string): Promise<ScanJob> {
-    if (this.isMock) return mockHandlers.cancelJob(id, reason);
+    if (this.isMock) return (await getMockHandlers()).cancelJob(id, reason);
     return request<ScanJob>(`/jobs/${encodeURIComponent(id)}/cancel`, {
       method: 'POST',
       body: JSON.stringify({ reason: reason || 'Hủy thủ công qua giao diện' }),
@@ -340,7 +349,7 @@ export const apiClient = {
   },
 
   async listAssets(params?: { campaign_id?: string; kind?: string; q?: string; cursor?: string; limit?: number }) {
-    if (this.isMock) return mockHandlers.listAssets(params);
+    if (this.isMock) return (await getMockHandlers()).listAssets(params);
     const query = new URLSearchParams();
     if (params?.campaign_id) query.set('campaign_id', params.campaign_id);
     if (params?.kind) query.set('kind', params.kind);
@@ -363,7 +372,7 @@ export const apiClient = {
     assetId: string,
     params: { campaign_id: string; max_hops?: number; as_of?: string; limit?: number }
   ): Promise<AssetGraphResponse> {
-    if (this.isMock) return mockHandlers.getAssetGraph(assetId, params);
+    if (this.isMock) return (await getMockHandlers()).getAssetGraph(assetId, params);
     const query = new URLSearchParams();
     query.set('campaign_id', params.campaign_id);
     if (params.max_hops) query.set('max_hops', String(params.max_hops));
@@ -376,7 +385,7 @@ export const apiClient = {
     assetId: string,
     params?: { cursor?: string; limit?: number }
   ): Promise<AssetHistoryResponse> {
-    if (this.isMock) return mockHandlers.getAssetHistory(assetId, params);
+    if (this.isMock) return (await getMockHandlers()).getAssetHistory(assetId, params);
     const query = new URLSearchParams();
     if (params?.cursor) query.set('cursor', params.cursor);
     if (params?.limit) query.set('limit', String(params.limit));
@@ -388,7 +397,7 @@ export const apiClient = {
     assetId: string,
     params?: { campaign_id?: string; kev_only?: boolean; cursor?: string; limit?: number }
   ): Promise<AssetVulnerabilitiesResponse> {
-    if (this.isMock) return mockHandlers.listAssetVulnerabilities(assetId, params);
+    if (this.isMock) return (await getMockHandlers()).listAssetVulnerabilities(assetId, params);
     const query = new URLSearchParams();
     if (params?.campaign_id) query.set('campaign_id', params.campaign_id);
     if (params?.kev_only !== undefined) query.set('kev_only', String(params.kev_only));
@@ -404,7 +413,7 @@ export const apiClient = {
     campaignId: string,
     params?: { cursor?: string; limit?: number; types?: string[] }
   ): Promise<CampaignEventsResponse> {
-    if (this.isMock) return mockHandlers.listCampaignEvents(campaignId, params);
+    if (this.isMock) return (await getMockHandlers()).listCampaignEvents(campaignId, params);
     const query = new URLSearchParams();
     if (params?.cursor) query.set('cursor', params.cursor);
     if (params?.limit) query.set('limit', String(params.limit));
@@ -423,7 +432,7 @@ export const apiClient = {
     campaignId: string,
     params?: { cursor?: string; limit?: number }
   ): Promise<CampaignActivityResponse> {
-    if (this.isMock) return mockHandlers.getCampaignActivity(campaignId, params);
+    if (this.isMock) return (await getMockHandlers()).getCampaignActivity(campaignId, params);
     const query = new URLSearchParams();
     if (params?.cursor) query.set('cursor', params.cursor);
     if (params?.limit) query.set('limit', String(params.limit));
@@ -434,13 +443,13 @@ export const apiClient = {
   },
 
   async listCapabilities(campaignId?: string): Promise<CapabilitiesResponse> {
-    if (this.isMock) return mockHandlers.listCapabilities(campaignId);
+    if (this.isMock) return (await getMockHandlers()).listCapabilities(campaignId);
     const query = campaignId ? `?campaign_id=${encodeURIComponent(campaignId)}` : '';
     return request<CapabilitiesResponse>(`/capabilities${query}`);
   },
 
   async listFindings(params?: ListFindingsParams): Promise<FindingListResponse> {
-    if (this.isMock) return mockHandlers.listFindings(params);
+    if (this.isMock) return (await getMockHandlers()).listFindings(params);
     const query = new URLSearchParams();
     if (params?.campaign_id) query.set('campaign_id', params.campaign_id);
     if (params?.asset_id) query.set('asset_id', params.asset_id);
@@ -458,12 +467,12 @@ export const apiClient = {
   },
 
   async getFinding(findingId: string): Promise<Finding> {
-    if (this.isMock) return mockHandlers.getFinding(findingId);
+    if (this.isMock) return (await getMockHandlers()).getFinding(findingId);
     return request<Finding>(`/findings/${encodeURIComponent(findingId)}`);
   },
 
   async getFindingHistory(findingId: string): Promise<FindingHistoryResponse> {
-    if (this.isMock) return mockHandlers.getFindingHistory(findingId);
+    if (this.isMock) return (await getMockHandlers()).getFindingHistory(findingId);
     return request<FindingHistoryResponse>(`/findings/${encodeURIComponent(findingId)}/history`);
   },
 
@@ -473,7 +482,7 @@ export const apiClient = {
     options?: { idempotencyKey?: string }
   ): Promise<Finding> {
     const key = options?.idempotencyKey || generateIdempotencyKey();
-    if (this.isMock) return mockHandlers.transitionFinding(findingId, payload, key);
+    if (this.isMock) return (await getMockHandlers()).transitionFinding(findingId, payload, key);
     return request<Finding>(`/findings/${encodeURIComponent(findingId)}/transitions`, {
       method: 'POST',
       headers: { 'Idempotency-Key': key },
@@ -482,7 +491,7 @@ export const apiClient = {
   },
 
   async listVerificationChecks(findingId: string): Promise<VerificationChecksResponse> {
-    if (this.isMock) return mockHandlers.listVerificationChecks(findingId);
+    if (this.isMock) return (await getMockHandlers()).listVerificationChecks(findingId);
     return request<VerificationChecksResponse>(
       `/findings/${encodeURIComponent(findingId)}/verification-checks`
     );
@@ -492,7 +501,7 @@ export const apiClient = {
     findingId: string,
     params?: ListVerificationsParams
   ): Promise<VerificationRunsResponse> {
-    if (this.isMock) return mockHandlers.listVerifications(findingId, params);
+    if (this.isMock) return (await getMockHandlers()).listVerifications(findingId, params);
     const query = new URLSearchParams();
     if (params?.cursor) query.set('cursor', params.cursor);
     if (params?.limit !== undefined) query.set('limit', String(params.limit));
@@ -508,7 +517,7 @@ export const apiClient = {
     options?: { idempotencyKey?: string }
   ): Promise<ScanJob> {
     const key = options?.idempotencyKey || generateIdempotencyKey();
-    if (this.isMock) return mockHandlers.requestVerification(findingId, payload, key);
+    if (this.isMock) return (await getMockHandlers()).requestVerification(findingId, payload, key);
     return request<ScanJob>(`/findings/${encodeURIComponent(findingId)}/verifications`, {
       method: 'POST',
       headers: { 'Idempotency-Key': key },
@@ -524,7 +533,7 @@ export const apiClient = {
     }
   ): Promise<ProvenanceDetail | null> {
     if (this.isMock) {
-      return mockHandlers.getProvenance(targetId);
+      return (await getMockHandlers()).getProvenance(targetId);
     }
 
     const edge = options?.edge;

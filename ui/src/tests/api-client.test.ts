@@ -17,8 +17,14 @@ import {
 
 describe('ApiClient (Mock & Contract Operations)', () => {
   beforeEach(() => {
+    apiClient.setMock(true);
     resetMockData();
     localStorage.removeItem(STORAGE_KEY_TOKEN);
+  });
+
+  it('defaults to real client when VITE_USE_MOCK is unset', () => {
+    apiClient.setMock(null);
+    expect(apiClient.isMock).toBe(false);
   });
 
   it('manages operator token in localStorage without committing to repo', () => {

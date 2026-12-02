@@ -54,10 +54,10 @@ Configuration is managed via environment variables (create `.env` in `ui/` if ov
 | Variable | Description | Default |
 |---|---|---|
 | `VITE_API_BASE` | Base URL of Ultron backend API | `http://127.0.0.1:8000/api/v2` |
-| `VITE_USE_MOCK` | Enable contract fixture mock handlers (`true`/`false`) | `true` |
+| `VITE_USE_MOCK` | Enable contract fixture mock handlers (`true`/`false`) | `false` |
 | `VITE_BEARER_TOKEN` | Bearer token for authenticated requests | (empty) |
 
-When `VITE_USE_MOCK=false`, requests are sent directly to `VITE_API_BASE` using `fetch` with `Idempotency-Key` and `Authorization: Bearer <token>` headers.
+By default (`VITE_USE_MOCK` unset or `false`), requests are sent directly to `VITE_API_BASE` using `fetch` with `Idempotency-Key` and `Authorization: Bearer <token>` headers, and mock handlers are excluded from the production bundle. Set `VITE_USE_MOCK=true` explicitly to use local mock fixtures.
 
 ## Getting Started
 
@@ -89,8 +89,8 @@ make demo-g16c      # chuỗi port → service/version → ứng viên CVE (KEV/
 cd ui
 npm install
 
-# Chế độ Real API (kết nối trực tiếp backend http://127.0.0.1:8000/api/v2)
-VITE_USE_MOCK=false VITE_API_BASE=http://127.0.0.1:8000/api/v2 \
+# Chế độ Real API (mặc định, kết nối trực tiếp backend http://127.0.0.1:8000/api/v2)
+VITE_API_BASE=http://127.0.0.1:8000/api/v2 \
   VITE_BEARER_TOKEN=$(cat ../.local/operator-token) npm run dev
 
 # Hoặc chế độ Mock Mode (dữ liệu mẫu hợp đồng OpenAPI v2)
