@@ -16,8 +16,12 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
+from aegis.common.target_authorization import TargetBinder
+
 from .audit import record_audit
 from .errors import CampaignNotFound, CampaignStateConflict
+from .internet import check_internet_targets
+from .targets import SeedTarget
 
 __all__ = ["TERMINAL_STATUSES", "adopt_policy"]
 
@@ -33,13 +37,20 @@ def adopt_policy(
     reason: str,
     actor: Mapping[str, Any],
     trace_id: str,
+    binder: TargetBinder | None = None,
 ) -> str:
-    """Append a policy snapshot and adopt it; returns the new `roe-<n>` version."""
+    """Append a policy snapshot and adopt it; returns the new `roe-<n>` version.
+
+    The new RoE must authorize the campaign's existing seeds before it is written: adopting an
+    internet policy whose `authorized_suffixes` exclude a seed (or adding the internet profile to a
+    lab campaign) raises `CampaignPolicyDenied` and leaves the current snapshot untouched, so a
+    campaign can never silently lose the authorization its running jobs are signed under.
+    """
     # A FOR UPDATE lock on the campaign row is the serialisation point of concurrent
     # adoptions and of pause/resume/cancel: the version read below cannot go stale.
     row = connection.execute(
         """
-        SELECT current_policy_version, status
+        SELECT current_policy_version, status, scope_id
           FROM aegis.campaign
          WHERE campaign_id = %s
            FOR UPDATE
@@ -57,6 +68,13 @@ def adopt_policy(
             status,
             "an ended campaign keeps its last policy snapshot",
         )
+
+    check_internet_targets(
+        seeds=_campaign_seeds(connection, str(row["scope_id"])),
+        policy=policy,
+        binder=binder,
+        field="/policy",
+    )
 
     next_version = connection.execute(
         "SELECT aegis.next_policy_version() AS policy_version"
@@ -90,3 +108,18 @@ def adopt_policy(
         },
     )
     return version
+
+
+def _campaign_seeds(connection: psycopg.Connection[Any], scope_id: str) -> list[SeedTarget]:
+    """The campaign's seeds as the authorization check reads them (kind + raw value)."""
+    rows = connection.execute(
+        """
+        SELECT kind, raw_value
+          FROM aegis.campaign_target
+         WHERE scope_id = %s
+         ORDER BY created_at, target_id
+        """,
+        (scope_id,),
+    ).fetchall()
+    # The M26 request connection is `dict_row`; address the columns by name, never by unpacking.
+    return [SeedTarget(str(row["kind"]), str(row["raw_value"]), None) for row in rows]

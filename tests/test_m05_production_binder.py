@@ -25,7 +25,7 @@ import psycopg
 import pytest
 from psycopg.rows import dict_row
 
-from aegis.common import platform
+from aegis.common import dns_cname, platform
 from aegis.contracts_gen.capability.job_submit_v2_schema import JobSubmit
 from aegis.m01_campaign.campaigns import create_campaign
 from aegis.m01_campaign.status import apply_workflow_action
@@ -159,6 +159,12 @@ def _fixed_platform_networks(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+@pytest.fixture(autouse=True)
+def _no_live_cname(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Campaign create reads the CNAME chain of its seeds; the suite never asks the host resolver.
+    monkeypatch.setattr(dns_cname, "cname_chain", lambda host: ())
+
+
 @pytest.fixture
 def internet_campaign() -> Iterator[tuple[str, str]]:
     """A running internet campaign whose ip asset has authorized DNS provenance in the DB.
@@ -179,6 +185,7 @@ def internet_campaign() -> Iterator[tuple[str, str]]:
                 },
                 actor=OPERATOR,
                 trace_id="b" * 32,
+                binder=StubBinder(),
             )
             apply_workflow_action(
                 dict_conn,

@@ -34,9 +34,11 @@ from fastapi import APIRouter, Body, Depends, Header, Query, Request, Response
 from fastapi import status as http_status
 
 from aegis import validation
+from aegis.common.target_authorization import TargetBinder
 from aegis.contracts_gen.campaign import campaign_v2_schema
 from aegis.m01_campaign import (
     CampaignNotFound,
+    CampaignPolicyDenied,
     CampaignStateConflict,
     adopt_policy,
     change_status,
@@ -87,6 +89,9 @@ CAMPAIGN_OPERATIONS = (
 _ERROR_400 = {"description": "Lỗi chuẩn (error.v2): body/header sai"}
 _ERROR_401 = {"description": "Lỗi chuẩn (error.v2): thiếu hoặc sai operator token"}
 _ERROR_404 = {"description": "Lỗi chuẩn (error.v2): campaign không tồn tại"}
+_ERROR_403 = {
+    "description": "Lỗi chuẩn (error.v2): target internet nằm ngoài authorized_suffixes của RoE"
+}
 _ERROR_409 = {"description": "Lỗi chuẩn (error.v2): xung đột trạng thái/khóa"}
 
 IDEMPOTENCY_HEADER = Header(
@@ -160,6 +165,26 @@ def _state_conflict(error: CampaignStateConflict) -> ApiError:
     return ApiError(http_status.HTTP_409_CONFLICT, INPUT_INVALID, str(error), next_action="NONE")
 
 
+def _policy_denied(error: CampaignPolicyDenied) -> ApiError:
+    """An internet target the RoE does not authorize: `error.v2` `POLICY_DENIED` (403)."""
+    return ApiError(
+        http_status.HTTP_403_FORBIDDEN,
+        "POLICY_DENIED",
+        error.message,
+        next_action="FIX_INPUT",
+        field=error.field,
+    )
+
+
+def _campaign_binder(request: Request) -> TargetBinder | None:
+    """The binder the campaign authorization check resolves names with (None = system resolver).
+
+    `create_app` leaves it unset in production; a test puts a deterministic binder on the app
+    state so no suite asks the host resolver (tests/conftest.py refuses that).
+    """
+    return getattr(request.app.state, "campaign_target_binder", None)
+
+
 def _idempotency_conflict(error: IdempotencyConflict) -> ApiError:
     return ApiError(
         http_status.HTTP_409_CONFLICT,
@@ -213,7 +238,7 @@ def decode_cursor(cursor: str) -> tuple[datetime, str]:
     status_code=http_status.HTTP_202_ACCEPTED,
     operation_id="createCampaign",
     summary="Tạo chiến dịch kèm ảnh chụp RoE",
-    responses={400: _ERROR_400, 401: _ERROR_401, 409: _ERROR_409},
+    responses={400: _ERROR_400, 401: _ERROR_401, 403: _ERROR_403, 409: _ERROR_409},
 )
 def create_campaign_route(
     request: Request,
@@ -236,7 +261,16 @@ def create_campaign_route(
         response.headers[IDEMPOTENT_REPLAYED] = "true"
         return previous
 
-    created = create_campaign(db, body=body, actor=_actor(principal), trace_id=trace_id)
+    try:
+        created = create_campaign(
+            db,
+            body=body,
+            actor=_actor(principal),
+            trace_id=trace_id,
+            binder=_campaign_binder(request),
+        )
+    except CampaignPolicyDenied as error:
+        raise _policy_denied(error) from error
     payload = created.as_response()
     store(
         db,
@@ -304,7 +338,7 @@ def get_campaign_route(
     "/campaigns/{campaign_id}/policy",
     operation_id="updateCampaignPolicy",
     summary="Đổi RoE, sinh policy_version mới (bản cũ không bị sửa)",
-    responses={400: _ERROR_400, 401: _ERROR_401, 404: _ERROR_404, 409: _ERROR_409},
+    responses={400: _ERROR_400, 401: _ERROR_401, 403: _ERROR_403, 404: _ERROR_404, 409: _ERROR_409},
 )
 def update_campaign_policy_route(
     request: Request,
@@ -338,9 +372,12 @@ def update_campaign_policy_route(
             reason=reason,
             actor=_actor(principal),
             trace_id=trace_id,
+            binder=_campaign_binder(request),
         )
     except CampaignNotFound as error:
         raise _not_found(campaign_id) from error
+    except CampaignPolicyDenied as error:
+        raise _policy_denied(error) from error
     except CampaignStateConflict as error:
         raise _state_conflict(error) from error
 

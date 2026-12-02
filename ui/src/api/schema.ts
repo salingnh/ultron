@@ -14,7 +14,10 @@ export interface paths {
         /** Danh sách chiến dịch (cho màn hình quản lý chiến dịch) */
         get: operations["listCampaigns"];
         put?: never;
-        /** Tạo chiến dịch kèm ảnh chụp RoE */
+        /**
+         * Tạo chiến dịch kèm ảnh chụp RoE
+         * @description Với `network_profile: internet`, mọi seed domain phải nằm trong `authorization.authorized_suffixes` của RoE và qua cùng luật F3 mà M05 áp khi ký job (chuỗi CNAME không ra ngoài suffix, zone không có wildcard); seed `ip`/`cidr` tự ủy quyền phạm vi của nó. Vi phạm → 403 `POLICY_DENIED`, không ghi campaign nào. Profile `lab` không bị kiểm tra.
+         */
         post: operations["createCampaign"];
         delete?: never;
         options?: never;
@@ -54,7 +57,7 @@ export interface paths {
         put?: never;
         /**
          * Đổi RoE, sinh policy_version mới (bản cũ không bị sửa)
-         * @description Append một policy_snapshot mới (policy_version mới do DB cấp) rồi adopt làm current_policy_version; dòng cũ không bị sửa. Lý do ghi vào audit row cùng giao dịch. Campaign đã terminal (COMPLETED/FAILED/CANCELLED) trả 409.
+         * @description Append một policy_snapshot mới (policy_version mới do DB cấp) rồi adopt làm current_policy_version; dòng cũ không bị sửa. Lý do ghi vào audit row cùng giao dịch. Campaign đã terminal (COMPLETED/FAILED/CANCELLED) trả 409. RoE mới phải ủy quyền cho toàn bộ seed hiện có (cùng luật F3 với create/M05); nếu không → 403 `POLICY_DENIED` và snapshot cũ giữ nguyên.
          */
         post: operations["updateCampaignPolicy"];
         delete?: never;
@@ -2295,6 +2298,7 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
             409: components["responses"]["Error"];
         };
     };
@@ -2355,6 +2359,7 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
         };

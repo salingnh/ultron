@@ -605,13 +605,14 @@ def test_ip_and_service_targets_enforce_cname_wildcard_and_seed_provenance() -> 
 
 @requires_postgres
 def test_dnsx_parser_emits_cname_observations_and_m05_refuses_resulting_targets(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """End-to-end DB repro: DNSx CNAME observation -> M05 refuses ip:/service: and audits."""
     import psycopg
     from psycopg.rows import dict_row
 
     from adapters.m08.dnsx import parser as dnsx_parser
+    from aegis.common import dns_cname
     from aegis.contracts_gen.capability.job_submit_v2_schema import JobSubmit
     from aegis.m01_campaign.campaigns import create_campaign
     from aegis.m01_campaign.status import apply_workflow_action
@@ -691,6 +692,10 @@ def test_dnsx_parser_emits_cname_observations_and_m05_refuses_resulting_targets(
             },
         )
         with psycopg.connect(dsn, row_factory=dict_row) as dict_conn, dict_conn.transaction():
+            # The campaign-create check reads the seeds (suffix/CNAME/wildcard) with the same
+            # rule M05 applies later; this test's subject is the later M05 refusal, so the
+            # create-time lookup is stubbed clean and answered by a no-wildcard binder.
+            monkeypatch.setattr(dns_cname, "cname_chain", lambda host: ())
             created = create_campaign(
                 dict_conn,
                 body={
@@ -704,6 +709,7 @@ def test_dnsx_parser_emits_cname_observations_and_m05_refuses_resulting_targets(
                 },
                 actor=OPERATOR,
                 trace_id="a" * 32,
+                binder=m06_support.StaticBinder({}),
             )
             apply_workflow_action(
                 dict_conn,
