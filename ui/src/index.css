@@ -620,6 +620,11 @@ table.findings-table .copyable-field .mono {
   overflow: hidden;
 }
 
+.flow-container .react-flow__viewport {
+  width: 0;
+  height: 0;
+}
+
 /* Filter bars */
 .filter-bar {
   display: flex;
