@@ -16,11 +16,12 @@ import { CampaignCreateScreen } from '../screens/CampaignCreateScreen';
 import { CampaignDetailScreen } from '../screens/CampaignDetailScreen';
 import { ActivityScreen } from '../screens/ActivityScreen';
 import { JobTableFlowScreen } from '../screens/JobTableFlowScreen';
+import { buildExecutionFlowModel } from '../utils/executionFlow';
 import { FindingsScreen } from '../screens/FindingsScreen';
 import { FindingDetailPanel } from '../components/FindingDetailPanel';
 import { ApiError, apiClient, getOperatorToken, setOperatorToken } from '../api/client';
 import type { SSEOptions } from '../api/sse';
-import type { Campaign } from '../api/types';
+import type { ActivityEntry, Campaign, ScanJob } from '../api/types';
 import { resetMockData } from '../mock/handlers';
 
 describe('Ultron UI Reusable Components', () => {
@@ -1580,5 +1581,200 @@ describe('Ultron UI Reusable Components', () => {
     } finally {
       reqSpy.mockRestore();
     }
+  });
+
+  it('buildExecutionFlowModel orders steps chronologically, renders wait/stop cards, groups severity sessions, and preserves depends_on edges', () => {
+    const activity: ActivityEntry[] = [
+      {
+        kind: 'session_started',
+        entry_id: 's1',
+        at: '2026-12-02T01:11:52Z',
+        session_id: 'sess-wait',
+        objective_id: 'obj-1',
+        policy_version: 'roe-1',
+        revision_from: 0,
+      },
+      {
+        kind: 'session_finished',
+        entry_id: 'f1',
+        at: '2026-12-02T01:12:00Z',
+        session_id: 'sess-wait',
+        status: 'SUCCEEDED',
+        decision: 'wait',
+        steps_used: 1,
+      },
+      {
+        kind: 'idle_cycle',
+        entry_id: 'i1',
+        at: '2026-12-02T01:12:00Z',
+        session_id: 'sess-wait',
+        cycle: 0,
+      },
+      {
+        kind: 'session_started',
+        entry_id: 's2',
+        at: '2026-12-02T01:13:54Z',
+        session_id: 'sess-scan',
+        objective_id: 'obj-1',
+        policy_version: 'roe-1',
+        revision_from: 4,
+      },
+      {
+        kind: 'session_finished',
+        entry_id: 'f2',
+        at: '2026-12-02T01:14:07Z',
+        session_id: 'sess-scan',
+        status: 'SUCCEEDED',
+        decision: 'wait',
+        steps_used: 1,
+        served: [{ model: 'opencode_go/deepseek-v4.1-flash', endpoint: 'opencode-go-b', calls: 1 }],
+      },
+      {
+        kind: 'session_started',
+        entry_id: 's3',
+        at: '2026-12-02T01:15:34Z',
+        session_id: 'sess-stop',
+        objective_id: 'obj-1',
+        policy_version: 'roe-1',
+        revision_from: 42,
+      },
+      {
+        kind: 'session_finished',
+        entry_id: 'f3',
+        at: '2026-12-02T01:15:43Z',
+        session_id: 'sess-stop',
+        status: 'SUCCEEDED',
+        decision: 'stop',
+        stop_reason: 'objective_met',
+        steps_used: 1,
+      },
+      {
+        kind: 'session_started',
+        entry_id: 's4',
+        at: '2026-12-02T01:15:43Z',
+        session_id: 'sess-sev-1',
+        policy_version: 'roe-1',
+        revision_from: 100,
+      },
+      {
+        kind: 'session_finished',
+        entry_id: 'f4',
+        at: '2026-12-02T01:16:22Z',
+        session_id: 'sess-sev-1',
+        status: 'SUCCEEDED',
+        decision: 'stop',
+        steps_used: 1,
+        served: [{ model: 'opencode_go/deepseek-v4.1-flash', endpoint: 'opencode-go-b', calls: 1 }],
+      },
+      {
+        kind: 'budget',
+        entry_id: 'b4',
+        at: '2026-12-02T01:16:22Z',
+        session_id: 'sess-sev-1',
+        sent_tokens: 4838,
+        sent_cost_usd: 0.0018,
+        models: ['opencode-go'],
+      },
+      {
+        kind: 'session_started',
+        entry_id: 's5',
+        at: '2026-12-02T01:16:22Z',
+        session_id: 'sess-sev-2',
+        policy_version: 'roe-1',
+        revision_from: 200,
+      },
+      {
+        kind: 'session_finished',
+        entry_id: 'f5',
+        at: '2026-12-02T01:16:51Z',
+        session_id: 'sess-sev-2',
+        status: 'SUCCEEDED',
+        decision: 'stop',
+        steps_used: 1,
+        served: [{ model: 'opencode_go/deepseek-v4.1-flash', endpoint: 'opencode-go-b', calls: 1 }],
+      },
+      {
+        kind: 'budget',
+        entry_id: 'b5',
+        at: '2026-12-02T01:16:51Z',
+        session_id: 'sess-sev-2',
+        sent_tokens: 4457,
+        sent_cost_usd: 0.0017,
+        models: ['opencode-go'],
+      },
+    ];
+
+    const jobs: ScanJob[] = [
+      {
+        job_id: 'job-1',
+        campaign_id: 'camp-1',
+        capability: 'network.discover_services',
+        provider: 'naabu',
+        provider_version: '2.7.0',
+        adapter_version: '1.0.0',
+        image_digest: 'sha256:' + '0'.repeat(64),
+        job_fingerprint: 'a'.repeat(64),
+        policy_version: 'roe-1',
+        scope_id: 'scope-1',
+        status: 'SUCCEEDED',
+        priority: 90,
+        attempt: 1,
+        generation: 1,
+        targets: [{ seed_id: '01a2344e-cf68-76c8-aa54-c9a7dc2217d3' }],
+        depends_on: [],
+        proposed_by: { kind: 'agent', id: 'sess-scan' },
+        created_at: '2026-12-02T01:14:07Z',
+        started_at: '2026-12-02T01:14:08Z',
+        finished_at: '2026-12-02T01:14:21Z',
+      } as unknown as ScanJob,
+      {
+        job_id: 'job-2',
+        campaign_id: 'camp-1',
+        capability: 'service.fingerprint',
+        provider: 'fingerprintx',
+        provider_version: '1.1.19',
+        adapter_version: '1.0.0',
+        image_digest: 'sha256:' + '0'.repeat(64),
+        job_fingerprint: 'b'.repeat(64),
+        policy_version: 'roe-1',
+        scope_id: 'scope-1',
+        status: 'SUCCEEDED',
+        priority: 70,
+        attempt: 2,
+        generation: 1,
+        targets: [{ canonical_key: 'service:10.114.53.211:80/tcp' }],
+        depends_on: ['job-1'],
+        created_at: '2026-12-02T01:14:22Z',
+        started_at: '2026-12-02T01:14:23Z',
+        finished_at: '2026-12-02T01:14:30Z',
+      } as unknown as ScanJob,
+    ];
+
+    const model = buildExecutionFlowModel(activity, jobs, null, 2);
+    expect(model.steps).toHaveLength(4);
+    expect(model.steps[0].stepNumber).toBe(1);
+    expect(model.steps[0].kind).toBe('wait_stop');
+    expect(model.steps[0].title).toContain('Chờ job');
+
+    expect(model.steps[1].stepNumber).toBe(2);
+    expect(model.steps[1].kind).toBe('job');
+    expect(model.steps[1].title).toBe('Quét cổng · naabu');
+    expect(model.steps[1].durationText).toBe('13s');
+
+    expect(model.steps[2].stepNumber).toBe(3);
+    expect(model.steps[2].kind).toBe('wait_stop');
+    expect(model.steps[2].title).toBe('Dừng: đạt mục tiêu');
+
+    expect(model.steps[3].stepNumber).toBe(4);
+    expect(model.steps[3].job?.job_id).toBe('job-2');
+
+    expect(model.dependsOnEdges).toEqual([{ fromJobId: 'job-1', toJobId: 'job-2' }]);
+
+    expect(model.severityGroup).not.toBeNull();
+    expect(model.severityGroup?.sessionCount).toBe(2);
+    expect(model.severityGroup?.findingsCount).toBe(2);
+    expect(model.severityGroup?.totalTokens).toBe(9295);
+    expect(model.severityGroup?.totalCostUsd).toBeCloseTo(0.0035, 4);
+    expect(model.severityGroup?.served[0].calls).toBe(2);
   });
 });
