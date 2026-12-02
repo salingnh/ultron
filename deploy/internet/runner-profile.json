@@ -60,7 +60,7 @@
       "imageDigest": "sha256:8a3298106704f50d0ef1049fe70ed26fe1605a9c9cde0064beb1f80071bf4dbc",
       "args": [
         "-proxy",
-        "${broker_http}"
+        "${broker_socks_url}"
       ],
       "env": {
         "HOME": "/tmp"

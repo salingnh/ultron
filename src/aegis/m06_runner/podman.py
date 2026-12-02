@@ -35,6 +35,7 @@ from aegis.m06_runner.profile import (
     BROKER_DNS,
     BROKER_HTTP,
     BROKER_SOCKS,
+    BROKER_SOCKS_URL,
     DeploymentProfile,
     JobProfile,
 )
@@ -877,7 +878,8 @@ class PodmanRunner(ContainerRunner):
     def _broker_endpoints(self, spec: ContainerSpec) -> dict[str, str | None]:
         """The broker endpoints a deployment profile may substitute for this job.
 
-        A broker-channel job gets all three (DNS, HTTP proxy URL, SOCKS authority); an L3 job has
+        A broker-channel job gets all four (DNS, HTTP proxy URL, SOCKS authority and its URL form);
+        an L3 job has
         only the DNS listener (the gateway carries its traffic, there is no L7 proxy); a job with
         no egress gets none, so a profile that asks for one is refused instead of running with a
         literal token.
@@ -886,11 +888,17 @@ class PodmanRunner(ContainerRunner):
             return {}
         ip = self.broker_ip(spec.job_id)
         if spec.egress_mode == "l3":
-            return {"broker_dns": f"{ip}:53", "broker_http": None, "broker_socks": None}
+            return {
+                "broker_dns": f"{ip}:53",
+                "broker_http": None,
+                "broker_socks": None,
+                "broker_socks_url": None,
+            }
         return {
             "broker_dns": f"{ip}:53",
             "broker_http": f"http://{ip}:{BROKER_HTTP_PORT}",
             "broker_socks": f"{ip}:{BROKER_SOCKS_PORT}",
+            "broker_socks_url": f"socks5://{ip}:{BROKER_SOCKS_PORT}",
         }
 
     def _profile_args(
@@ -900,6 +908,7 @@ class PodmanRunner(ContainerRunner):
         broker_dns: str | None = None,
         broker_http: str | None = None,
         broker_socks: str | None = None,
+        broker_socks_url: str | None = None,
     ) -> list[str]:
         """The deployment profile's extra argv, with the broker placeholders resolved."""
         if entry is None:
@@ -908,6 +917,7 @@ class PodmanRunner(ContainerRunner):
             BROKER_DNS: broker_dns,
             BROKER_HTTP: broker_http,
             BROKER_SOCKS: broker_socks,
+            BROKER_SOCKS_URL: broker_socks_url,
         }
         resolved: list[str] = []
         for element in entry.args:

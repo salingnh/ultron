@@ -399,9 +399,15 @@ def test_the_uplink_is_the_profile_then_the_deployment_override(tmp_path: Path) 
 
 
 def test_the_broker_placeholders_are_resolved_from_the_job(tmp_path: Path) -> None:
-    """`${broker_dns|http|socks}` are deployment argv, resolved per job, never a literal token."""
+    """`${broker_dns|http|socks|socks_url}` are deployment argv, never a literal token."""
     from aegis.m06_runner.podman import RunnerError
-    from aegis.m06_runner.profile import BROKER_DNS, BROKER_HTTP, BROKER_SOCKS, JobProfile
+    from aegis.m06_runner.profile import (
+        BROKER_DNS,
+        BROKER_HTTP,
+        BROKER_SOCKS,
+        BROKER_SOCKS_URL,
+        JobProfile,
+    )
 
     runner = PodmanRunner(base_dir=tmp_path)
     job = JobProfile(image_digest=SUBFINDER, args=("-r", BROKER_DNS, "-proxy", BROKER_HTTP))
@@ -416,6 +422,16 @@ def test_the_broker_placeholders_are_resolved_from_the_job(tmp_path: Path) -> No
     assert runner._profile_args(
         naabu, broker_dns=None, broker_http=None, broker_socks="10.97.0.2:1080"
     ) == ["-proxy", "10.97.0.2:1080"]
+    # tlsx parses its own proxy URL and accepts only socks5://... (v1.2.2 refuses http://), so the
+    # same authority is published with the scheme it needs.
+    tlsx = JobProfile(image_digest=SUBFINDER, args=("-proxy", BROKER_SOCKS_URL))
+    assert runner._profile_args(
+        tlsx,
+        broker_dns=None,
+        broker_http=None,
+        broker_socks="10.97.0.2:1080",
+        broker_socks_url="socks5://10.97.0.2:1080",
+    ) == ["-proxy", "socks5://10.97.0.2:1080"]
     # A job without that broker endpoint cannot run a profile that needs it.
     with pytest.raises(RunnerError, match="no such broker endpoint"):
         runner._profile_args(job, broker_dns=None, broker_http=None, broker_socks=None)
