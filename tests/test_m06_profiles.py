@@ -310,6 +310,63 @@ def test_the_shipped_deploy_profiles_stay_loadable(path: str, kind: str, network
     assert profile.jobs, "a shipped profile must list at least one pinned image"
 
 
+def test_every_registered_provider_has_an_entry_in_every_profile_it_can_run_on() -> None:
+    """A provider the registry admits must be wired in each deployment profile a job may use.
+
+    Item 138: tlsx shipped with a lab entry only (#154), so the first internet `tls.fingerprint`
+    job was refused by `check_proxy_wiring` - the tool was half-wired and nothing said so until a
+    live campaign reached it. The profile is keyed by the pinned image digest, so this test also
+    fails when a manifest's pin moves without its profile entries (the job would then get no
+    endpoint data at all).
+
+    A provider runs on a profile unless the reviewed contracts restrict it: the verification
+    registry (`contracts/verification/checks.v2.yaml`) marks L1/C1 checks lab-only, so the image
+    that runs them has no internet entry by design; an E1 provider runs on both.
+    """
+    import yaml
+
+    from aegis.common.repo import repository_root
+    from aegis.common.verification import load_checks
+    from aegis.contracts_gen.capability.provider_manifest_v2_schema import ProviderManifest
+    from aegis.m06_runner import spec as specs
+    from aegis.m06_runner.values import text
+    from aegis.m26_api.manifests import adapter_manifests
+
+    root = repository_root()
+    profiles = {
+        "lab": DeploymentProfile.from_file(root / "deploy/lab/runner-profile.json", kind="lab"),
+        "internet": DeploymentProfile.from_file(
+            root / "deploy/internet/runner-profile.json", kind="internet"
+        ),
+    }
+    checks = load_checks()
+    manifests = [yaml.safe_load(raw) for raw in adapter_manifests()]
+    assert manifests, "the adapter tree must carry at least one provider manifest"
+    missing: list[str] = []
+    for document in manifests:
+        manifest = ProviderManifest.model_validate(document)
+        name = text(manifest.metadata.name)
+        digest = text(manifest.spec.runtime.imageDigest)
+        capability = text(manifest.spec.capability)
+        allowed = {"lab", "internet"}
+        if capability == "verify.check":
+            allowed = {"lab"}
+            if any(not check.lab_only for check in checks.checks if check.provider == name):
+                allowed.add("internet")
+        for kind in sorted(allowed):
+            entry = profiles[kind].for_image(digest)
+            if entry is None:
+                missing.append(f"{name} ({capability}) has no {kind} entry for {digest}")
+                continue
+            if kind == "internet" and capability != "verify.check":
+                # The specific failure item 138 found: a broker tool that needs its own proxy flag
+                # must find it in the internet entry, before a campaign reaches M06.
+                specs.check_proxy_wiring(manifest, list(entry.args))
+    assert not missing, "a provider must be wired in every profile it can run on:\n" + "\n".join(
+        missing
+    )
+
+
 def test_the_uplink_is_the_profile_then_the_deployment_override(tmp_path: Path) -> None:
     """The broker's outbound leg: the profile names a default, the deployment may own one."""
     from aegis.m06_runner.loop import LoopConfig

@@ -11,15 +11,18 @@
 # Outputs (all git-ignored):
 #   deploy/lab/.run/artifact/trivy-db/db/{trivy.db,metadata.json}
 #   deploy/lab/.run/artifact/trivy-db/java-db/{trivy-java.db,metadata.json}
-# and rewrites the `pinnedInputs` of the Trivy job entry in deploy/lab/runner-profile.json with the
-# sha256 of each database file and the `UpdatedAt` of its metadata (the rule set label).
+# and rewrites the `pinnedInputs` of the Trivy job entry in both runner profiles
+# (deploy/lab and deploy/internet) with the sha256 of each database file and the
+# `UpdatedAt` of its metadata (the rule set label).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
 IMAGES_ENV="deploy/lab/images.env"
-PROFILE="deploy/lab/runner-profile.json"
+# The offline DB is deployment data: both network profiles that can dispatch an artifact job pin
+# the same bytes, so a profile never scans against a DB nobody hashed.
+PROFILES="deploy/lab/runner-profile.json deploy/internet/runner-profile.json"
 STORE="$ROOT/deploy/lab/.run/artifact/trivy-db"
 
 # shellcheck disable=SC1090
@@ -49,7 +52,7 @@ if [[ "${AEGIS_TRIVY_DB_REFRESH:-0}" == "1" || ! -f "$STORE/java-db/trivy-java.d
 fi
 chmod -R a+rX "$STORE"
 
-python3 - "$STORE" "$PROFILE" "$DIGEST" <<'PY'
+python3 - "$STORE" "$PROFILES" "$DIGEST" <<'PY'
 import json
 import sys
 from datetime import datetime
@@ -57,7 +60,7 @@ from hashlib import sha256
 from pathlib import Path
 
 store = Path(sys.argv[1])
-profile_path = Path(sys.argv[2])
+profile_paths = [Path(value) for value in sys.argv[2].split()]
 image_digest = sys.argv[3]
 
 
@@ -97,16 +100,19 @@ pins = [
         "sha256": file_sha256(java_db),
     },
 ]
-profile = json.loads(profile_path.read_text(encoding="utf-8"))
-updated = 0
-for entry in profile.get("jobs") or []:
-    if entry.get("imageDigest") == image_digest:
-        entry["pinnedInputs"] = pins
-        updated += 1
-if updated != 1:
-    raise SystemExit(f"{profile_path}: expected one job entry for {image_digest}, found {updated}")
-profile_path.write_text(json.dumps(profile, indent=2) + "\n", encoding="utf-8")
-print("pinned", pins[0]["ruleSet"], "->", profile_path)
+for profile_path in profile_paths:
+    profile = json.loads(profile_path.read_text(encoding="utf-8"))
+    updated = 0
+    for entry in profile.get("jobs") or []:
+        if entry.get("imageDigest") == image_digest:
+            entry["pinnedInputs"] = pins
+            updated += 1
+    if updated != 1:
+        raise SystemExit(
+            f"{profile_path}: expected one job entry for {image_digest}, found {updated}"
+        )
+    profile_path.write_text(json.dumps(profile, indent=2) + "\n", encoding="utf-8")
+    print("pinned", pins[0]["ruleSet"], "->", profile_path)
 PY
 
 ls -lh "$STORE/db/trivy.db" "$STORE/java-db/trivy-java.db"
