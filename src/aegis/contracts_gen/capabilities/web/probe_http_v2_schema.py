@@ -182,6 +182,378 @@ class Target(RootModel[Target3015]):
     root: Target3015
 
 
+class Service21(RootModel[str]):
+    model_config = ConfigDict(
+        regex_engine="python-re",
+    )
+    root: constr(
+        pattern=r"^dns:(?=.{1,253}$)([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+        max_length=2048,
+    ) = Field(
+        ...,
+        description="Khóa định danh chuẩn (tab Dữ liệu mục 2). Mỗi tiền tố ứng với một AssetKind. M07 là nơi duy nhất sinh khóa; adapter dùng thư viện chuẩn hóa chung. Bắt buộc kiểm format aegis-canonical-key theo contracts/validation.py; regex chỉ kiểm cấu trúc.",
+        title="domain",
+    )
+
+
+class Service22(RootModel[str]):
+    model_config = ConfigDict(
+        regex_engine="python-re",
+    )
+    root: constr(
+        pattern=r"^ip:(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}|(?=[0-9a-f:]*:)[0-9a-f:]+)$",
+        max_length=2048,
+    ) = Field(
+        ...,
+        description="Khóa định danh chuẩn (tab Dữ liệu mục 2). Mỗi tiền tố ứng với một AssetKind. M07 là nơi duy nhất sinh khóa; adapter dùng thư viện chuẩn hóa chung. Bắt buộc kiểm format aegis-canonical-key theo contracts/validation.py; regex chỉ kiểm cấu trúc.",
+        title="ip",
+    )
+
+
+class Service23(RootModel[str]):
+    model_config = ConfigDict(
+        regex_engine="python-re",
+    )
+    root: constr(
+        pattern=r"^service:(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}|\[(?=[0-9a-f:]*:)[0-9a-f:]+\]):(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])/(?:tcp|udp)$",
+        max_length=2048,
+    ) = Field(
+        ...,
+        description="Khóa định danh chuẩn (tab Dữ liệu mục 2). Mỗi tiền tố ứng với một AssetKind. M07 là nơi duy nhất sinh khóa; adapter dùng thư viện chuẩn hóa chung. Bắt buộc kiểm format aegis-canonical-key theo contracts/validation.py; regex chỉ kiểm cấu trúc.",
+        title="service",
+    )
+
+
+class Service24(
+    RootModel[
+        constr(
+            pattern=r"^app:(?:http|https)://[^/?#\s]+:(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$",
+            max_length=2048,
+        )
+    ]
+):
+    root: constr(
+        pattern=r"^app:(?:http|https)://[^/?#\s]+:(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$",
+        max_length=2048,
+    ) = Field(
+        ...,
+        description="Khóa định danh chuẩn (tab Dữ liệu mục 2). Mỗi tiền tố ứng với một AssetKind. M07 là nơi duy nhất sinh khóa; adapter dùng thư viện chuẩn hóa chung. Bắt buộc kiểm format aegis-canonical-key theo contracts/validation.py; regex chỉ kiểm cấu trúc.",
+        title="application",
+    )
+
+
+class Service25(
+    RootModel[
+        constr(
+            pattern=r"^url:(?:http|https)://[^/?#\s]+:(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])/[^#\s]*$",
+            max_length=2048,
+        )
+    ]
+):
+    root: constr(
+        pattern=r"^url:(?:http|https)://[^/?#\s]+:(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])/[^#\s]*$",
+        max_length=2048,
+    ) = Field(
+        ...,
+        description="Khóa định danh chuẩn (tab Dữ liệu mục 2). Mỗi tiền tố ứng với một AssetKind. M07 là nơi duy nhất sinh khóa; adapter dùng thư viện chuẩn hóa chung. Bắt buộc kiểm format aegis-canonical-key theo contracts/validation.py; regex chỉ kiểm cấu trúc.",
+        title="url",
+    )
+
+
+class Service26(
+    RootModel[constr(pattern=r"^email:[^@\s]+@[a-z0-9.-]+$", max_length=2048)]
+):
+    root: constr(pattern=r"^email:[^@\s]+@[a-z0-9.-]+$", max_length=2048) = Field(
+        ...,
+        description="Khóa định danh chuẩn (tab Dữ liệu mục 2). Mỗi tiền tố ứng với một AssetKind. M07 là nơi duy nhất sinh khóa; adapter dùng thư viện chuẩn hóa chung. Bắt buộc kiểm format aegis-canonical-key theo contracts/validation.py; regex chỉ kiểm cấu trúc.",
+        title="email",
+    )
+
+
+class Service27(
+    RootModel[constr(pattern=r"^oci:sha256:[0-9a-f]{64}$", max_length=2048)]
+):
+    root: constr(pattern=r"^oci:sha256:[0-9a-f]{64}$", max_length=2048) = Field(
+        ...,
+        description="Khóa định danh chuẩn (tab Dữ liệu mục 2). Mỗi tiền tố ứng với một AssetKind. M07 là nơi duy nhất sinh khóa; adapter dùng thư viện chuẩn hóa chung. Bắt buộc kiểm format aegis-canonical-key theo contracts/validation.py; regex chỉ kiểm cấu trúc.",
+        title="oci_image",
+    )
+
+
+class Service28(RootModel[constr(pattern=r"^repo:[^@\s]+$", max_length=2048)]):
+    root: constr(pattern=r"^repo:[^@\s]+$", max_length=2048) = Field(
+        ...,
+        description="Khóa định danh chuẩn (tab Dữ liệu mục 2). Mỗi tiền tố ứng với một AssetKind. M07 là nơi duy nhất sinh khóa; adapter dùng thư viện chuẩn hóa chung. Bắt buộc kiểm format aegis-canonical-key theo contracts/validation.py; regex chỉ kiểm cấu trúc.",
+        title="repo",
+    )
+
+
+class Service29(
+    RootModel[constr(pattern=r"^git:[^@\s]+@[0-9a-f]{40}$", max_length=2048)]
+):
+    root: constr(pattern=r"^git:[^@\s]+@[0-9a-f]{40}$", max_length=2048) = Field(
+        ...,
+        description="Khóa định danh chuẩn (tab Dữ liệu mục 2). Mỗi tiền tố ứng với một AssetKind. M07 là nơi duy nhất sinh khóa; adapter dùng thư viện chuẩn hóa chung. Bắt buộc kiểm format aegis-canonical-key theo contracts/validation.py; regex chỉ kiểm cấu trúc.",
+        title="repo_snapshot",
+    )
+
+
+class Service210(
+    RootModel[constr(pattern=r"^artifact:sha256:[0-9a-f]{64}$", max_length=2048)]
+):
+    root: constr(pattern=r"^artifact:sha256:[0-9a-f]{64}$", max_length=2048) = Field(
+        ...,
+        description="Khóa định danh chuẩn (tab Dữ liệu mục 2). Mỗi tiền tố ứng với một AssetKind. M07 là nơi duy nhất sinh khóa; adapter dùng thư viện chuẩn hóa chung. Bắt buộc kiểm format aegis-canonical-key theo contracts/validation.py; regex chỉ kiểm cấu trúc.",
+        title="artifact",
+    )
+
+
+class Service211(
+    RootModel[constr(pattern=r"^purl:pkg:[a-z0-9.+-]+/.+$", max_length=2048)]
+):
+    root: constr(pattern=r"^purl:pkg:[a-z0-9.+-]+/.+$", max_length=2048) = Field(
+        ...,
+        description="Khóa định danh chuẩn (tab Dữ liệu mục 2). Mỗi tiền tố ứng với một AssetKind. M07 là nơi duy nhất sinh khóa; adapter dùng thư viện chuẩn hóa chung. Bắt buộc kiểm format aegis-canonical-key theo contracts/validation.py; regex chỉ kiểm cấu trúc.",
+        title="package",
+    )
+
+
+class Service212(
+    RootModel[
+        constr(
+            pattern=r"^cloud:[a-z0-9-]+:[^:\s]+:[^:\s]*:[^/\s]+/.+$", max_length=2048
+        )
+    ]
+):
+    root: constr(
+        pattern=r"^cloud:[a-z0-9-]+:[^:\s]+:[^:\s]*:[^/\s]+/.+$", max_length=2048
+    ) = Field(
+        ...,
+        description="Khóa định danh chuẩn (tab Dữ liệu mục 2). Mỗi tiền tố ứng với một AssetKind. M07 là nơi duy nhất sinh khóa; adapter dùng thư viện chuẩn hóa chung. Bắt buộc kiểm format aegis-canonical-key theo contracts/validation.py; regex chỉ kiểm cấu trúc.",
+        title="cloud_resource",
+    )
+
+
+class Service213(
+    RootModel[
+        constr(pattern=r"^k8s:[^/\s]+/[^/\s]+/[A-Za-z]+/[^/\s]+$", max_length=2048)
+    ]
+):
+    root: constr(
+        pattern=r"^k8s:[^/\s]+/[^/\s]+/[A-Za-z]+/[^/\s]+$", max_length=2048
+    ) = Field(
+        ...,
+        description="Khóa định danh chuẩn (tab Dữ liệu mục 2). Mỗi tiền tố ứng với một AssetKind. M07 là nơi duy nhất sinh khóa; adapter dùng thư viện chuẩn hóa chung. Bắt buộc kiểm format aegis-canonical-key theo contracts/validation.py; regex chỉ kiểm cấu trúc.",
+        title="k8s_workload",
+    )
+
+
+class Service214(BaseModel):
+    pass
+
+
+class Service215(Service214):
+    pass
+
+
+class Service(RootModel[Service215]):
+    root: Service215 = Field(
+        ...,
+        description="Khóa service:<ip>:<port>/tcp của một phần tử trong targets; cổng của khóa phải có trong ports. name không phải target ref: service này vẫn là target duy nhất của job.",
+    )
+
+
+class Name21(RootModel[str]):
+    model_config = ConfigDict(
+        regex_engine="python-re",
+    )
+    root: constr(
+        pattern=r"^dns:(?=.{1,253}$)([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+        max_length=2048,
+    ) = Field(
+        ...,
+        description="Khóa định danh chuẩn (tab Dữ liệu mục 2). Mỗi tiền tố ứng với một AssetKind. M07 là nơi duy nhất sinh khóa; adapter dùng thư viện chuẩn hóa chung. Bắt buộc kiểm format aegis-canonical-key theo contracts/validation.py; regex chỉ kiểm cấu trúc.",
+        title="domain",
+    )
+
+
+class Name22(RootModel[str]):
+    model_config = ConfigDict(
+        regex_engine="python-re",
+    )
+    root: constr(
+        pattern=r"^ip:(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}|(?=[0-9a-f:]*:)[0-9a-f:]+)$",
+        max_length=2048,
+    ) = Field(
+        ...,
+        description="Khóa định danh chuẩn (tab Dữ liệu mục 2). Mỗi tiền tố ứng với một AssetKind. M07 là nơi duy nhất sinh khóa; adapter dùng thư viện chuẩn hóa chung. Bắt buộc kiểm format aegis-canonical-key theo contracts/validation.py; regex chỉ kiểm cấu trúc.",
+        title="ip",
+    )
+
+
+class Name23(RootModel[str]):
+    model_config = ConfigDict(
+        regex_engine="python-re",
+    )
+    root: constr(
+        pattern=r"^service:(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(?:\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}|\[(?=[0-9a-f:]*:)[0-9a-f:]+\]):(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])/(?:tcp|udp)$",
+        max_length=2048,
+    ) = Field(
+        ...,
+        description="Khóa định danh chuẩn (tab Dữ liệu mục 2). Mỗi tiền tố ứng với một AssetKind. M07 là nơi duy nhất sinh khóa; adapter dùng thư viện chuẩn hóa chung. Bắt buộc kiểm format aegis-canonical-key theo contracts/validation.py; regex chỉ kiểm cấu trúc.",
+        title="service",
+    )
+
+
+class Name24(
+    RootModel[
+        constr(
+            pattern=r"^app:(?:http|https)://[^/?#\s]+:(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$",
+            max_length=2048,
+        )
+    ]
+):
+    root: constr(
+        pattern=r"^app:(?:http|https)://[^/?#\s]+:(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$",
+        max_length=2048,
+    ) = Field(
+        ...,
+        description="Khóa định danh chuẩn (tab Dữ liệu mục 2). Mỗi tiền tố ứng với một AssetKind. M07 là nơi duy nhất sinh khóa; adapter dùng thư viện chuẩn hóa chung. Bắt buộc kiểm format aegis-canonical-key theo contracts/validation.py; regex chỉ kiểm cấu trúc.",
+        title="application",
+    )
+
+
+class Name25(
+    RootModel[
+        constr(
+            pattern=r"^url:(?:http|https)://[^/?#\s]+:(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])/[^#\s]*$",
+            max_length=2048,
+        )
+    ]
+):
+    root: constr(
+        pattern=r"^url:(?:http|https)://[^/?#\s]+:(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])/[^#\s]*$",
+        max_length=2048,
+    ) = Field(
+        ...,
+        description="Khóa định danh chuẩn (tab Dữ liệu mục 2). Mỗi tiền tố ứng với một AssetKind. M07 là nơi duy nhất sinh khóa; adapter dùng thư viện chuẩn hóa chung. Bắt buộc kiểm format aegis-canonical-key theo contracts/validation.py; regex chỉ kiểm cấu trúc.",
+        title="url",
+    )
+
+
+class Name26(
+    RootModel[constr(pattern=r"^email:[^@\s]+@[a-z0-9.-]+$", max_length=2048)]
+):
+    root: constr(pattern=r"^email:[^@\s]+@[a-z0-9.-]+$", max_length=2048) = Field(
+        ...,
+        description="Khóa định danh chuẩn (tab Dữ liệu mục 2). Mỗi tiền tố ứng với một AssetKind. M07 là nơi duy nhất sinh khóa; adapter dùng thư viện chuẩn hóa chung. Bắt buộc kiểm format aegis-canonical-key theo contracts/validation.py; regex chỉ kiểm cấu trúc.",
+        title="email",
+    )
+
+
+class Name27(RootModel[constr(pattern=r"^oci:sha256:[0-9a-f]{64}$", max_length=2048)]):
+    root: constr(pattern=r"^oci:sha256:[0-9a-f]{64}$", max_length=2048) = Field(
+        ...,
+        description="Khóa định danh chuẩn (tab Dữ liệu mục 2). Mỗi tiền tố ứng với một AssetKind. M07 là nơi duy nhất sinh khóa; adapter dùng thư viện chuẩn hóa chung. Bắt buộc kiểm format aegis-canonical-key theo contracts/validation.py; regex chỉ kiểm cấu trúc.",
+        title="oci_image",
+    )
+
+
+class Name28(RootModel[constr(pattern=r"^repo:[^@\s]+$", max_length=2048)]):
+    root: constr(pattern=r"^repo:[^@\s]+$", max_length=2048) = Field(
+        ...,
+        description="Khóa định danh chuẩn (tab Dữ liệu mục 2). Mỗi tiền tố ứng với một AssetKind. M07 là nơi duy nhất sinh khóa; adapter dùng thư viện chuẩn hóa chung. Bắt buộc kiểm format aegis-canonical-key theo contracts/validation.py; regex chỉ kiểm cấu trúc.",
+        title="repo",
+    )
+
+
+class Name29(RootModel[constr(pattern=r"^git:[^@\s]+@[0-9a-f]{40}$", max_length=2048)]):
+    root: constr(pattern=r"^git:[^@\s]+@[0-9a-f]{40}$", max_length=2048) = Field(
+        ...,
+        description="Khóa định danh chuẩn (tab Dữ liệu mục 2). Mỗi tiền tố ứng với một AssetKind. M07 là nơi duy nhất sinh khóa; adapter dùng thư viện chuẩn hóa chung. Bắt buộc kiểm format aegis-canonical-key theo contracts/validation.py; regex chỉ kiểm cấu trúc.",
+        title="repo_snapshot",
+    )
+
+
+class Name210(
+    RootModel[constr(pattern=r"^artifact:sha256:[0-9a-f]{64}$", max_length=2048)]
+):
+    root: constr(pattern=r"^artifact:sha256:[0-9a-f]{64}$", max_length=2048) = Field(
+        ...,
+        description="Khóa định danh chuẩn (tab Dữ liệu mục 2). Mỗi tiền tố ứng với một AssetKind. M07 là nơi duy nhất sinh khóa; adapter dùng thư viện chuẩn hóa chung. Bắt buộc kiểm format aegis-canonical-key theo contracts/validation.py; regex chỉ kiểm cấu trúc.",
+        title="artifact",
+    )
+
+
+class Name211(
+    RootModel[constr(pattern=r"^purl:pkg:[a-z0-9.+-]+/.+$", max_length=2048)]
+):
+    root: constr(pattern=r"^purl:pkg:[a-z0-9.+-]+/.+$", max_length=2048) = Field(
+        ...,
+        description="Khóa định danh chuẩn (tab Dữ liệu mục 2). Mỗi tiền tố ứng với một AssetKind. M07 là nơi duy nhất sinh khóa; adapter dùng thư viện chuẩn hóa chung. Bắt buộc kiểm format aegis-canonical-key theo contracts/validation.py; regex chỉ kiểm cấu trúc.",
+        title="package",
+    )
+
+
+class Name212(
+    RootModel[
+        constr(
+            pattern=r"^cloud:[a-z0-9-]+:[^:\s]+:[^:\s]*:[^/\s]+/.+$", max_length=2048
+        )
+    ]
+):
+    root: constr(
+        pattern=r"^cloud:[a-z0-9-]+:[^:\s]+:[^:\s]*:[^/\s]+/.+$", max_length=2048
+    ) = Field(
+        ...,
+        description="Khóa định danh chuẩn (tab Dữ liệu mục 2). Mỗi tiền tố ứng với một AssetKind. M07 là nơi duy nhất sinh khóa; adapter dùng thư viện chuẩn hóa chung. Bắt buộc kiểm format aegis-canonical-key theo contracts/validation.py; regex chỉ kiểm cấu trúc.",
+        title="cloud_resource",
+    )
+
+
+class Name213(
+    RootModel[
+        constr(pattern=r"^k8s:[^/\s]+/[^/\s]+/[A-Za-z]+/[^/\s]+$", max_length=2048)
+    ]
+):
+    root: constr(
+        pattern=r"^k8s:[^/\s]+/[^/\s]+/[A-Za-z]+/[^/\s]+$", max_length=2048
+    ) = Field(
+        ...,
+        description="Khóa định danh chuẩn (tab Dữ liệu mục 2). Mỗi tiền tố ứng với một AssetKind. M07 là nơi duy nhất sinh khóa; adapter dùng thư viện chuẩn hóa chung. Bắt buộc kiểm format aegis-canonical-key theo contracts/validation.py; regex chỉ kiểm cấu trúc.",
+        title="k8s_workload",
+    )
+
+
+class Name214(BaseModel):
+    pass
+
+
+class Name215(Name214):
+    pass
+
+
+class Name(RootModel[Name215]):
+    root: Name215 = Field(
+        ...,
+        description="Khóa dns:<tên> của asset domain đã biết trong campaign; M05 từ chối tên không do campaign phân giải về địa chỉ của service. httpx gửi request tới name:port nên Host và SNI đều là name.",
+    )
+
+
+class Host(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    service: Service = Field(
+        ...,
+        description="Khóa service:<ip>:<port>/tcp của một phần tử trong targets; cổng của khóa phải có trong ports. name không phải target ref: service này vẫn là target duy nhất của job.",
+    )
+    name: Name = Field(
+        ...,
+        description="Khóa dns:<tên> của asset domain đã biết trong campaign; M05 từ chối tên không do campaign phân giải về địa chỉ của service. httpx gửi request tới name:port nên Host và SNI đều là name.",
+    )
+
+
 class Port(RootModel[conint(ge=1, le=65535)]):
     root: conint(ge=1, le=65535)
 
@@ -195,6 +567,11 @@ class ProbeHttp(BaseModel):
         description="Khóa chuẩn của dịch vụ HTTP/HTTPS đã biết, dạng service:<ip>:<port>/tcp. Phải là asset của campaign; /udp bị từ chối vì httpx chỉ nói HTTP trên TCP.",
         max_length=4096,
         min_length=1,
+    )
+    hosts: list[Host] | None = Field(
+        None,
+        description="Cặp (service, name) để thăm dò theo virtual host, tối đa 256. Mỗi service chỉ được nêu một lần trong targets; mỗi name phải là asset domain của campaign mà M05 xác nhận bản ghi A/AAAA hiện tại trỏ đúng địa chỉ của service. Không có cặp nào = thăm dò theo địa chỉ như cũ.",
+        max_length=256,
     )
     ports: list[Port] = Field(
         ...,

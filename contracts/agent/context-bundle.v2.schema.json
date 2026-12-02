@@ -138,6 +138,18 @@
             "type": "string",
             "maxLength": 200
           }
+,
+          "names": {
+            "description": "Tên miền của campaign đã phân giải về địa chỉ của service này (bản ghi A/AAAA mới nhất trong M27, tối đa 8, sắp xếp). Đây là nguồn duy nhất cho input `hosts` khi thăm dò theo virtual host: agent chọn cặp (service key, name) từ đây; M05 kiểm lại cùng bộ dữ liệu và từ chối một tên không có trong đó. Không có trường này nghĩa là chưa tên nào phân giải về địa chỉ của service.",
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 2048,
+              "pattern": "^dns:(?=.{1,253}$)([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9])?\\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+              "format": "aegis-canonical-key"
+            }
+          }
         }
       }
     },

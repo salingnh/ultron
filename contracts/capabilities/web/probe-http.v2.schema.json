@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://aegis.io/contracts/capabilities/web/probe-http.v2.schema.json",
   "title": "web.probe_http v2",
-  "description": "Input của httpx (G1.6b): thăm dò HTTP/HTTPS trên dịch vụ đã biết mở, sinh asset application (app:<scheme>://<host>:<port>) cùng SERVES Service->Application và các observation http/tls. targets là khóa service:<ip>:<port>/tcp; httpx tự thử HTTPS rồi HTTP khi target không nêu scheme (G1.6b lab: cả hai dịch vụ đều trả đúng giao thức của nó). Trần tham số lấy từ manifest đã pin: threads <= budget.maxConcurrency.",
+  "description": "Input của httpx (G1.6b): thăm dò HTTP/HTTPS trên dịch vụ đã biết mở, sinh asset application (app:<scheme>://<host>:<port>) cùng SERVES Service->Application và các observation http/tls. targets là khóa service:<ip>:<port>/tcp; httpx tự thử HTTPS rồi HTTP khi target không nêu scheme (G1.6b lab: cả hai dịch vụ đều trả đúng giao thức của nó). hosts là các cặp (service, name) để thăm dò theo virtual host (item 137): httpx nhận name:port thay cho ip:port nên Host/SNI là name; service vẫn là target duy nhất của job. Trần tham số lấy từ manifest đã pin: threads <= budget.maxConcurrency.",
   "type": "object",
   "required": [
     "targets",
@@ -26,6 +26,44 @@
       "minItems": 1,
       "maxItems": 4096,
       "uniqueItems": true
+    },
+    "hosts": {
+      "description": "Cặp (service, name) để thăm dò theo virtual host, tối đa 256. Mỗi service chỉ được nêu một lần trong targets; mỗi name phải là asset domain của campaign mà M05 xác nhận bản ghi A/AAAA hiện tại trỏ đúng địa chỉ của service. Không có cặp nào = thăm dò theo địa chỉ như cũ.",
+      "type": "array",
+      "maxItems": 256,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "required": [
+          "service",
+          "name"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "service": {
+            "description": "Khóa service:<ip>:<port>/tcp của một phần tử trong targets; cổng của khóa phải có trong ports. name không phải target ref: service này vẫn là target duy nhất của job.",
+            "allOf": [
+              {
+                "$ref": "../../common/ids.v2.schema.json#/$defs/CanonicalKey"
+              },
+              {
+                "pattern": "^service:(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(?:\\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}|\\[(?=[0-9a-f:]*:)[0-9a-f:]+\\]):(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])/tcp$"
+              }
+            ]
+          },
+          "name": {
+            "description": "Khóa dns:<tên> của asset domain đã biết trong campaign; M05 từ chối tên không do campaign phân giải về địa chỉ của service. httpx gửi request tới name:port nên Host và SNI đều là name.",
+            "allOf": [
+              {
+                "$ref": "../../common/ids.v2.schema.json#/$defs/CanonicalKey"
+              },
+              {
+                "pattern": "^dns:(?=.{1,253}$)([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9])?\\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+              }
+            ]
+          }
+        }
+      }
     },
     "ports": {
       "description": "Tập cổng của targets, dựng binding egress (targetPorts: from_input). Mảng rỗng hoặc cổng ngoài 1..65535 là INPUT_INVALID.",

@@ -174,6 +174,7 @@ def build_egress_binding(
     platform_cidrs: Sequence[str] = (),
     authorized_suffixes: Sequence[str] = (),
     provenance: ActiveProvenance | None = None,
+    vhost_names: Sequence[str] = (),
 ) -> EgressBinding:
     """Compute the signed allow-set; refuse a binding that would be empty or unbounded.
 
@@ -186,6 +187,13 @@ def build_egress_binding(
     IPv4-translated form is refused. On the internet profile a private address is signed only when
     the campaign's RoE lists a private *seed* CIDR that covers it (R4); the covering seed CIDRs are
     signed into the binding so M06 enforces the same rule instead of trusting the address alone.
+
+    `vhost_names` (item 137) are the resolved (service, name) pairs of a web/TLS probe. On the
+    internet profile each one passes the same name authorization a domain target gets and is then
+    signed as `dns:<name>`, which is the only way the broker will resolve it; the name's answer is
+    still pinned to the signed target addresses, so a name that rebinds elsewhere is refused per
+    connection. On the lab profile the deployment has its own resolver and no broker, so the name
+    stays in the signed input and no `dns:` entry is added.
     """
     permissions = record.permissions
     if permissions.get("networkAccess") != "egress":
@@ -292,6 +300,24 @@ def build_egress_binding(
                 "every resolved target address is in the platform deny set; the broker would open "
                 "nothing",
             )
+
+    if network_profile == "internet":
+        for value in vhost_names:
+            host = value.strip().lower().rstrip(".")
+            if host.startswith("dns:"):
+                host = host[4:]
+            try:
+                check_domain_authorization(
+                    host,
+                    target=host,
+                    authorized_suffixes=authorized_suffixes,
+                    binder=binder,
+                    wildcard_zones=wildcard_zones,
+                )
+            except TargetNotAuthorized as error:
+                raise _m05_refusal(error) from error
+            if host:
+                entries.add(f"dns:{host}")
 
     if not entries:
         raise M05Error.policy_denied(

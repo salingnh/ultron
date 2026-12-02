@@ -10,6 +10,16 @@ from ..common import ids_v2_schema
 from . import hypothesis_update_v2_schema
 
 
+class Name(RootModel[str]):
+    model_config = ConfigDict(
+        regex_engine="python-re",
+    )
+    root: constr(
+        pattern=r"^dns:(?=.{1,253}$)([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+        max_length=2048,
+    )
+
+
 class Protocol(RootModel[constr(min_length=1, max_length=32)]):
     root: constr(min_length=1, max_length=32)
 
@@ -84,6 +94,11 @@ class Service(BaseModel):
     probe: ServiceCoverage
     probe_job_id: ids_v2_schema.Id | None = None
     probe_reason: constr(max_length=200) | None = None
+    names: list[Name] | None = Field(
+        None,
+        description="Tên miền của campaign đã phân giải về địa chỉ của service này (bản ghi A/AAAA mới nhất trong M27, tối đa 8, sắp xếp). Đây là nguồn duy nhất cho input `hosts` khi thăm dò theo virtual host: agent chọn cặp (service key, name) từ đây; M05 kiểm lại cùng bộ dữ liệu và từ chối một tên không có trong đó. Không có trường này nghĩa là chưa tên nào phân giải về địa chỉ của service.",
+        max_length=8,
+    )
 
 
 class SurfaceItem(BaseModel):

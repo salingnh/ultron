@@ -7,8 +7,8 @@
   "capability": "tls.fingerprint",
   "provider": "tlsx",
   "provider_version": "v1.2.2",
-  "adapter_version": "1.0.0",
-  "manifest_sha256": "77fda2c90522d42fbe14ed43e3b36224876f3ed2b540f6f1cf4444c310fea913",
+  "adapter_version": "1.1.0",
+  "manifest_sha256": "86e55d89df6da2845a6ff064dc5f27b2e394205b7c774d895f8bc64a2c981358",
   "image_digest": "sha256:8a3298106704f50d0ef1049fe70ed26fe1605a9c9cde0064beb1f80071bf4dbc",
   "scan_cycle": "01934f6a-0000-7000-8000-000000000003",
   "input": {

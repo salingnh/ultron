@@ -7,8 +7,8 @@
   "capability": "web.probe_http",
   "provider": "httpx",
   "provider_version": "v1.12.0",
-  "adapter_version": "1.1.0",
-  "manifest_sha256": "ddf9d781511529baba091a12a40484e44293a593dc9880b8137a36da60b6ed97",
+  "adapter_version": "1.2.0",
+  "manifest_sha256": "fd21148ef7d147caba2a1d0cee25abe43e949b5c9c2351c70d25f42dc89e184d",
   "image_digest": "sha256:f8275a7c6aaec187249df9eaf4ad9196f4677adfc6a51a47b4aaa1d4db4f8ffc",
   "scan_cycle": "01934f6a-0000-7000-8000-000000000003",
   "input": {

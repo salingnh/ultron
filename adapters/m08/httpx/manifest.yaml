@@ -2,7 +2,7 @@ apiVersion: aegis.io/v2
 kind: CapabilityProvider
 metadata:
   name: httpx
-  version: 1.1.0
+  version: 1.2.0
   module: M08
   license: MIT
   upstream: https://github.com/projectdiscovery/httpx

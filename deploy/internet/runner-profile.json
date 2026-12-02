@@ -51,7 +51,10 @@
     },
     {
       "imageDigest": "sha256:f8275a7c6aaec187249df9eaf4ad9196f4677adfc6a51a47b4aaa1d4db4f8ffc",
-      "args": [],
+      "args": [
+        "-r",
+        "${broker_dns}"
+      ],
       "env": {
         "HOME": "/tmp"
       }
@@ -59,6 +62,8 @@
     {
       "imageDigest": "sha256:8a3298106704f50d0ef1049fe70ed26fe1605a9c9cde0064beb1f80071bf4dbc",
       "args": [
+        "-r",
+        "${broker_dns}",
         "-proxy",
         "${broker_socks_url}"
       ],

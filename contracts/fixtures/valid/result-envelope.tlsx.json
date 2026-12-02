@@ -9,7 +9,7 @@
   "provider": {
     "name": "tlsx",
     "version": "v1.2.2",
-    "adapter_version": "1.0.0",
+    "adapter_version": "1.1.0",
     "image_digest": "sha256:8a3298106704f50d0ef1049fe70ed26fe1605a9c9cde0064beb1f80071bf4dbc"
   },
   "policy_version": "roe-1",

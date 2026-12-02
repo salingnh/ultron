@@ -193,6 +193,11 @@ def _service_block(
             f"- {service.get('key')} protocol={service.get('protocol')} "
             f"fingerprint={service.get('fingerprint')} probe={service.get('probe')}"
         )
+        names = [str(name) for name in service.get("names") or ()]
+        if names:
+            # Item 137: the campaign resolved these names to the service address; a virtual-host
+            # probe is a (service key, name) pair from this list, not a hostname the model invents.
+            candidate += " names=" + ",".join(names)
         if len("\n".join([*lines, candidate])) > room:
             break
         lines.append(candidate)

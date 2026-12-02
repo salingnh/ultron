@@ -370,6 +370,102 @@ def check_targets_format(manifest: ProviderManifest, input_values: Mapping[str, 
     return name
 
 
+def vhost_value(name: str, port: int) -> str:
+    """The tool's own value for a virtual-host target: `<name>:<port>` (No scheme, no prefix).
+
+    `hosts` pairs carry the service (which target refs and ports stay keyed by) and a `dns:` name;
+    the tool must dial and send the name, so the file line is the bare name and the service port -
+    httpx/tlsx then use it as Host and TLS SNI.
+    """
+    host = name.strip().lower().rstrip(".")
+    if host.startswith("dns:"):
+        host = host[4:]
+    if not host:
+        raise SpecError("POLICY_DENIED", f"virtual-host target {name!r} has no name")
+    return f"{host}:{port}"
+
+
+def check_hosts(
+    task: ApprovedTask, input_values: Mapping[str, Any], manifest: ProviderManifest
+) -> tuple[tuple[str, str], ...]:
+    """Validate `input.hosts` against the signed task before a container exists (item 137).
+
+    The service key stays the job's target (target refs and `input.ports` are unchanged); the name
+    only says which virtual host the tool sends. It is refused unless:
+
+    * the manifest formats targets as `host:port` (the only way a `name:port` line can be written);
+    * `service` is one of `input.targets`, is a `/tcp` service key, projects to a task target ref,
+      and its port is in `input.ports` (the signed egress binding opens address:port from there);
+    * `name` is a `dns:` canonical key and, on the internet profile, one M05 signed as a `dns:`
+      entry in the egress binding - M06 never widens a name from unsigned input.
+
+    A service may carry several names (one line each); a repeated (service, name) pair is refused.
+    """
+    raw = input_values.get("hosts")
+    if raw is None:
+        return ()
+    if not isinstance(raw, list) or not raw:
+        raise SpecError("POLICY_DENIED", "input.hosts must be a non-empty array when present")
+    if targets_format(manifest) != "host_port":
+        raise SpecError(
+            "POLICY_DENIED",
+            "input.hosts needs runtime.targetsFormat=host_port, the pinned manifest writes "
+            "targets another way",
+        )
+    values = input_values.get("targets")
+    targets = {str(value) for value in values} if isinstance(values, (list, tuple)) else set()
+    ports = {int(port) for port in input_values.get("ports") or []}
+    canonical, _seeds = _canonical_refs(task)
+    signed_dns = (
+        set(_binding_dns_entries(task)) if str(task.network_profile) == "internet" else set()
+    )
+    rows: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for index, row in enumerate(raw):
+        if not isinstance(row, Mapping):
+            raise SpecError("POLICY_DENIED", f"input.hosts[{index}] is not an object")
+        service = str(row.get("service") or "")
+        name = str(row.get("name") or "").strip().lower().rstrip(".")
+        if service not in targets:
+            raise SpecError(
+                "POLICY_DENIED",
+                f"input.hosts[{index}].service {service!r} is not one of input.targets",
+            )
+        match = SERVICE_KEY.match(service.lower())
+        if match is None or match.group("transport") != "tcp":
+            raise SpecError(
+                "POLICY_DENIED",
+                f"input.hosts[{index}].service {service!r} is not service:<ip>:<port>/tcp",
+            )
+        if int(match.group("port")) not in ports:
+            raise SpecError(
+                "POLICY_DENIED",
+                f"input.hosts[{index}].service {service!r} has a port outside input.ports",
+            )
+        if service not in canonical:
+            raise SpecError(
+                "POLICY_DENIED",
+                f"input.hosts[{index}].service {service!r} is not a target ref of the task",
+            )
+        if not name.startswith("dns:") or not validation.format_checker().conforms(
+            name, "aegis-canonical-key"
+        ):
+            raise SpecError(
+                "POLICY_DENIED", f"input.hosts[{index}].name {name!r} is not a dns: canonical key"
+            )
+        if (service, name) in seen:
+            raise SpecError("POLICY_DENIED", f"input.hosts names ({service}, {name}) twice")
+        seen.add((service, name))
+        if str(task.network_profile) == "internet" and name[4:] not in signed_dns:
+            raise SpecError(
+                "POLICY_DENIED",
+                f"signed binding has no dns: entry for virtual host {name}; M06 never widens a "
+                "hostname from unsigned input",
+            )
+        rows.append((service, name))
+    return tuple(rows)
+
+
 def tool_target(value: str, name: str) -> str:
     """The tool's own value for one input target: the format rule, applied once.
 
@@ -1056,6 +1152,7 @@ def build_spec(
     recheck_targets(task, input_values)
     targets_format(manifest)
     check_targets_format(manifest, input_values)
+    check_hosts(task, input_values, manifest)
     schema = load_input_schema(manifest.spec.inputSchemaRef)
     args = render_args(runtime.argsTemplate, input_values, schema)
     budget = manifest.spec.budget

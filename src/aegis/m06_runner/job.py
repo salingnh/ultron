@@ -620,7 +620,31 @@ class JobRunner:
         targets = input_values.get("targets")
         if isinstance(targets, list) and all(isinstance(item, str) for item in targets):
             name = specs.targets_format(manifest)
-            values = [specs.tool_target(item, name) for item in targets]
+            # Item 137: a virtual-host pair (service, name) is written as name:port instead of the
+            # service's ip:port, so the tool sends Host/SNI = name. `build_spec` already refused a
+            # hosts entry outside the signed task, the signed dns binding, the target refs or the
+            # signed port set; the service key still carries the job's coverage identity.
+            hosts_by_service: dict[str, list[str]] = {}
+            for row in input_values.get("hosts") or []:
+                if not isinstance(row, dict):
+                    continue
+                service = str(row.get("service") or "")
+                virtual_host = str(row.get("name") or "")
+                hosts_by_service.setdefault(service, []).append(virtual_host)
+            values: list[str] = []
+            for item in targets:
+                virtual_hosts = hosts_by_service.get(item)
+                if virtual_hosts:
+                    match = specs.SERVICE_KEY.match(item.lower())
+                    if match is None:
+                        raise specs.SpecError(
+                            "POLICY_DENIED",
+                            f"virtual-host target {item!r} is not a service key",
+                        )
+                    port = int(match.group("port"))
+                    values.extend(specs.vhost_value(vhost, port) for vhost in virtual_hosts)
+                    continue
+                values.append(specs.tool_target(item, name))
             targets_path = input_dir / "targets.txt"
             targets_path.write_text("\n".join(values) + "\n", encoding="utf-8")
             targets_path.chmod(0o644)

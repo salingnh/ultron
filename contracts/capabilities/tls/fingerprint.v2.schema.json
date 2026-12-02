@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://aegis.io/contracts/capabilities/tls/fingerprint.v2.schema.json",
   "title": "tls.fingerprint v2",
-  "description": "Input của tlsx: đọc chứng chỉ và tham số phiên TLS của endpoint đã biết mở. targets là khóa service:<ip>:<port>/tcp của asset đã biết (M05 phân giải thành TargetRef); job không mở cổng mới, không dò tên từ SAN/CT log và không nhận UDP. ports là tập cổng của chính các target đó: targetBinding=required dựng binding egress từ input.ports, nên một cổng nằm trong khóa mà thiếu ở đây sẽ không được broker mở.",
+  "description": "Input của tlsx: đọc chứng chỉ và tham số phiên TLS của endpoint đã biết mở. targets là khóa service:<ip>:<port>/tcp của asset đã biết (M05 phân giải thành TargetRef); job không mở cổng mới, không dò tên từ SAN/CT log và không nhận UDP. hosts là các cặp (service, name) để bắt tay TLS theo virtual host (item 137): tlsx nhận name:port nên SNI là name; chứng chỉ và phiên của endpoint theo tên nằm trên application app:https://<name>:<port>, target IP giữ subject service như cũ. ports là tập cổng của chính các target đó: targetBinding=required dựng binding egress từ input.ports, nên một cổng nằm trong khóa mà thiếu ở đây sẽ không được broker mở.",
   "type": "object",
   "required": [
     "targets",
@@ -26,6 +26,44 @@
       "minItems": 1,
       "maxItems": 4096,
       "uniqueItems": true
+    },
+    "hosts": {
+      "description": "Cặp (service, name) để bắt tay TLS theo virtual host, tối đa 256. Mỗi name phải là asset domain của campaign mà M05 xác nhận bản ghi A/AAAA hiện tại trỏ đúng địa chỉ của service. Không có cặp nào = bắt tay theo địa chỉ như cũ.",
+      "type": "array",
+      "maxItems": 256,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "required": [
+          "service",
+          "name"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "service": {
+            "description": "Khóa service:<ip>:<port>/tcp của một phần tử trong targets; cổng của khóa phải có trong ports. name không phải target ref: service này vẫn là target duy nhất của job.",
+            "allOf": [
+              {
+                "$ref": "../../common/ids.v2.schema.json#/$defs/CanonicalKey"
+              },
+              {
+                "pattern": "^service:(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])(?:\\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}|\\[(?=[0-9a-f:]*:)[0-9a-f:]+\\]):(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])/tcp$"
+              }
+            ]
+          },
+          "name": {
+            "description": "Khóa dns:<tên> của asset domain đã biết trong campaign; M05 từ chối tên không do campaign phân giải về địa chỉ của service. tlsx gửi SNI = name và ghi chứng chỉ/phiên lên application app:https://<name>:<port>.",
+            "allOf": [
+              {
+                "$ref": "../../common/ids.v2.schema.json#/$defs/CanonicalKey"
+              },
+              {
+                "pattern": "^dns:(?=.{1,253}$)([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9])?\\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+              }
+            ]
+          }
+        }
+      }
     },
     "ports": {
       "description": "Tập cổng của targets, dùng dựng binding egress (targetPorts: from_input). Trùng với cổng trong khóa service; mảng rỗng hoặc cổng ngoài 1..65535 là INPUT_INVALID.",
