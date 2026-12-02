@@ -627,7 +627,8 @@ def test_a_model_that_cites_nothing_real_is_unrated(database: tuple[str, list[st
             "SELECT severity FROM finding WHERE finding_id = %s", (finding_id,)
         ).fetchone()
     assert session is not None and severity_row is not None
-    assert session["status"] == "FAILED" and session["stop_reason"] == "OUTPUT_INVALID"
+    # Item 139: the session records the contract vocabulary; the exact code stays in the record.
+    assert session["status"] == "FAILED" and session["stop_reason"] == "blocked"
     assert severity_row["severity"] == "UNRATED"
 
 

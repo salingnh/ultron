@@ -193,11 +193,17 @@ def test_an_invalid_model_output_is_unrated_and_keeps_the_inputs(
             model_name="configured-model",
         )
         record = dict(_assessment_rows(connection)[0]["assessment"])
+        [session] = connection.execute(
+            "SELECT stop_reason FROM agent_session WHERE session_id = %s",
+            (record["failure"]["session_id"],),
+        ).fetchall()
     assert record["severity"] == "UNRATED"
     assert record["failure"]["code"] == "OUTPUT_INVALID"
     assert "invalid_output" in record["failure"]["message"]
     assert record["inputs"]["kev"]["listed"] is True
     assert validation.problems(SEVERITY_SCHEMA, record) == []
+    # Item 139: the session's stop reason is the contract's, not the raw code.
+    assert str(session["stop_reason"]) == "blocked"
 
 
 def test_a_citation_that_does_not_resolve_is_rejected(database: tuple[str, list[str]]) -> None:

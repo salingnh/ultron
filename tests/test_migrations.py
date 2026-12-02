@@ -499,7 +499,7 @@ def test_0016_adds_a_write_once_result_summary_to_a_database_built_before_it() -
     with throwaway_database() as dsn, psycopg.connect(dsn, autocommit=True) as connection:
         connection.execute("SET search_path = aegis, public")
         plan = contract_migrations()
-        before = tuple(m for m in plan if m.path.name != sixteen)
+        before = tuple(migration for migration in plan if migration.path.name < sixteen)
         assert before and before[-1].path.name == "0015_model_usage_served.sql"
         apply_migrations(connection, before)
         seed_campaign(connection)
@@ -511,7 +511,8 @@ def test_0016_adds_a_write_once_result_summary_to_a_database_built_before_it() -
             (legacy_event, f"job:{job_id}:legacy", job_id, "b" * 64),
         )
 
-        applied = apply_migrations(connection, plan)
+        through_sixteen = tuple(migration for migration in plan if migration.path.name <= sixteen)
+        applied = apply_migrations(connection, through_sixteen)
 
         assert [version.rsplit("/", 1)[-1] for version in applied.applied] == [sixteen]
         legacy = connection.execute(
@@ -571,4 +572,72 @@ def test_0016_adds_a_write_once_result_summary_to_a_database_built_before_it() -
                     ),
                     Jsonb({**summary, "quarantined": -1}),
                 ),
+            )
+
+
+@requires_postgres
+def test_0017_maps_legacy_stop_reasons_and_enforces_the_vocabulary() -> None:
+    """Upgrade check: off-vocabulary history is mapped (the code stays in the assessment), then a
+    CHECK refuses any new drift.
+
+    Item 139: M20 copied the raw assessment failure code into `agent_session.stop_reason`, which
+    the activity read model validates against session-result.v2, so one failed assessment made
+    `GET /campaigns/{id}/activity` answer 500. `POLICY_DENIED` maps to `budget_exhausted`, every
+    other off-vocabulary value to `blocked`; the six enum values are untouched.
+    """
+    from tests.support_ingestion import CAMPAIGN_ID, POLICY_VERSION, seed_campaign
+
+    seventeen = "0017_agent_session_stop_reason.sql"
+    with throwaway_database() as dsn, psycopg.connect(dsn, autocommit=True) as connection:
+        connection.execute("SET search_path = aegis, public")
+        plan = contract_migrations()
+        before = tuple(migration for migration in plan if migration.path.name != seventeen)
+        assert before and before[-1].path.name == "0016_job_result_summary.sql"
+        apply_migrations(connection, before)
+        seed_campaign(connection)
+
+        legacy = {
+            "POLICY_DENIED": "budget_exhausted",
+            "OUTPUT_INVALID": "blocked",
+            "INTERNAL_ERROR": "blocked",
+            "RATE_LIMITED": "blocked",
+            "budget_exhausted": "budget_exhausted",
+            "objective_met": "objective_met",
+        }
+        seeded: dict[str, str] = {}
+        for reason in legacy:
+            row = connection.execute(
+                "INSERT INTO agent_session (session_id, campaign_id, policy_version,"
+                " revision_from, status, decision, stop_reason)"
+                " VALUES (gen_random_uuid(), %s, %s, 0, 'FAILED', 'stop', %s)"
+                " RETURNING session_id",
+                (CAMPAIGN_ID, POLICY_VERSION, reason),
+            ).fetchone()
+            assert row is not None
+            seeded[str(row[0])] = reason
+
+        applied = apply_migrations(connection, plan)
+
+        assert [version.rsplit("/", 1)[-1] for version in applied.applied] == [seventeen]
+        mapped = {
+            str(row[0]): str(row[1])
+            for row in connection.execute(
+                "SELECT session_id, stop_reason FROM agent_session"
+            ).fetchall()
+        }
+        for session_id, reason in seeded.items():
+            assert mapped[session_id] == legacy[reason], (reason, mapped[session_id])
+
+        # The CHECK rejects a new off-vocabulary value on both write paths.
+        with pytest.raises(psycopg.errors.CheckViolation):
+            connection.execute(
+                "INSERT INTO agent_session (session_id, campaign_id, policy_version,"
+                " revision_from, status, decision, stop_reason)"
+                " VALUES (gen_random_uuid(), %s, %s, 0, 'FAILED', 'stop', 'OUTPUT_INVALID')",
+                (CAMPAIGN_ID, POLICY_VERSION),
+            )
+        with pytest.raises(psycopg.errors.CheckViolation):
+            connection.execute(
+                "UPDATE agent_session SET stop_reason = 'POLICY_DENIED' WHERE session_id = %s",
+                (next(iter(seeded)),),
             )

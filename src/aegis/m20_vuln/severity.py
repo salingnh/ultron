@@ -30,7 +30,9 @@ operator endpoint of M26) uses:
 
 The call is recorded in an `agent_session` row (one step, one model call) because the contract
 requires `assessed_by.session_id` to exist and the caller must not invent a session. That row is
-the provenance of the call - status SUCCEEDED/FAILED, stop_reason on failure - not an M03 workflow.
+the provenance of the call - status SUCCEEDED/FAILED and a `stop_reason` from the one vocabulary
+session-result.v2/activity.v2 define, never a raw failure code (item 139); the precise code lives in
+the assessment's `failure` record. It is not an M03 workflow.
 """
 
 from __future__ import annotations
@@ -54,6 +56,7 @@ from aegis import validation
 from aegis.common.ports import Budget, BudgetExceeded, ModelClient
 from aegis.contracts_gen.agent.model_request_v2_schema import ModelRequest
 from aegis.contracts_gen.agent.model_response_v2_schema import FinishReason
+from aegis.contracts_gen.agent.session_result_v2_schema import StopReason
 from aegis.m03_agent.ledger import PostgresCampaignLedger
 from aegis.m04_model.usage import PostgresUsageSink
 from aegis.m20_vuln.matching import SEARCH_PATH
@@ -74,6 +77,7 @@ __all__ = [
     "input_revision",
     "model_from_env",
     "pending_findings",
+    "session_stop_reason",
 ]
 
 SEVERITY_SCHEMA = "finding/severity-assessment.v2.schema.json"
@@ -626,6 +630,24 @@ def _article(kind: str) -> str:
     return ("an " if kind[:1] in "aeiou" else "a ") + kind
 
 
+def session_stop_reason(failure_code: str) -> str:
+    """The `agent_session.stop_reason` of a failed assessment, from the contract's vocabulary.
+
+    `session-result.v2`/`activity.v2` define one enum (`objective_met`, `no_new_evidence`,
+    `budget_exhausted`, `step_limit`, `blocked`, `operator`). M20 used to copy the failure code
+    (`OUTPUT_INVALID`, `INTERNAL_ERROR`, a provider code) into the column, and M26's activity read
+    model validates it against that enum: one failed assessment made `GET /campaigns/{id}/activity`
+    answer 500 for the whole campaign (item 139). The precise code is never lost - it stays in the
+    `severity_assessment` record of the same session (`assessment->'failure'->>'code'`).
+
+    Mapping: a budget/policy refusal is `budget_exhausted`; every other failure (invalid output,
+    provider error, internal error) is `blocked`.
+    """
+    if failure_code == "POLICY_DENIED":
+        return StopReason.budget_exhausted.value
+    return StopReason.blocked.value
+
+
 def _fallback(
     *,
     input_revision: int,
@@ -1109,9 +1131,14 @@ class SeverityAssessor:
         session: psycopg.Connection[Any],
         session_id: str,
         status: str,
-        stop_reason: str | None,
+        failure_code: str | None,
     ) -> None:
-        """Close the row and commit it, so a failed assessment leaves no RUNNING orphan."""
+        """Close the row and commit it, so a failed assessment leaves no RUNNING orphan.
+
+        `failure_code` is the assessment's own code; the column gets its contract vocabulary value
+        (`session_stop_reason`), never the raw code (item 139).
+        """
+        stop_reason = None if failure_code is None else session_stop_reason(failure_code)
         session.execute(
             "UPDATE agent_session SET status = %s, decision = 'stop', stop_reason = %s,"
             " steps_used = 1, finished_at = now() WHERE session_id = %s",

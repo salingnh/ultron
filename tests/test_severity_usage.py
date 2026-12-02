@@ -47,6 +47,23 @@ BASE_COST_LIMIT = 5.0
 CALL_COST = 0.00105  # `contracts/fixtures/valid/model-response.completed.anthropic.json`
 
 
+def test_a_failed_session_stop_reason_is_the_contract_vocabulary() -> None:
+    """Item 139: the writer maps every failure to the enum, never the raw code.
+
+    `agent_session.stop_reason` is validated by the activity read model against session-result.v2;
+    the precise code (`OUTPUT_INVALID`, `INTERNAL_ERROR`, a provider code) stays in the assessment's
+    `failure` record of the same session.
+    """
+    from aegis.contracts_gen.agent.session_result_v2_schema import StopReason
+
+    vocabulary = {reason.value for reason in StopReason}
+    assert severity.session_stop_reason("POLICY_DENIED") == "budget_exhausted"
+    for code in ("OUTPUT_INVALID", "INTERNAL_ERROR", "RATE_LIMITED", "DEPENDENCY_MISSING"):
+        assert severity.session_stop_reason(code) == "blocked"
+        assert severity.session_stop_reason(code) in vocabulary
+    assert severity.session_stop_reason("POLICY_DENIED") in vocabulary
+
+
 @dataclass
 class CountingSink:
     """A sink that counts attempts (and can fail), for the paths that must not reach it."""
@@ -205,7 +222,9 @@ def test_a_failing_sink_leaves_no_orphan_and_no_silent_spend(database: str) -> N
         [session] = session_rows(connection)
         assert str(session["session_id"]) == failure["session_id"]
         assert session["status"] == "FAILED"
-        assert session["stop_reason"] == "INTERNAL_ERROR"
+        # Item 139: the session holds the contract vocabulary value; the raw code stays in the
+        # assessment record asserted above.
+        assert session["stop_reason"] == "blocked"
         # no silent spend: nothing was charged (the sink failed, so nothing could be)
         assert usage_rows(connection) == []
     assert remaining_cost(database) == pytest.approx(before)
