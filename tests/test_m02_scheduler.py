@@ -300,3 +300,49 @@ def test_dispatch_reports_every_pending_job_of_the_campaign() -> None:
             plan = scheduler.dispatch(campaign.campaign_id)
             assert first not in plan.pending, "a terminal job is not pending"
             assert plan.claimed == (second,)
+
+
+def test_jobs_behind_a_failed_predecessor_are_blocked_forever_at_any_depth() -> None:
+    """Item 133: a stopped campaign must not wait for work that can never be dispatched.
+
+    The dependency gate keeps a dependent job QUEUED forever when a predecessor failed (directly
+    `DEPENDENCY_FAILED`, further down a chain `DEPENDENCY_PENDING`). `blocked_forever` marks the
+    whole downstream set from the database, so the workflow's drain can end on it; an unrelated
+    queued job is not marked, and a reopened predecessor drops its descendants out on the next tick.
+    """
+    with migrated_database() as dsn:
+        campaign = seed_campaign(dsn, policy=policy_document(max_parallel_jobs=10))
+        with service(dsn) as jobs:
+            parent = accept_job(jobs, campaign)
+            child = accept_job(jobs, campaign, depends_on=[parent])
+            grandchild = accept_job(jobs, campaign, depends_on=[child])
+            unrelated = accept_job(jobs, campaign)
+        with scheduler_for(dsn) as scheduler:
+            plan = scheduler.dispatch(campaign.campaign_id)
+            assert set(plan.claimed) == {parent, unrelated}
+            assert plan.blocked_forever == (), "nothing has failed yet"
+            assert set(plan.pending) == {parent, child, grandchild, unrelated}
+
+            run_job(dsn, parent)
+            assert complete_job(dsn, parent, "FAILED") == "terminalized"
+            plan = scheduler.dispatch(campaign.campaign_id)
+            assert plan.claimed == ()
+            # The direct dependent names the failure; the grandchild waits on its parent, which can
+            # itself never start - both are part of the same dead subtree.
+            blocked = {item.job_id: item.code for item in plan.waiting}
+            assert blocked[child] == "DEPENDENCY_FAILED"
+            assert blocked[grandchild] == "DEPENDENCY_PENDING"
+            assert set(plan.blocked_forever) == {child, grandchild}
+            assert unrelated not in plan.blocked_forever
+
+            # A reopened predecessor (generation+1, current state no longer FAILED) revives the
+            # chain: the flag follows the *current* rows, not the history.
+            with connect(dsn) as conn, conn.transaction():
+                conn.execute(
+                    "UPDATE scan_job SET status = 'QUEUED', generation = generation + 1,"
+                    " attempt = 1, started_at = NULL, finished_at = NULL, error = NULL"
+                    " WHERE job_id = %s",
+                    (parent,),
+                )
+            plan = scheduler.dispatch(campaign.campaign_id)
+            assert plan.blocked_forever == ()

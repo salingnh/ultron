@@ -65,7 +65,10 @@ PACED = {
 
 @pytest.fixture()
 def database() -> Iterator[tuple[str, list[str]]]:
-    with pipeline_database(jobs=2) as value:
+    # One job per test: a fixture convenience, not part of the scenario. Item 133 makes a
+    # non-terminal job a coverage hole, so an unused second QUEUED fixture job would change every
+    # verdict below; a test that needs a second job creates it (or uses its own pipeline_database).
+    with pipeline_database(jobs=1) as value:
         yield value
 
 
@@ -100,6 +103,21 @@ def _ingest_with_coverage(dsn: str, job_id: str, coverage: dict[str, Any]) -> An
     return receipt
 
 
+def _succeed_job(dsn: str, job_id: str) -> None:
+    """Mark the ingesting job SUCCEEDED.
+
+    A real campaign reaches finalize after its jobs are terminal (M06 completes them, then the
+    workflow finalizes), and item 133 makes a still-open job a coverage hole in its own right. The
+    M23 `ingest` helper posts the envelope but does not terminalise the job (the collector's
+    callback does), so a test that only cares about the result marks it here.
+    """
+    with connect(dsn) as connection, connection.transaction():
+        connection.execute(
+            "UPDATE scan_job SET status = 'SUCCEEDED', finished_at = now() WHERE job_id = %s",
+            (job_id,),
+        )
+
+
 def _current_reason(dsn: str, campaign_id: str) -> tuple[str, str]:
     with connect(dsn) as connection:
         row = connection.execute(
@@ -122,6 +140,7 @@ def test_a_versioned_service_becomes_a_candidate_in_one_finalize(
         observations=fixtures.service_observations(),
         coverage=fixtures.coverage(),
     )
+    _succeed_job(dsn, jobs[0])
     with connect(dsn) as connection:
         result = finalize(connection, CAMPAIGN_ID, OBJECTIVE_MET)
         found = fixtures.matches(connection)
@@ -173,6 +192,7 @@ def test_finalize_raises_findings_in_the_product_path(
         observations=fixtures.service_observations(),
         coverage=fixtures.coverage(),
     )
+    _succeed_job(dsn, jobs[0])
     with connect(dsn) as connection:
         result = finalize(connection, CAMPAIGN_ID, OBJECTIVE_MET)
 
@@ -208,6 +228,7 @@ def test_finalize_findings_are_idempotent_on_a_repeated_run(
         observations=fixtures.service_observations(),
         coverage=fixtures.coverage(),
     )
+    _succeed_job(dsn, jobs[0])
     with connect(dsn) as connection:
         first = finalize(connection, CAMPAIGN_ID, OBJECTIVE_MET)
         second = finalize(connection, CAMPAIGN_ID, OBJECTIVE_MET)
@@ -243,6 +264,7 @@ def test_finalize_activity_produces_findings_from_inside_an_event_loop(
         observations=fixtures.service_observations(),
         coverage=fixtures.coverage(),
     )
+    _succeed_job(dsn, jobs[0])
     activities.configure(dsn=dsn)
     try:
         result = asyncio.run(activities.finalize_campaign(CAMPAIGN_ID, OBJECTIVE_MET))
@@ -273,6 +295,7 @@ def test_a_findings_failure_is_reported_as_findings_failed(
         observations=fixtures.service_observations(),
         coverage=fixtures.coverage(),
     )
+    _succeed_job(dsn, jobs[0])
     monkeypatch.setattr(FindingsEngine, "run", boom)
     with connect(dsn) as connection:
         result = finalize(connection, CAMPAIGN_ID, OBJECTIVE_MET)
@@ -337,6 +360,7 @@ def test_a_matching_failure_is_reported_not_hidden(
 
     dsn, jobs = database
     ingest(dsn, jobs[0], assets=fixtures.service_assets(), coverage=fixtures.coverage())
+    _succeed_job(dsn, jobs[0])
     monkeypatch.setattr(Matcher, "run", boom)
     with connect(dsn) as connection:
         result = finalize(connection, CAMPAIGN_ID, OBJECTIVE_MET)
@@ -443,6 +467,64 @@ def test_a_cancelled_scan_job_ends_coverage_incomplete(
     assert result.failure_codes == ("CANCELLED",)
 
 
+def test_a_job_still_not_terminal_is_a_coverage_hole(database: tuple[str, list[str]]) -> None:
+    """Item 133: a job that is not terminal covered nothing, exactly like a failed one.
+
+    The workflow drains a session stop before finalizing, so this shape is either work that could
+    never start (queued behind a failed predecessor) or a direct `finalize` call. It must not be
+    invisible: the job is listed, the code carries its status, and the objective is not claimed.
+    """
+    dsn, jobs = database  # one QUEUED job that was never dispatched
+    with connect(dsn) as connection:
+        pending = incomplete_jobs(connection, CAMPAIGN_ID)
+        result = finalize(connection, CAMPAIGN_ID, OBJECTIVE_MET)
+        PostgresScheduler(lambda: m23_support.connect(dsn)).finish(
+            CAMPAIGN_ID, "complete", result.reason
+        )
+    assert {row["job_id"] for row in pending} == set(jobs)
+    assert {row["status"] for row in pending} == {"QUEUED"}
+    assert result.reason.startswith(f"{COVERAGE_INCOMPLETE}:")
+    assert "still not finished" in result.reason
+    assert "QUEUED" in result.reason
+    assert "the objective is not claimed" in result.reason
+    assert set(result.incomplete_jobs) == set(jobs)
+    # An unfinished job is not a failure: `failure_codes` stays empty (that is finalize's FAILED/
+    # CANCELLED read, and the unfinished note names its status instead).
+    assert result.failure_codes == ()
+    status, reason = _current_reason(dsn, CAMPAIGN_ID)
+    assert status == "COMPLETED"
+    assert reason.startswith(COVERAGE_INCOMPLETE)
+    assert OBJECTIVE_MET not in reason
+
+
+def test_a_budget_stop_lists_a_job_that_failed_while_draining(
+    database: tuple[str, list[str]],
+) -> None:
+    """Item 133: a stop keeps its own reason, and the job the drain saw fail is listed in it."""
+    dsn, jobs = database
+    _fail_job(dsn, jobs[0], TIMEOUT_ERROR)
+    with connect(dsn) as connection:
+        result = finalize(connection, CAMPAIGN_ID, "budget_exhausted")
+    assert result.reason.startswith("budget_exhausted (")
+    assert "1 job(s) did not complete" in result.reason
+    assert "EXECUTION_TIMEOUT" in result.reason
+    assert result.failure_codes == ("EXECUTION_TIMEOUT",)
+
+
+def test_a_budget_stop_lists_a_job_that_is_still_unfinished(
+    database: tuple[str, list[str]],
+) -> None:
+    """Item 133: the unfinished-job note rides on a non-objective stop too, without renaming it."""
+    dsn, jobs = database
+    with connect(dsn) as connection:
+        result = finalize(connection, CAMPAIGN_ID, "budget_exhausted")
+    assert result.reason.startswith("budget_exhausted (")
+    assert "still not finished" in result.reason
+    assert "QUEUED" in result.reason
+    assert set(result.incomplete_jobs) == set(jobs)
+    assert result.failure_codes == ()
+
+
 def test_a_job_that_failed_then_succeeded_does_not_block_objective_met(
     database: tuple[str, list[str]],
 ) -> None:
@@ -461,17 +543,15 @@ def test_a_job_that_failed_then_succeeded_does_not_block_objective_met(
     assert result.failure_codes == ()
 
 
-def test_a_failed_job_and_a_paced_job_are_named_together(
-    database: tuple[str, list[str]],
-) -> None:
+def test_a_failed_job_and_a_paced_job_are_named_together() -> None:
     """Two kinds of hole, one reason: the count, the capabilities and the codes, not a summary."""
-    dsn, jobs = database
-    fixtures.seed_intel(dsn)
-    _fail_job(dsn, jobs[0])
-    receipt = _ingest_with_coverage(dsn, jobs[1], PACED)
-    assert receipt.accepted is True
-    with connect(dsn) as connection:
-        result = finalize(connection, CAMPAIGN_ID, OBJECTIVE_MET)
+    with pipeline_database(jobs=2) as (dsn, jobs):
+        fixtures.seed_intel(dsn)
+        _fail_job(dsn, jobs[0])
+        receipt = _ingest_with_coverage(dsn, jobs[1], PACED)
+        assert receipt.accepted is True
+        with connect(dsn) as connection:
+            result = finalize(connection, CAMPAIGN_ID, OBJECTIVE_MET)
     assert result.reason.startswith(f"{COVERAGE_INCOMPLETE}:")
     assert "1 job(s) report incomplete scan coverage" in result.reason
     assert "EGRESS_PACED" in result.reason
@@ -532,13 +612,22 @@ def test_a_campaign_with_no_job_and_no_observation_cannot_claim_the_objective() 
 
 def test_queued_jobs_that_never_ran_are_not_evidence(database: tuple[str, list[str]]) -> None:
     """Jobs can exist as QUEUED and never be dispatched; a plan is not a result. Only a SUCCEEDED
-    job or an observation counts, so a campaign full of QUEUED work still ends `no_evidence`."""
-    dsn, _jobs = database  # two QUEUED jobs, none ever dispatched
+    job or an observation counts as evidence.
+
+    Item 133 changes the *verdict* of this shape, not the evidence rule: a job that never became
+    terminal is now a hole in the surface too, so an `objective_met` proposal over nothing but
+    QUEUED work ends `coverage_incomplete` (the unfinished job is named) rather than `no_evidence`.
+    The no-evidence floor still applies to a campaign whose job list is empty (the test above)."""
+    dsn, jobs = database  # one QUEUED job, never dispatched
     with connect(dsn) as connection:
         assert has_evidence(connection, CAMPAIGN_ID) is False
         result = finalize(connection, CAMPAIGN_ID, OBJECTIVE_MET)
-    assert result.reason.startswith(f"{NO_EVIDENCE}:")
+    assert result.reason.startswith(f"{COVERAGE_INCOMPLETE}:")
+    assert "still not finished" in result.reason
+    assert "the objective is not claimed" in result.reason
+    assert set(result.incomplete_jobs) == set(jobs)
     assert OBJECTIVE_MET not in result.reason
+    assert result.failure_codes == ()
 
 
 def test_a_succeeded_job_with_no_observation_still_meets_the_objective(
@@ -561,8 +650,12 @@ def test_a_succeeded_job_with_no_observation_still_meets_the_objective(
 def test_an_observation_without_a_succeeded_job_is_evidence(
     database: tuple[str, list[str]],
 ) -> None:
-    """The other half of the OR: a recorded observation is evidence on its own, so a campaign that
-    saw something keeps `objective_met` even when its job rows are not marked SUCCEEDED here."""
+    """The other half of the OR: a recorded observation is evidence on its own.
+
+    The job row is still QUEUED here (the test ingests without terminalising it), and item 133
+    makes that a coverage hole, so the verdict is `coverage_incomplete` naming the job - never
+    `no_evidence`: the campaign did see something, it just did not finish the work.
+    """
     dsn, jobs = database
     fixtures.seed_intel(dsn)
     ingest(
@@ -575,17 +668,21 @@ def test_an_observation_without_a_succeeded_job_is_evidence(
     with connect(dsn) as connection:
         assert has_evidence(connection, CAMPAIGN_ID) is True
         result = finalize(connection, CAMPAIGN_ID, OBJECTIVE_MET)
-    assert result.reason == OBJECTIVE_MET
+    assert result.reason.startswith(f"{COVERAGE_INCOMPLETE}:")
+    assert "still not finished" in result.reason
+    assert NO_EVIDENCE not in result.reason
 
 
-def test_no_evidence_does_not_override_a_non_objective_stop(
-    database: tuple[str, list[str]],
-) -> None:
+def test_no_evidence_does_not_override_a_non_objective_stop() -> None:
     """A budget/step stop already says why the campaign ended and never claimed the objective, so
-    the no-evidence guard leaves it alone (it only downgrades a proposed `objective_met`)."""
-    dsn, _jobs = database
-    with connect(dsn) as connection:
-        result = finalize(connection, CAMPAIGN_ID, "budget_exhausted")
+    the no-evidence guard leaves it alone (it only downgrades a proposed `objective_met`).
+
+    No jobs at all: with a queued job the item-133 note would (correctly) be appended to the stop's
+    reason, which is a different scenario from the one this test pins.
+    """
+    with pipeline_database(jobs=0) as (dsn, _jobs):
+        with connect(dsn) as connection:
+            result = finalize(connection, CAMPAIGN_ID, "budget_exhausted")
     assert result.reason == "budget_exhausted"
     assert NO_EVIDENCE not in result.reason
 
@@ -615,6 +712,7 @@ def _open_services(
         for key in selected
     ]
     ingest(dsn, job_id, assets=assets, observations=observations, coverage=selected)
+    _succeed_job(dsn, job_id)
 
 
 def _coverage_job(

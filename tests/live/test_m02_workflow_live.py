@@ -52,7 +52,10 @@ from tests.m02_support import (
 )
 
 REPO = Path(__file__).resolve().parents[2]
-REPLAY_FIXTURE = REPO / "tests/fixtures/temporal/campaign_workflow_history.json"
+#: The post-patch history: this run records the `item133-drain-after-stop` marker, so replay takes
+#: the drain path. The pre-patch fixture (`campaign_workflow_history.json`, recorded before item
+#: 133) is never rewritten here; it is the compatibility case `tests/test_m02_replay.py` replays.
+REPLAY_FIXTURE = REPO / "tests/fixtures/temporal/campaign_workflow_history.post-patch.json"
 
 
 @pytest.fixture(scope="module")
@@ -218,7 +221,7 @@ def test_dispatch_dependency_completion_and_replay_fixture(temporal_target: str,
             )
             from temporalio.api.enums.v1 import EventType
 
-            REPLAY_FIXTURE.with_name("campaign_workflow_history.events.json").write_text(
+            REPLAY_FIXTURE.with_name(f"{REPLAY_FIXTURE.stem}.events.json").write_text(
                 json.dumps([EventType.Name(event.event_type) for event in history.events], indent=1)
                 + "\n"
             )
@@ -570,5 +573,224 @@ def test_already_terminal_campaign_ends_immediately(temporal_target: str, dsn: s
             result = await asyncio.wait_for(handle.result(), timeout=20)
         assert result.status == "CANCELLED"
         assert result.stop_reason == "campaign_cancelled"
+
+    asyncio.run(scenario())
+
+
+# --- item 133: a session stop ends planning, not execution --------------------------------------
+
+FAILED_ERROR = {
+    "code": "EXECUTION_TIMEOUT",
+    "message": "the sandbox ended the job with state timeout",
+    "next_action": "RETRY",
+    "retryable": True,
+}
+
+
+def _fail_running_job(dsn: str, job_id: str) -> None:
+    run_job(dsn, job_id)
+    assert complete_job(dsn, job_id, status="FAILED", error=FAILED_ERROR) == "terminalized"
+
+
+def test_a_session_stop_drains_the_job_it_queued_before_finalizing(
+    temporal_target: str, dsn: str
+) -> None:
+    """The item 133 defect: session cycle 3 proposed a job and spent its model budget one second
+    later, so the campaign recorded `COMPLETED budget_exhausted` while the approved job was still
+    QUEUED and never ran.
+
+    The stop ends planning only: the workflow dispatches and waits for the job the stopping session
+    queued, then finalizes with the recorded reason. The scripted session creates the job inside the
+    activity, which is the only way to reproduce "the stopping session queued it".
+    """
+    campaign = seed_campaign(dsn, policy=policy_document(max_parallel_jobs=1))
+    created: list[str] = []
+    with service(dsn) as jobs:
+        script = configure_script(
+            campaign.campaign_id,
+            SessionScript(
+                outcomes=[SessionOutcome(cursor=1, cycle=0, stop_reason="objective_met")],
+                on_request=lambda request: created.append(accept_job(jobs, campaign)),
+            ),
+        )
+
+        async def scenario() -> None:
+            client = await Client.connect(temporal_target)
+            stop = asyncio.Event()
+            handle = await client.start_workflow(
+                CampaignWorkflow.run,
+                CampaignRunInput(campaign_id=campaign.campaign_id, tick_seconds=0.1),
+                id=workflow_id(campaign.campaign_id),
+                task_queue=ORCHESTRATOR_QUEUE,
+            )
+            async with running(client, dsn, stop):
+                await _wait_for(
+                    lambda: bool(created) and _job_status(dsn, created[0]) == "VALIDATING"
+                )
+                job = created[0]
+                run_job(dsn, job)
+                assert complete_job(dsn, job) == "terminalized"
+                insert_outbox_event(
+                    dsn,
+                    event_type="job.completed.v2",
+                    campaign_id=campaign.campaign_id,
+                    dedup_key=job,
+                    payload=_completed_event(campaign.campaign_id, job),
+                )
+                result = await asyncio.wait_for(handle.result(), timeout=30)
+            assert result.status == "COMPLETED"
+            assert result.stop_reason == "objective_met"
+            # The queued job ran to completion before finalize; no approval was abandoned.
+            assert _job_status(dsn, job) == "SUCCEEDED"
+            status, reason = _campaign_status_reason(dsn, campaign.campaign_id)
+            assert status == "COMPLETED" and reason == "objective_met"
+            # Planning ended at the stop: exactly one session ran.
+            assert [request.cycle for request in script.requests] == [0]
+
+        asyncio.run(scenario())
+
+
+def test_a_budget_stop_keeps_its_reason_and_lists_a_job_that_failed(
+    temporal_target: str, dsn: str
+) -> None:
+    """The drain runs the stop's job; if it fails, the stop keeps its name and the job is listed."""
+    campaign = seed_campaign(dsn, policy=policy_document(max_parallel_jobs=1))
+    created: list[str] = []
+    with service(dsn) as jobs:
+        configure_script(
+            campaign.campaign_id,
+            SessionScript(
+                outcomes=[SessionOutcome(cursor=1, cycle=0, stop_reason="budget_exhausted")],
+                on_request=lambda request: created.append(accept_job(jobs, campaign)),
+            ),
+        )
+
+        async def scenario() -> None:
+            client = await Client.connect(temporal_target)
+            stop = asyncio.Event()
+            handle = await client.start_workflow(
+                CampaignWorkflow.run,
+                CampaignRunInput(campaign_id=campaign.campaign_id, tick_seconds=0.1),
+                id=workflow_id(campaign.campaign_id),
+                task_queue=ORCHESTRATOR_QUEUE,
+            )
+            async with running(client, dsn, stop):
+                await _wait_for(
+                    lambda: bool(created) and _job_status(dsn, created[0]) == "VALIDATING"
+                )
+                job = created[0]
+                _fail_running_job(dsn, job)
+                insert_outbox_event(
+                    dsn,
+                    event_type="job.completed.v2",
+                    campaign_id=campaign.campaign_id,
+                    dedup_key=job,
+                    payload=_completed_event(campaign.campaign_id, job, status="FAILED"),
+                )
+                result = await asyncio.wait_for(handle.result(), timeout=30)
+            assert result.status == "COMPLETED"
+            assert result.stop_reason.startswith("budget_exhausted (")
+            assert "did not complete" in result.stop_reason
+            assert "EXECUTION_TIMEOUT" in result.stop_reason
+            status, reason = _campaign_status_reason(dsn, campaign.campaign_id)
+            assert status == "COMPLETED" and reason == result.stop_reason
+
+        asyncio.run(scenario())
+
+
+def test_a_stop_does_not_wait_for_a_job_behind_a_failed_predecessor(
+    temporal_target: str, dsn: str
+) -> None:
+    """Item 133's floor: a queued job that can never dispatch is finalize's hole, not a wait.
+
+    The stopping session queued a dependent pair; the predecessor failed, so the dependent job is
+    QUEUED behind `DEPENDENCY_FAILED` forever. The drain must end (never wait for it) and the
+    campaign must report it as unfinished - `coverage_incomplete`, never `objective_met`.
+    """
+    campaign = seed_campaign(dsn, policy=policy_document(max_parallel_jobs=1))
+    created: list[str] = []
+    with service(dsn) as jobs:
+
+        def queue_pair(request: Any) -> None:
+            parent = accept_job(jobs, campaign, priority=90)
+            child = accept_job(jobs, campaign, priority=10, depends_on=[parent])
+            created.extend([parent, child])
+
+        configure_script(
+            campaign.campaign_id,
+            SessionScript(
+                outcomes=[SessionOutcome(cursor=1, cycle=0, stop_reason="objective_met")],
+                on_request=queue_pair,
+            ),
+        )
+
+        async def scenario() -> None:
+            client = await Client.connect(temporal_target)
+            stop = asyncio.Event()
+            handle = await client.start_workflow(
+                CampaignWorkflow.run,
+                CampaignRunInput(campaign_id=campaign.campaign_id, tick_seconds=0.1),
+                id=workflow_id(campaign.campaign_id),
+                task_queue=ORCHESTRATOR_QUEUE,
+            )
+            async with running(client, dsn, stop):
+                await _wait_for(
+                    lambda: len(created) == 2 and _job_status(dsn, created[0]) == "VALIDATING"
+                )
+                parent, child = created
+                _fail_running_job(dsn, parent)
+                insert_outbox_event(
+                    dsn,
+                    event_type="job.completed.v2",
+                    campaign_id=campaign.campaign_id,
+                    dedup_key=parent,
+                    payload=_completed_event(campaign.campaign_id, parent, status="FAILED"),
+                )
+                result = await asyncio.wait_for(handle.result(), timeout=30)
+            assert result.status == "COMPLETED"
+            assert result.stop_reason.startswith("coverage_incomplete:")
+            assert "still not finished" in result.stop_reason
+            assert "did not complete" in result.stop_reason
+            assert _job_status(dsn, child) == "QUEUED"
+
+        asyncio.run(scenario())
+
+
+def test_a_tick_timer_firing_does_not_fail_the_workflow(temporal_target: str, dsn: str) -> None:
+    """Item 133 dependency: an idle tick is control flow, not a workflow failure.
+
+    `_wait_for_change` arms the workflow timer; `workflow.wait_condition` raises `TimeoutError` when
+    it fires, and the Temporal SDK treats `TimeoutError` as a *workflow failure* exception. The
+    first live test that let a tick elapse with no signal failed the whole campaign, so the drain
+    item 133 adds (a series of ticks while approved jobs finish) could never work. The tick must be
+    caught; this test holds a job in flight across several ticks, then completes it.
+    """
+    campaign = seed_campaign(dsn, policy=policy_document(max_parallel_jobs=1))
+    with service(dsn) as jobs:
+        job = accept_job(jobs, campaign)
+    configure_script(
+        campaign.campaign_id,
+        SessionScript(outcomes=[SessionOutcome(cursor=1, cycle=0, stop_reason="objective_done")]),
+    )
+
+    async def scenario() -> None:
+        client = await Client.connect(temporal_target)
+        stop = asyncio.Event()
+        handle = await client.start_workflow(
+            CampaignWorkflow.run,
+            CampaignRunInput(campaign_id=campaign.campaign_id, tick_seconds=0.2),
+            id=workflow_id(campaign.campaign_id),
+            task_queue=ORCHESTRATOR_QUEUE,
+        )
+        async with running(client, dsn, stop):
+            await _wait_for(lambda: _job_status(dsn, job) == "VALIDATING")
+            # No signal for ~1 s: at least four tick timers fire while the job is in flight.
+            await asyncio.sleep(1.0)
+            view = await handle.query(CampaignWorkflow.status)
+            assert view.state == "RUNNING" and view.cycle == 0
+            run_job(dsn, job)
+            assert complete_job(dsn, job) == "terminalized"
+            result = await asyncio.wait_for(handle.result(), timeout=30)
+            assert result.status == "COMPLETED" and result.stop_reason == "objective_done"
 
     asyncio.run(scenario())

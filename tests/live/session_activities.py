@@ -8,6 +8,7 @@ whether it heartbeats (the interface requires a finite heartbeat timeout).
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from temporalio import activity
@@ -31,6 +32,11 @@ class SessionScript:
     #: Raise this instead of returning an outcome - the real M03 refusal path (`SessionRefused`
     #: becomes a non-retryable `ApplicationError` of type `SessionRefused`).
     refuse_with: ApplicationError | None = None
+    #: Run inside the activity before the outcome is returned. A test uses it to create the job(s)
+    #: the session "proposed": item 133 needs a job born in the same session whose stop then ends
+    #: planning, which a pre-created QUEUED job cannot reproduce (the workflow would wait for it
+    #: before ever running a session).
+    on_request: Callable[[SessionRequest], None] | None = None
 
     def next(self, request: SessionRequest) -> SessionOutcome:
         self.requests.append(request)
@@ -63,6 +69,8 @@ async def run_agent_session(request: SessionRequest) -> SessionOutcome:
         script.started.set()
         raise script.refuse_with
     outcome = script.next(request)
+    if script.on_request is not None:
+        script.on_request(request)
     script.started.set()
     try:
         if script.delay_seconds:
