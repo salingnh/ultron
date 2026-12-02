@@ -27,6 +27,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from aegis.common.ports import ContainerSpec, EvidenceObject, EvidenceStore, RunState
 from aegis.contracts_gen.capability.approved_task_v2_schema import ApprovedTask
@@ -35,7 +36,7 @@ from aegis.contracts_gen.common.ids_v2_schema import Classification
 from aegis.contracts_gen.ingestion.ingest_receipt_v2_schema import IngestReceipt
 from aegis.contracts_gen.ingestion.result_envelope_v2_schema import ResultEnvelope
 from aegis.m05_registry.signing import KeyRing
-from aegis.m06_runner import collector, parser_host, verification
+from aegis.m06_runner import collector, denyset, parser_host, verification
 from aegis.m06_runner import envelope as envelopes
 from aegis.m06_runner import profile as profiles
 from aegis.m06_runner import spec as specs
@@ -904,6 +905,12 @@ class JobRunner:
         if outcome.parser is None or outcome.parser.result is None:
             return
         results = dict(outcome.parser.result)
+        records = self.runner.audit_records(plan.job_id)
+        # Item 137 follow-up: a broker refusal for a plain-HTTP request is an HTTP response the
+        # tool (and so the parser) cannot distinguish from an origin answer. The audit is the
+        # runner-owned fact that says the destination was never reached, so anything parsed for it
+        # is dropped before the envelope and the denial is reported with its host.
+        results, refused = _drop_broker_refusals(results, _denied_destinations(records))
         subjects = results.get("coverage_subjects")
         if isinstance(subjects, list) and outcome.status != "succeeded":
             # A partial run still names what it checked, but must not claim a complete coverage.
@@ -921,9 +928,10 @@ class JobRunner:
                 finished_at=envelopes.now_timestamp(),
                 exit_code=outcome.run.exit_code if outcome.run is not None else None,
                 errors=outcome.errors,
-                limitations=_egress_limitations(
-                    self.runner.audit_records(plan.job_id), self._connect_budget_ms(plan)
-                ),
+                limitations=[
+                    *_egress_limitations(records, self._connect_budget_ms(plan)),
+                    *_refusal_limitations(refused),
+                ],
                 rule_set=self._rule_set(plan),
             )
         except (envelopes.EnvelopeError, ValueError) as error:
@@ -995,6 +1003,96 @@ class _CancelSignal:
 #: Reasons the broker refuses after the bounded wait: a scan must report those as incomplete
 #: coverage, never as a closed port.
 CAPPED_REASONS = frozenset({"RATE_LIMITED", "CONCURRENCY_LIMITED"})
+
+
+def _denied_destinations(records: Sequence[Mapping[str, Any]]) -> dict[tuple[str, int], str]:
+    """`(host_key, port)` -> label for every destination the broker refused, from the audit."""
+    denied: dict[tuple[str, int], str] = {}
+    for record in records:
+        if record.get("decision") != "deny":
+            continue
+        host = record.get("host")
+        port = record.get("port")
+        if not isinstance(host, str) or not host:
+            continue
+        if not isinstance(port, int) or isinstance(port, bool):
+            continue
+        denied[(denyset.host_key(host), port)] = f"{host}:{port}"
+    return denied
+
+
+def _drop_broker_refusals(
+    results: Mapping[str, Any], denied: Mapping[tuple[str, int], str]
+) -> tuple[dict[str, Any], list[str]]:
+    """Drop parsed applications (and their records) whose destination the broker refused.
+
+    A refusal for `GET http://name:80/` is delivered as a 403, and httpx records it as an
+    application with its own status/headers. The application key carries the authority the tool
+    was refused (`app:http://name:80`); matching it against the audit removes the false asset and
+    every observation/relationship about it. Findings that name a dropped subject are dropped too.
+    The services the job targeted stay in `coverage_subjects` - they were targeted, just refused.
+    """
+    if not denied:
+        return dict(results), []
+    dropped_keys: set[str] = set()
+    dropped_labels: list[str] = []
+    assets = []
+    for asset in results.get("assets") or []:
+        key = str(asset.get("canonical_key") or "")
+        if key.startswith("app:"):
+            parts = urlsplit(key[len("app:") :])
+            host = parts.hostname
+            port = parts.port
+            if host and port is not None:
+                label = denied.get((denyset.host_key(host), port))
+                if label is not None:
+                    dropped_keys.add(key)
+                    if label not in dropped_labels:
+                        dropped_labels.append(label)
+                    continue
+        assets.append(asset)
+    observations = [
+        item
+        for item in results.get("observations") or []
+        if str(item.get("subject") or "") not in dropped_keys
+    ]
+    relationships = [
+        item
+        for item in results.get("relationships") or []
+        if str(item.get("from") or "") not in dropped_keys
+        and str(item.get("to") or "") not in dropped_keys
+    ]
+    findings = [
+        item
+        for item in results.get("findings") or []
+        if not (
+            {str(item.get(field) or "") for field in ("subject", "asset", "canonical_key")}
+            & dropped_keys
+        )
+    ]
+    filtered = dict(results)
+    filtered["assets"] = assets
+    filtered["observations"] = observations
+    filtered["relationships"] = relationships
+    filtered["findings"] = findings
+    return filtered, dropped_labels
+
+
+def _refusal_limitations(labels: Sequence[str]) -> list[dict[str, Any]]:
+    """One coverage limitation naming the destinations whose broker refusal was not ingested."""
+    if not labels:
+        return []
+    shown = ", ".join(labels[:20])
+    more = "" if len(labels) <= 20 else f" and {len(labels) - 20} more"
+    return [
+        {
+            "code": "EGRESS_DENIED",
+            "message": (
+                f"the broker refused {shown}{more} (see the job audit); the response the tool "
+                "saw there was the broker's refusal, so it was discarded and is not target data"
+            )[:1000],
+        }
+    ]
 
 
 def _egress_limitations(
