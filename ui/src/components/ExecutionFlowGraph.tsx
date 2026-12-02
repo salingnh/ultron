@@ -59,8 +59,10 @@ function statusBorderColor(status: string): string {
 const StepCardNode: React.FC<NodeProps<Node<StepNodeData>>> = ({ data }) => {
   const { item, vertical } = data;
   const isJob = item.kind === 'job' && item.job;
-  const borderColor = statusBorderColor(item.status);
+  const borderColor = isJob ? statusBorderColor(item.status) : 'var(--line)';
   const showAttempt = isJob && (item.job!.attempt > 1 || item.job!.generation > 1);
+  const decisionBadgeLabel =
+    item.decision === 'stop' ? 'Dừng' : item.decision === 'wait' ? 'Chờ' : 'Quyết định';
 
   return (
     <div
@@ -105,7 +107,22 @@ const StepCardNode: React.FC<NodeProps<Node<StepNodeData>>> = ({ data }) => {
               {item.durationText}
             </span>
           )}
-          <StatusChip status={item.status} size="sm" kind={isJob ? 'job' : 'campaign'} />
+          {isJob ? (
+            <StatusChip status={item.status} size="sm" kind="job" />
+          ) : (
+            <span
+              className="status-chip"
+              style={{
+                fontSize: '11px',
+                padding: '1px 7px',
+                backgroundColor: 'var(--subtle)',
+                color: 'var(--muted)',
+                border: '1px solid var(--line)',
+              }}
+            >
+              {decisionBadgeLabel}
+            </span>
+          )}
         </div>
       </div>
 
