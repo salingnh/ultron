@@ -88,6 +88,7 @@ export type CampaignActivityResponse = Omit<
 export type ActivityEntry = components['schemas']['Entry'];
 export type ActivitySessionStarted = components['schemas']['SessionStarted'];
 export type ActivitySessionFinished = components['schemas']['SessionFinished'];
+export type ActivityServedModel = components['schemas']['ServedModel'];
 export type ActivityDecision = components['schemas']['Decision'];
 export type ActivityIdleCycle = components['schemas']['IdleCycle'];
 export type ActivityBlocker = components['schemas']['Blocker'];

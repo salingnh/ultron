@@ -1,37 +1,22 @@
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  ReactFlow,
-  Background,
-  Controls,
-  MiniMap,
-  type Node,
-  type Edge,
-  type NodeProps,
-  type NodeTypes,
-  Position,
-  Handle,
-  useNodesState,
-  useReactFlow,
-  ReactFlowProvider,
-} from '@xyflow/react';
-import '@xyflow/react/dist/style.css';
-import {
   GitBranch,
   Table,
   Filter,
   Clock,
   XCircle,
   Radio,
-  Maximize2,
 } from 'lucide-react';
 import { apiClient, toUiError } from '../api/client';
 import { createCoalescedRefresh } from '../api/sse';
 import { useCampaignStatusPoll } from '../hooks/useCampaignStatusPoll';
-import type { ScanJob, JobStatus, CampaignFlow, FlowNode, Campaign, UiError } from '../api/types';
+import type { ActivityEntry, ScanJob, JobStatus, CampaignFlow, Campaign, UiError } from '../api/types';
 import { StatusChip } from '../components/StatusChip';
 import { CopyableId } from '../components/CopyableId';
 import { ErrorDisplay } from '../components/ErrorDisplay';
+import { ExecutionFlowGraph } from '../components/ExecutionFlowGraph';
+import { buildExecutionFlowModel } from '../utils/executionFlow';
 
 // Human readable translations for WaitReason codes
 const waitReasonLabels: Record<string, string> = {
@@ -43,217 +28,6 @@ const waitReasonLabels: Record<string, string> = {
   RATE_LIMITED: 'Giới hạn tốc độ yêu cầu',
   PROVIDER_UNAVAILABLE: 'Công cụ chưa sẵn sàng',
   MANUAL_HOLD: 'Giữ thủ công bởi vận hành',
-};
-
-interface JobNodeData extends FlowNode {
-  [key: string]: unknown;
-}
-
-// Custom React Flow Node for Campaign, Decision, and Jobs
-const CustomJobNode: React.FC<NodeProps<Node<JobNodeData>>> = ({ data }) => {
-  const isJob = data.type === 'job';
-  const isDecision = data.type === 'decision';
-
-  let borderColor = 'var(--line)';
-  if (data.status === 'FAILED' || data.status === 'rejected') borderColor = 'var(--danger)';
-  else if (data.status === 'RUNNING') borderColor = 'var(--accent)';
-  else if (data.status === 'SUCCEEDED' || data.status === 'approved') borderColor = 'var(--success)';
-  else if (data.status === 'CANCELLED') borderColor = 'var(--warning)';
-
-  return (
-    <div
-      style={{
-        padding: '10px 14px',
-        borderRadius: 'var(--radius-md)',
-        backgroundColor: 'var(--surface)',
-        border: `2px solid ${borderColor}`,
-        color: 'var(--ink)',
-        fontSize: 'var(--text-xs)',
-        width: 250,
-        boxShadow: 'var(--shadow-md)',
-      }}
-    >
-      <Handle type="target" position={Position.Top} style={{ background: 'var(--line)' }} />
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: 6,
-          flexWrap: 'wrap',
-          marginBottom: 6,
-        }}
-      >
-        <span style={{ fontWeight: 700, textTransform: 'uppercase', fontSize: '11px', color: 'var(--muted)' }}>
-          {data.type}
-        </span>
-        <StatusChip status={data.status} size="sm" kind={isJob ? 'job' : 'campaign'} />
-      </div>
-
-      <div
-        title={data.label}
-        style={{
-          fontWeight: 600,
-          fontSize: 'var(--text-sm)',
-          color: 'var(--ink)',
-          marginBottom: 4,
-          wordBreak: 'break-word',
-          display: '-webkit-box',
-          WebkitLineClamp: 4,
-          WebkitBoxOrient: 'vertical',
-          overflow: 'hidden',
-        }}
-      >
-        {data.label}
-      </div>
-
-      {isJob && (
-        <div style={{ display: 'flex', gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
-          <span className="brand-badge">Lần thử: #{data.attempt || 1}</span>
-          <span className="brand-badge">Thế hệ: G{data.generation || 1}</span>
-        </div>
-      )}
-
-      {isDecision && data.started_at && (
-        <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: 4 }}>
-          Duyệt: {new Date(data.started_at).toLocaleTimeString('vi-VN')}
-        </div>
-      )}
-
-      {data.wait_reason && (
-        <div
-          style={{
-            marginTop: 6,
-            padding: '4px 6px',
-            backgroundColor: 'var(--warning-bg)',
-            color: 'var(--warning)',
-            borderRadius: 'var(--radius-sm)',
-            border: '1px solid var(--warning)',
-            fontSize: '11px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 4,
-          }}
-        >
-          <Clock size={11} />
-          <span>{waitReasonLabels[data.wait_reason.code] || data.wait_reason.code}</span>
-        </div>
-      )}
-
-      <Handle type="source" position={Position.Bottom} style={{ background: 'var(--line)' }} />
-    </div>
-  );
-};
-
-// Flow view subcomponent wrapped in ReactFlowProvider to use useReactFlow
-const FlowGraphView: React.FC<{
-  nodes: Node[];
-  edges: Edge[];
-  nodeTypes: NodeTypes;
-  onNodeSelect: (id: string) => void;
-}> = ({ nodes, edges, nodeTypes, onNodeSelect }) => {
-  const { fitView } = useReactFlow();
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const [rfNodes, setRfNodes, onNodesChange] = useNodesState(nodes);
-
-  useEffect(() => {
-    setRfNodes(nodes);
-  }, [nodes, setRfNodes]);
-
-  const handleFit = useCallback(() => {
-    fitView({ padding: 0.12, maxZoom: 1.0, minZoom: 0.2 });
-  }, [fitView]);
-
-  useEffect(() => {
-    if (rfNodes.length === 0) return;
-    const raf = requestAnimationFrame(() => {
-      fitView({ padding: 0.12, maxZoom: 1.0, minZoom: 0.2 });
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [rfNodes.length, fitView]);
-
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => {
-      if (rfNodes.length > 0) {
-        fitView({ padding: 0.12, maxZoom: 1.0, minZoom: 0.2 });
-      }
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [rfNodes.length, fitView]);
-
-  return (
-    <div
-      ref={containerRef}
-      className="flow-container"
-      style={{ height: 680, width: '100%', maxWidth: '100%', position: 'relative', overflow: 'hidden' }}
-      aria-label="Luồng phụ thuộc React Flow"
-    >
-      <div
-        style={{
-          position: 'absolute',
-          top: 12,
-          right: 12,
-          zIndex: 5,
-          display: 'flex',
-          gap: 6,
-        }}
-      >
-        <button
-          type="button"
-          className="btn btn-sm"
-          style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--line)', boxShadow: 'var(--shadow-sm)' }}
-          onClick={handleFit}
-          title="Thu phóng vừa vặn khung hình (Fit View)"
-        >
-          <Maximize2 size={13} /> Vừa khung
-        </button>
-      </div>
-
-      <ReactFlow
-        nodes={rfNodes}
-        edges={edges}
-        onNodesChange={onNodesChange}
-        nodeTypes={nodeTypes}
-        fitView
-        fitViewOptions={{ padding: 0.12, maxZoom: 1.0, minZoom: 0.2 }}
-        minZoom={0.2}
-        maxZoom={1.5}
-        style={{ width: '100%', height: '100%' }}
-        onNodeClick={(_event, node) => onNodeSelect(node.id)}
-      >
-        <Background color="var(--line)" gap={16} />
-        <Controls />
-        <MiniMap
-          className="flow-minimap"
-          pannable
-          zoomable
-          bgColor="var(--surface)"
-          nodeColor={(node) => {
-            const data = node.data as unknown as JobNodeData | undefined;
-            if (data?.status === 'FAILED' || data?.status === 'rejected') return '#ef4444';
-            if (data?.status === 'RUNNING') return '#3b82f6';
-            if (data?.status === 'SUCCEEDED' || data?.status === 'approved') return '#22c55e';
-            if (data?.status === 'CANCELLED') return '#f59e0b';
-            return '#64748b';
-          }}
-          nodeStrokeColor="var(--line)"
-          nodeStrokeWidth={1}
-          nodeBorderRadius={4}
-          maskColor="var(--minimap-mask, rgba(18, 32, 43, 0.14))"
-          style={{
-            background: 'var(--surface)',
-            border: '1px solid var(--line)',
-            borderRadius: 'var(--radius-md)',
-            width: 160,
-            height: 100,
-          }}
-        />
-      </ReactFlow>
-    </div>
-  );
 };
 
 const JOB_FLOW_SSE_TYPES = ['job.started.v2', 'job.completed.v2', 'policy.denied.v2'];
@@ -270,6 +44,8 @@ export const JobTableFlowScreen: React.FC = () => {
   const [viewMode, setViewMode] = useState<'table' | 'flow'>('table');
   const [jobs, setJobs] = useState<ScanJob[]>([]);
   const [flowData, setFlowData] = useState<CampaignFlow | null>(null);
+  const [activityItems, setActivityItems] = useState<ActivityEntry[]>([]);
+  const [findingsCount, setFindingsCount] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [jobsError, setJobsError] = useState<UiError | null>(null);
   const [flowError, setFlowError] = useState<UiError | null>(null);
@@ -279,8 +55,6 @@ export const JobTableFlowScreen: React.FC = () => {
   // SSE Live indicator state
   const [sseConnected, setSseConnected] = useState(false);
   const [lastLiveEvent, setLastLiveEvent] = useState<{ type: string; time: string; id: string } | null>(null);
-
-  const nodeTypes = useMemo(() => ({ jobNode: CustomJobNode }), []);
 
   // Fetch campaigns to resolve default campaign ID and provide campaign switcher
   useEffect(() => {
@@ -315,9 +89,11 @@ export const JobTableFlowScreen: React.FC = () => {
         campaign_id: effectiveCampaignId,
         status: statusFilter !== 'ALL' ? (statusFilter as JobStatus) : undefined,
       };
-      const [jobsResult, flowResult] = await Promise.allSettled([
+      const [jobsResult, flowResult, activityResult, findingsResult] = await Promise.allSettled([
         apiClient.listJobs(params),
         apiClient.getCampaignFlow(effectiveCampaignId),
+        apiClient.getCampaignActivity(effectiveCampaignId, { limit: 100 }),
+        apiClient.listFindings({ campaign_id: effectiveCampaignId, limit: 100 }),
       ]);
       if (jobsResult.status === 'fulfilled') {
         setJobs(jobsResult.value.items);
@@ -332,6 +108,12 @@ export const JobTableFlowScreen: React.FC = () => {
         setFlowData(flowResult.value);
       } else {
         setFlowError(toUiError(flowResult.reason, `/campaigns/${effectiveCampaignId}/flow`));
+      }
+      if (activityResult.status === 'fulfilled') {
+        setActivityItems(activityResult.value.items);
+      }
+      if (findingsResult.status === 'fulfilled') {
+        setFindingsCount(findingsResult.value.items.length);
       }
     } finally {
       if (showLoading) setLoading(false);
@@ -438,130 +220,10 @@ export const JobTableFlowScreen: React.FC = () => {
     }
   };
 
-  // Convert flowData to React Flow Nodes & Edges with hierarchical DAG layout
-  const { flowNodes, flowEdges } = useMemo(() => {
-    if (!flowData?.nodes) return { flowNodes: [], flowEdges: [] };
-
-    // Compute in-degree and adjacency for topological DAG ranking
-    const inDegree: Record<string, number> = {};
-    const adj: Record<string, string[]> = {};
-    for (const node of flowData.nodes) {
-      inDegree[node.id] = 0;
-      adj[node.id] = [];
-    }
-    for (const edge of flowData.edges) {
-      if (inDegree[edge.to] !== undefined) {
-        inDegree[edge.to] = (inDegree[edge.to] || 0) + 1;
-      }
-      if (adj[edge.from]) {
-        adj[edge.from].push(edge.to);
-      }
-    }
-
-    // Assign rank/level using topological traversal
-    const ranks: Record<string, number> = {};
-    const queue: string[] = [];
-    for (const node of flowData.nodes) {
-      if (inDegree[node.id] === 0) {
-        ranks[node.id] = 0;
-        queue.push(node.id);
-      }
-    }
-
-    while (queue.length > 0) {
-      const curr = queue.shift()!;
-      const currRank = ranks[curr] || 0;
-      for (const next of adj[curr] || []) {
-        ranks[next] = Math.max(ranks[next] || 0, currRank + 1);
-        inDegree[next]--;
-        if (inDegree[next] === 0) {
-          queue.push(next);
-        }
-      }
-    }
-
-    // Group nodes by rank
-    const rankGroups: Record<number, FlowNode[]> = {};
-    for (const node of flowData.nodes) {
-      const r = ranks[node.id] ?? 0;
-      if (!rankGroups[r]) rankGroups[r] = [];
-      rankGroups[r].push(node);
-    }
-
-    const calculatedNodes: Node[] = [];
-    const nodeWidth = 250;
-    const nodeGapX = 40;
-    const rankGapY = 60;
-    const centerX = 500;
-
-    const estimateNodeHeight = (n: FlowNode): number => {
-      const lines = Math.min(4, Math.max(1, Math.ceil((n.label?.length || 1) / 26)));
-      const headerHeight = 56;
-      const bodyHeight = lines * 20 + 16;
-      const footerHeight =
-        (n.type === 'job' ? 32 : 0) +
-        (n.type === 'decision' && n.started_at ? 22 : 0) +
-        (n.wait_reason ? 36 : 0);
-      return headerHeight + bodyHeight + footerHeight;
-    };
-
-    const sortedRanks = Object.keys(rankGroups)
-      .map((r) => parseInt(r, 10))
-      .sort((a, b) => a - b);
-
-    let currentY = 30;
-    for (const r of sortedRanks) {
-      const nodesInRank = rankGroups[r];
-      const count = nodesInRank.length;
-      const totalWidth = count * nodeWidth + (count - 1) * nodeGapX;
-      const startX = centerX - totalWidth / 2;
-      const maxRankHeight = Math.max(...nodesInRank.map(estimateNodeHeight));
-
-      nodesInRank.forEach((n, idx) => {
-        const x = startX + idx * (nodeWidth + nodeGapX);
-        const estimatedHeight = estimateNodeHeight(n);
-        calculatedNodes.push({
-          id: n.id,
-          type: 'jobNode',
-          position: { x, y: currentY },
-          initialWidth: nodeWidth,
-          initialHeight: estimatedHeight,
-          width: nodeWidth,
-          style: { width: nodeWidth },
-          data: {
-            ...n,
-            type: n.type,
-          },
-        });
-      });
-      currentY += maxRankHeight + rankGapY;
-    }
-
-    const calculatedEdges: Edge[] = flowData.edges.map((e, idx) => ({
-      id: `edge-${e.from}-${e.to}-${idx}`,
-      source: e.from,
-      target: e.to,
-      type: 'smoothstep',
-      label: e.kind,
-      animated: e.kind === 'depends_on',
-      style: { stroke: 'var(--accent)', strokeWidth: 2 },
-      labelStyle: {
-        fill: 'var(--ink)',
-        fontWeight: 600,
-        fontSize: 11,
-        fontFamily: 'var(--font-mono)',
-      },
-      labelBgStyle: {
-        fill: 'var(--surface)',
-        stroke: 'var(--line)',
-        strokeWidth: 1,
-      },
-      labelBgPadding: [8, 4] as [number, number],
-      labelBgBorderRadius: 4,
-    }));
-
-    return { flowNodes: calculatedNodes, flowEdges: calculatedEdges };
-  }, [flowData]);
+  const executionFlowModel = useMemo(
+    () => buildExecutionFlowModel(activityItems, jobs, flowData, findingsCount),
+    [activityItems, jobs, flowData, findingsCount]
+  );
 
   return (
     <div>
@@ -689,17 +351,7 @@ export const JobTableFlowScreen: React.FC = () => {
           <div className="state-desc">Vui lòng tạo hoặc chọn một chiến dịch để theo dõi danh sách job.</div>
         </div>
       ) : viewMode === 'flow' ? (
-        <ReactFlowProvider>
-          <FlowGraphView
-            nodes={flowNodes}
-            edges={flowEdges}
-            nodeTypes={nodeTypes}
-            onNodeSelect={(nodeId) => {
-              const matchedJob = jobs.find((j) => j.job_id === nodeId);
-              if (matchedJob) setSelectedJob(matchedJob);
-            }}
-          />
-        </ReactFlowProvider>
+        <ExecutionFlowGraph model={executionFlowModel} />
       ) : (
         <div className="table-container">
           <table className="data-table" aria-label="Bảng chi tiết Job">
