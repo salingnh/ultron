@@ -55,6 +55,7 @@ from pydantic import RootModel
 
 from aegis import validation
 from aegis.common import platform as platform_set
+from aegis.common.target_authorization import authorized_suffixes, has_authorization
 from aegis.contracts_gen.capability.job_submit_v2_schema import JobSubmit
 from aegis.contracts_gen.common.error_v2_schema import NextAction
 from aegis.m01_campaign.audit import record_audit
@@ -431,8 +432,7 @@ class PostgresJobService:
                 merged_input = check_request(conn, campaign=campaign, submitted=merged_input)
             platform_cidrs: tuple[str, ...] = ()
             if profile == "internet":
-                authorization_value = campaign.policy.get("authorization")
-                if not isinstance(authorization_value, Mapping) or not authorization_value:
+                if not has_authorization(campaign.policy):
                     raise M05Error.policy_denied(
                         "authorization_missing",
                         "an internet campaign needs a structured authorization in its RoE "
@@ -484,7 +484,7 @@ class PostgresJobService:
                 binder=active_binder,
                 network_profile=profile,
                 platform_cidrs=platform_cidrs,
-                authorized_suffixes=_authorized_suffixes(campaign.policy),
+                authorized_suffixes=authorized_suffixes(campaign.policy),
                 provenance=active_provenance,
             )
             if binding.target_addresses:
@@ -1268,14 +1268,3 @@ def _decode_cursor(cursor: str) -> tuple[str, str]:
         return str(document["created_at"]), str(document["job_id"])
     except (ValueError, KeyError, TypeError) as error:
         raise M05Error.input_invalid("cursor is not a job cursor", field="/cursor") from error
-
-
-def _authorized_suffixes(policy: Mapping[str, Any]) -> tuple[str, ...]:
-    """The RoE's authorized suffixes, for the wildcard probe (F3 guardrail 4)."""
-    authorization = policy.get("authorization")
-    if not isinstance(authorization, Mapping):
-        return ()
-    suffixes = authorization.get("authorized_suffixes")
-    if not isinstance(suffixes, list):
-        return ()
-    return tuple(str(value).strip(".").lower() for value in suffixes)

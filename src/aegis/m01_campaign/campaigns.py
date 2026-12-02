@@ -19,10 +19,12 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from aegis.common import agent_sessions
+from aegis.common.target_authorization import TargetBinder
 
 from .audit import record_audit
 from .ids import new_id
-from .targets import SeedTarget, insert_seed_assets, insert_seeds
+from .internet import check_internet_targets
+from .targets import SeedTarget, insert_seed_assets, insert_seeds, seed_targets
 
 __all__ = [
     "CreatedCampaign",
@@ -216,12 +218,19 @@ def create_campaign(
     body: Mapping[str, Any],
     actor: Mapping[str, Any],
     trace_id: str,
+    binder: TargetBinder | None = None,
 ) -> CreatedCampaign:
-    """Insert the whole campaign aggregate for an already contract-validated body."""
-    campaign_id = new_id()
-    scope_id = new_id()
+    """Insert the whole campaign aggregate for an already contract-validated body.
+
+    An internet campaign is authorized *before* the first insert: a seed outside the RoE's
+    `authorized_suffixes` (or a CNAME/wildcard escape the same rule refuses at signing) raises
+    `CampaignPolicyDenied`, so a refused campaign leaves no scope, no seed and no audit row.
+    """
     targets = body["targets"]
     policy = body["policy"]
+    check_internet_targets(seeds=seed_targets(targets), policy=policy, binder=binder)
+    campaign_id = new_id()
+    scope_id = new_id()
 
     # FK campaign_scope_fk is DEFERRABLE INITIALLY DEFERRED, so the snapshot and its
     # seeds are written before the campaign row they belong to.

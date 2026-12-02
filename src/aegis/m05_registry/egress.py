@@ -21,17 +21,29 @@ before the binding is built - the manifest's `egressSources` is the only allowed
 from __future__ import annotations
 
 import ipaddress
-import secrets
-import socket
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
-from typing import Any, Protocol, runtime_checkable
+from dataclasses import dataclass
+from typing import Any
 
 import psycopg
 
 from aegis import validation
-from aegis.common import dns_cname
 from aegis.common.networks import PRIVATE, is_private, subnet_inside
+from aegis.common.target_authorization import (
+    ActiveProvenance,
+    DomainProvenance,
+    Network,
+    TargetBinder,
+    TargetNotAuthorized,
+    address_literal,
+    check_address_authorization,
+    check_domain_authorization,
+    is_address,
+    seed_networks,
+)
+from aegis.common.target_authorization import (
+    SystemTargetBinder as SharedTargetBinder,
+)
 from aegis.contracts_gen.common.error_v2_schema import NextAction
 from aegis.m05_registry.errors import M05Error
 from aegis.m05_registry.manifest import ManifestRecord
@@ -50,100 +62,21 @@ __all__ = [
 ]
 
 
-@runtime_checkable
-class TargetBinder(Protocol):
-    """Resolve a target name to the addresses M05 pins into the signed task.
+class SystemTargetBinder(SharedTargetBinder):
+    """M05's binder: the shared resolver classification, raised as `M05Error` for the decision.
 
-    A failure must say which failure it is, because the wildcard probe (F3 guardrail 4) may only
-    read "no such name" as "no wildcard": raise an `M05Error` with rule `target_unresolvable` when
-    the name does not exist (NXDOMAIN / no address), and any other rule - `target_lookup_failed` is
-    the conventional one - when the resolver could not be asked. A binder that collapses the two
-    into `target_unresolvable` makes an outage look like an empty zone (item 61 follow-up).
+    The resolution and the missing-name/outage split live once in
+    `aegis.common.target_authorization`; only the error type differs, because M05 turns a binder
+    refusal into a recorded `policy_decision` (`M05Error`) and M01 answers HTTP.
     """
-
-    def addresses(self, value: str) -> tuple[str, ...]: ...
-
-
-def _address_literal(raw: str, *, prefix: str) -> str:
-    """The address a target names, without the canonical-key prefix and IPv6 brackets."""
-    value = raw.strip()
-    if value.lower().startswith(prefix):
-        value = value[len(prefix) :]
-    if value.startswith("[") and value.endswith("]"):
-        value = value[1:-1]
-    return value
-
-
-#: `getaddrinfo` errors that mean "this name does not exist" (an NXDOMAIN answer), as opposed to a
-#: resolver that could not be asked. The wildcard probe treats only the former as "no wildcard".
-MISSING_NAME_ERRORS = frozenset(
-    getattr(socket, name) for name in ("EAI_NONAME", "EAI_NODATA") if hasattr(socket, name)
-)
-
-
-class SystemTargetBinder:
-    """The production binder: system resolver, A/AAAA, sorted and de-duplicated.
-
-    The two failure modes are distinct, because the wildcard guardrail (F3 guardrail 4) may only
-    read "this name does not exist" as "no wildcard record": `target_unresolvable` is an NXDOMAIN
-    answer, `target_lookup_failed` is a resolver that could not be asked (timeout, SERVFAIL, no
-    resolver configured). A caller that must fail closed refuses on the latter (item 61 follow-up).
-    """
-
-    def __init__(self, resolver: Any = None) -> None:
-        self._resolver = resolver or socket.getaddrinfo
 
     def addresses(self, value: str) -> tuple[str, ...]:
         try:
-            infos = self._resolver(value, None, socket.AF_UNSPEC, socket.SOCK_STREAM)
-        except socket.gaierror as error:
-            if error.errno in MISSING_NAME_ERRORS:
-                raise M05Error.policy_denied(
-                    "target_unresolvable",
-                    f"target {value!r} does not exist ({error})",
-                    next_action=NextAction.FIX_INPUT,
-                ) from error
+            return super().addresses(value)
+        except TargetNotAuthorized as error:
             raise M05Error.policy_denied(
-                "target_lookup_failed",
-                f"the resolver could not be asked about {value!r}: {error}",
-                next_action=NextAction.FIX_INPUT,
+                error.rule, error.message, next_action=NextAction.FIX_INPUT
             ) from error
-        except OSError as error:
-            raise M05Error.policy_denied(
-                "target_lookup_failed",
-                f"the resolver could not be asked about {value!r}: {error}",
-                next_action=NextAction.FIX_INPUT,
-            ) from error
-        addresses: set[str] = set()
-        for info in infos:
-            try:
-                addresses.add(str(ipaddress.ip_address(str(info[4][0]))))
-            except ValueError:
-                continue
-        if not addresses:
-            raise M05Error.policy_denied(
-                "target_unresolvable",
-                f"target {value!r} resolved to no address",
-                next_action=NextAction.FIX_INPUT,
-            )
-        return tuple(sorted(addresses))
-
-
-@dataclass(frozen=True, slots=True)
-class DomainProvenance:
-    """One domain that resolved to an `ip` asset in a campaign, with its recorded CNAME chain."""
-
-    name: str
-    cname_targets: tuple[str, ...] = ()
-    wildcard_observed: bool = False
-
-
-@dataclass(frozen=True, slots=True)
-class ActiveProvenance:
-    """Seed IP/CIDR networks and DB DNS provenance used to gate active targets on internet."""
-
-    seed_networks: tuple[Network, ...] = ()
-    by_address: Mapping[str, tuple[DomainProvenance, ...]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,9 +110,6 @@ def _format_host(host: str) -> str:
 
 def _denied(address: str) -> bool:
     return validation.denied_egress_host(address)
-
-
-Network = ipaddress.IPv4Network | ipaddress.IPv6Network
 
 
 def _networks(values: Sequence[str]) -> tuple[Network, ...]:
@@ -302,20 +232,16 @@ def build_egress_binding(
         for ref, kind, raw in zip(targets.refs, targets.kinds, targets.raw, strict=True):
             if network_profile == "internet" and (kind == "domain" or _is_host_name(raw)):
                 host = raw.strip().lower().rstrip(".").removeprefix("dns:")
-                if authorized_suffixes and not _under_suffix(host, authorized_suffixes):
-                    raise M05Error.policy_denied(
-                        "target_passive_only",
-                        f"target {raw!r} is outside the authorized suffixes "
-                        f"{sorted(authorized_suffixes)}; it stays passive-only",
-                        next_action=NextAction.FIX_INPUT,
+                try:
+                    check_domain_authorization(
+                        host,
+                        target=raw,
+                        authorized_suffixes=authorized_suffixes,
+                        binder=binder,
+                        wildcard_zones=wildcard_zones,
                     )
-                _refuse_a_foreign_cname(host, authorized_suffixes=authorized_suffixes)
-                _refuse_a_wildcard(
-                    host,
-                    authorized_suffixes=authorized_suffixes,
-                    binder=binder,
-                    wildcard_zones=wildcard_zones,
-                )
+                except TargetNotAuthorized as error:
+                    raise _m05_refusal(error) from error
             resolved = _target_addresses(ref=ref, kind=kind, raw=raw, binder=binder)
             for address in resolved:
                 if _denied(address):
@@ -346,14 +272,17 @@ def build_egress_binding(
                             next_action=NextAction.FIX_INPUT,
                         )
                 if network_profile == "internet" and kind in ("ip", "service"):
-                    _require_active_eligible(
-                        raw=raw,
-                        address=address,
-                        authorized_suffixes=authorized_suffixes,
-                        binder=binder,
-                        provenance=active_provenance,
-                        wildcard_zones=wildcard_zones,
-                    )
+                    try:
+                        check_address_authorization(
+                            raw=raw,
+                            address=address,
+                            authorized_suffixes=authorized_suffixes,
+                            binder=binder,
+                            provenance=active_provenance,
+                            wildcard_zones=wildcard_zones,
+                        )
+                    except TargetNotAuthorized as error:
+                        raise _m05_refusal(error) from error
                 addresses.append(address)
                 for port in ports:
                     entries.add(f"{_format_host(address)}:{port}")
@@ -387,223 +316,12 @@ def build_egress_binding(
 
 def _is_host_name(raw: str) -> bool:
     value = raw.strip().lower()
-    return not value.startswith(("ip:", "cidr:", "service:", "seed:")) and not _is_address(value)
+    return not value.startswith(("ip:", "cidr:", "service:", "seed:")) and not is_address(value)
 
 
-def _is_address(value: str) -> bool:
-    try:
-        ipaddress.ip_address(value.strip("[]"))
-    except ValueError:
-        return False
-    return True
-
-
-def _under_suffix(name: str, suffixes: Sequence[str]) -> bool:
-    host = name.strip(".").lower()
-    return any(host == zone or host.endswith("." + zone) for zone in suffixes if zone)
-
-
-def _refuse_a_foreign_cname(host: str, *, authorized_suffixes: Sequence[str]) -> None:
-    """F3 guardrail 2: a name that CNAMEs out of the authorized suffixes stays passive-only.
-
-    The chain is what turns an owner name into a third-party address (a CDN, a SaaS endpoint, a
-    re-registered dangling target). An unknown chain is a refusal too (R5): a resolver failure used
-    to sign the name, so an attacker who can make the lookup fail got the guardrail skipped. The
-    caller states its refusal reason instead ("the chain cannot be checked"), which is honest and
-    stable, instead of pretending the name has no foreign hop.
-    """
-    if not authorized_suffixes:
-        return
-    try:
-        chain = dns_cname.cname_chain(host)
-    except (OSError, ValueError) as error:
-        raise M05Error.policy_denied(
-            "target_cname_lookup_failed",
-            f"the CNAME chain of {host} cannot be checked ({error}); the target stays passive-only",
-            next_action=NextAction.FIX_INPUT,
-        ) from error
-    foreign = [name for name in chain if not _under_suffix(name, authorized_suffixes)]
-    if foreign:
-        raise M05Error.policy_denied(
-            "target_cname_outside_authorization",
-            f"{host} resolves through {foreign[0]}, outside the authorized suffixes "
-            f"{sorted(authorized_suffixes)}; the target stays passive-only",
-            next_action=NextAction.FIX_INPUT,
-        )
-
-
-def _wildcard_parents(host: str, suffixes: Sequence[str]) -> list[str]:
-    """The zones a wildcard record for this name could live at, limited to authorized suffixes."""
-    labels = [label for label in host.strip(".").lower().split(".") if label]
-    parents: set[str] = set()
-    for suffix in suffixes:
-        zone = suffix.strip(".").lower()
-        if host == zone or host.endswith("." + zone):
-            parents.add(zone)
-    for index in range(1, len(labels) - 1):
-        candidate = ".".join(labels[index:])
-        if any(candidate == zone or candidate.endswith("." + zone) for zone in parents):
-            parents.add(candidate)
-    # The deepest parent says nothing extra about a wildcard at a shallower zone, and every probe
-    # is a real DNS query: keep the authorized zone and the immediate parent.
-    immediate = ".".join(labels[1:])
-    keep = {zone for zone in parents if zone == immediate or zone in suffixes}
-    return sorted(keep)
-
-
-def _wildcard_unknown(parent: str, probe: str, error: BaseException) -> M05Error:
-    """The refusal for a wildcard probe whose answer is unknown (never "no wildcard")."""
-    return M05Error.policy_denied(
-        "target_wildcard_unknown",
-        f"the wildcard probe of {parent} ({probe}) cannot be checked ({error}); active signing "
-        "stays refused until the resolver answers",
-        next_action=NextAction.FIX_INPUT,
-    )
-
-
-def _wildcard_hit(
-    host: str,
-    *,
-    authorized_suffixes: Sequence[str],
-    binder: TargetBinder,
-    wildcard_zones: dict[str, tuple[str, str] | None],
-) -> tuple[str, str, str] | None:
-    """Return `(parent, probe, answer)` if any parent zone of `host` answers a random label.
-
-    Only a *missing* probe name is evidence that the zone has no wildcard: a resolver error is
-    unknown, and unknown must refuse rather than sign (item 61 follow-up: the same fail-open as
-    R5 - a failing lookup could skip the wildcard guardrail). A random label normally answers
-    NXDOMAIN, which the binder reports as `target_unresolvable`; a timeout, a SERVFAIL or no
-    resolver at all is `target_lookup_failed` (or a raw `OSError`) and refuses with
-    `target_wildcard_unknown`.
-    """
-    for parent in _wildcard_parents(host, authorized_suffixes)[:2]:
-        if parent in wildcard_zones:
-            cached = wildcard_zones[parent]
-            if cached is not None:
-                return parent, cached[0], cached[1]
-            continue
-        probe = f"aegis-wildcard-{secrets.token_hex(4)}.{parent}"
-        try:
-            answers = binder.addresses(probe)
-        except M05Error as error:
-            if getattr(error.refusal, "rule", "") == "target_unresolvable":
-                # The name does not exist: the expected answer for a random label, so no wildcard.
-                wildcard_zones[parent] = None
-                continue
-            raise _wildcard_unknown(parent, probe, error) from error
-        except OSError as error:
-            raise _wildcard_unknown(parent, probe, error) from error
-        if answers:
-            first = sorted(answers)[0]
-            wildcard_zones[parent] = (probe, first)
-            return parent, probe, first
-        wildcard_zones[parent] = None
-    return None
-
-
-def _refuse_a_wildcard(
-    host: str,
-    *,
-    authorized_suffixes: Sequence[str],
-    binder: TargetBinder,
-    wildcard_zones: dict[str, tuple[str, str] | None],
-) -> None:
-    """F3 guardrail 4: a wildcard under the target's zone makes every label resolve.
-
-    A wildcard turns a single discovered name into an unbounded address set, so active signing is
-    refused and the campaign stays passive; the operator can narrow the target. A probe the
-    resolver could not answer is a refusal too (`target_wildcard_unknown`): unknown is not clean.
-    """
-    hit = _wildcard_hit(
-        host,
-        authorized_suffixes=authorized_suffixes,
-        binder=binder,
-        wildcard_zones=wildcard_zones,
-    )
-    if hit is not None:
-        parent, probe, answer = hit
-        raise M05Error.policy_denied(
-            "wildcard_dns",
-            f"{parent} answers a random label ({probe} -> {answer}); active "
-            "scanning of a wildcard zone is refused",
-            next_action=NextAction.FIX_INPUT,
-        )
-
-
-def _require_active_eligible(
-    *,
-    raw: str,
-    address: str,
-    authorized_suffixes: Sequence[str],
-    binder: TargetBinder,
-    provenance: ActiveProvenance,
-    wildcard_zones: dict[str, tuple[str, str] | None],
-) -> None:
-    """F3 guardrail 2 & 4 for ip/service targets on the internet profile.
-
-    An address is active-eligible only if (a) it sits inside a seed IP/CIDR of the campaign's
-    authorized scope, or (b) DB resolution provenance shows at least one domain under
-    `authorized_suffixes` that resolved to it with no CNAME hop outside `authorized_suffixes` and
-    not via a wildcard zone. Otherwise the target stays passive-only and is refused at M05.
-    """
-    parsed = ipaddress.ip_address(address)
-    if any(parsed.version == net.version and parsed in net for net in provenance.seed_networks):
-        return
-    domains = provenance.by_address.get(address, ())
-    if not domains:
-        raise M05Error.policy_denied(
-            "target_passive_only",
-            f"target {raw!r} ({address}) is not inside a seed IP/CIDR and has no authorized DNS "
-            "resolution provenance; it stays passive-only",
-            next_action=NextAction.FIX_INPUT,
-        )
-    cname_failure: tuple[str, str] | None = None
-    wildcard_failure: str | None = None
-    for domain in domains:
-        if not authorized_suffixes or not _under_suffix(domain.name, authorized_suffixes):
-            continue
-        foreign = [
-            hop for hop in domain.cname_targets if not _under_suffix(hop, authorized_suffixes)
-        ]
-        if foreign:
-            if cname_failure is None:
-                cname_failure = (domain.name, foreign[0])
-            continue
-        if domain.wildcard_observed or (
-            _wildcard_hit(
-                domain.name,
-                authorized_suffixes=authorized_suffixes,
-                binder=binder,
-                wildcard_zones=wildcard_zones,
-            )
-            is not None
-        ):
-            if wildcard_failure is None:
-                wildcard_failure = domain.name
-            continue
-        return  # At least one clean authorized non-CNAME-escaping non-wildcard name resolved to it.
-    if cname_failure is not None:
-        source_name, hop = cname_failure
-        raise M05Error.policy_denied(
-            "target_cname_outside_authorization",
-            f"target {raw!r} ({address}) only resolved through {source_name} -> {hop}, outside "
-            f"the authorized suffixes {sorted(authorized_suffixes)}; the target stays passive-only",
-            next_action=NextAction.FIX_INPUT,
-        )
-    if wildcard_failure is not None:
-        raise M05Error.policy_denied(
-            "wildcard_dns",
-            f"target {raw!r} ({address}) only resolved through wildcard-matching name "
-            f"{wildcard_failure}; active scanning of a wildcard zone is refused (passive-only)",
-            next_action=NextAction.FIX_INPUT,
-        )
-    raise M05Error.policy_denied(
-        "target_passive_only",
-        f"target {raw!r} ({address}) has no provenance under the authorized suffixes "
-        f"{sorted(authorized_suffixes)}; it stays passive-only",
-        next_action=NextAction.FIX_INPUT,
-    )
+def _m05_refusal(error: TargetNotAuthorized) -> M05Error:
+    """The shared rule's refusal as M05 records it: a `POLICY_DENIED` policy decision."""
+    return M05Error.policy_denied(error.rule, error.message, next_action=NextAction.FIX_INPUT)
 
 
 def _seed_networks(conn: psycopg.Connection[Any], scope_id: str) -> tuple[Network, ...]:
@@ -612,20 +330,7 @@ def _seed_networks(conn: psycopg.Connection[Any], scope_id: str) -> tuple[Networ
         "WHERE scope_id = %s AND kind IN ('ip', 'cidr')",
         (scope_id,),
     ).fetchall()
-    networks: list[Network] = []
-    for kind, raw_value in rows:
-        text_val = str(raw_value or "").strip()
-        if not text_val:
-            continue
-        try:
-            if str(kind) == "ip":
-                addr = ipaddress.ip_address(_address_literal(text_val, prefix="ip:"))
-                networks.append(ipaddress.ip_network(f"{addr}/{addr.max_prefixlen}", strict=False))
-            else:
-                networks.append(ipaddress.ip_network(text_val, strict=False))
-        except ValueError:
-            continue
-    return tuple(networks)
+    return seed_networks([(str(kind), str(raw_value or "")) for kind, raw_value in rows])
 
 
 def _cname_chain_from_db(
@@ -777,7 +482,7 @@ def _target_addresses(
     refused: it has no legitimate use here and no IPv4 rule would ever match it.
     """
     if kind == "ip":
-        value = _address_literal(raw, prefix="ip:")
+        value = address_literal(raw, prefix="ip:")
         try:
             return _normalised_addresses([str(ipaddress.ip_address(value))], raw=raw)
         except ValueError as error:
@@ -789,7 +494,7 @@ def _target_addresses(
     if kind == "domain":
         value = raw.strip().lower().rstrip(".")
         value = value[4:] if value.startswith("dns:") else value
-        return _normalised_addresses(binder.addresses(value), raw=raw)
+        return _normalised_addresses(_bound_addresses(binder, value), raw=raw)
     if kind == "service":
         # service:<host>:<port>/<proto> (bracketed IPv6 host) - the address part is what the broker
         # pins. A literal address stays a literal; only a name goes through the binder.
@@ -800,12 +505,20 @@ def _target_addresses(
         address, sep, port = host.rpartition(":")
         if sep and port.isdigit():
             return _normalised_addresses([address], raw=raw)
-        return _normalised_addresses(binder.addresses(host), raw=raw)
+        return _normalised_addresses(_bound_addresses(binder, host), raw=raw)
     raise M05Error.policy_denied(
         "target_not_bindable",
         f"target kind {kind!r} cannot be bound to network addresses for a target-bound provider",
         next_action=NextAction.FIX_INPUT,
     )
+
+
+def _bound_addresses(binder: TargetBinder, value: str) -> tuple[str, ...]:
+    """Ask the binder, surfacing the shared refusal as M05's recorded `M05Error`."""
+    try:
+        return binder.addresses(value)
+    except TargetNotAuthorized as error:
+        raise _m05_refusal(error) from error
 
 
 def _normalised_addresses(values: Sequence[str], *, raw: str) -> tuple[str, ...]:

@@ -9,7 +9,12 @@ from __future__ import annotations
 
 from .audit import record_audit
 from .campaigns import CreatedCampaign, create_campaign, get_campaign, list_campaigns, timestamp
-from .errors import CampaignNotFound, CampaignStateConflict, CampaignStoreError
+from .errors import (
+    CampaignNotFound,
+    CampaignPolicyDenied,
+    CampaignStateConflict,
+    CampaignStoreError,
+)
 from .ids import new_id, uuid7
 from .policy import adopt_policy
 from .status import ACTIONS, change_status
@@ -26,6 +31,7 @@ from .targets import (
 __all__ = [
     "ACTIONS",
     "CampaignNotFound",
+    "CampaignPolicyDenied",
     "CampaignStateConflict",
     "CampaignStoreError",
     "CreatedCampaign",

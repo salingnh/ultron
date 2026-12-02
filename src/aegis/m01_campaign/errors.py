@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-__all__ = ["CampaignNotFound", "CampaignStateConflict", "CampaignStoreError"]
+__all__ = [
+    "CampaignNotFound",
+    "CampaignPolicyDenied",
+    "CampaignStateConflict",
+    "CampaignStoreError",
+]
 
 
 class CampaignStoreError(RuntimeError):
@@ -11,6 +16,20 @@ class CampaignStoreError(RuntimeError):
 
 class CampaignNotFound(LookupError):
     """The campaign id does not exist (404)."""
+
+
+class CampaignPolicyDenied(CampaignStoreError):
+    """The campaign (or the RoE change) is refused before any row is written (403).
+
+    `rule` is the shared target-authorization rule (`aegis.common.target_authorization`), the same
+    string M05 records on a `policy.denied.v2`; M26 answers it as `error.v2` `POLICY_DENIED`.
+    """
+
+    def __init__(self, rule: str, message: str, *, field: str | None = None) -> None:
+        self.rule = rule
+        self.message = message
+        self.field = field
+        super().__init__(message)
 
 
 class CampaignStateConflict(CampaignStoreError):
