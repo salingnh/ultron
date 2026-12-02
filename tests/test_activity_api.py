@@ -850,3 +850,70 @@ def test_a_session_without_gateway_metadata_has_no_served_field(dsn: str) -> Non
     finished = [entry for entry in document["items"] if entry["kind"] == "session_finished"]
     assert finished, "the fixture campaign has a finished session"
     assert all("served" not in entry for entry in finished)
+
+
+def test_a_failed_severity_session_is_in_the_timeline() -> None:
+    """Item 139: M20's failed assessment session must not break the activity read model.
+
+    The writer used to store the raw failure code (`OUTPUT_INVALID`) in `agent_session.stop_reason`,
+    outside the activity.v2 enum, so one failed assessment made this endpoint answer 500 for the
+    whole campaign. The session now records `blocked`, the read model accepts it, and the exact
+    code is still in the assessment's `failure` record of that session.
+    """
+    from aegis.m04_model.fake import FakeModelClient
+    from aegis.m20_vuln import severity
+    from aegis.m20_vuln.findings import FindingsEngine
+    from aegis.m20_vuln.matching import Matcher
+    from tests import g16c_support as g16c
+    from tests import severity_support as severity_fixtures
+    from tests.m23_support import (
+        CAMPAIGN_ID,
+        ingest,
+        pipeline_database,
+    )
+    from tests.m23_support import (
+        connect as pipeline_connect,
+    )
+
+    with pipeline_database(jobs=1) as (dsn, jobs):
+        receipt = ingest(
+            dsn,
+            jobs[0],
+            assets=g16c.service_assets(),
+            observations=list(g16c.service_observations()),
+            coverage=g16c.coverage(),
+        )
+        assert receipt.accepted and not receipt.quarantined, receipt
+        with pipeline_connect(dsn) as connection:
+            g16c.seed_intel(dsn)
+            Matcher(connection).run()
+            FindingsEngine(connection).run(campaign_id=CAMPAIGN_ID, assess=False)
+            report = severity.assess_pending(
+                connection,
+                campaign_id=CAMPAIGN_ID,
+                only_vulnerabilities=["CVE-2021-41773"],
+                model=FakeModelClient([severity_fixtures.invalid_output_response()]),
+                provider="openai",
+                model_name="configured-model",
+            )
+        assert report.unrated == 1, report
+
+        response = _get(_client(dsn), CAMPAIGN_ID)
+        assert response.status_code == 200, response.text
+        finished = [item for item in response.json()["items"] if item["kind"] == "session_finished"]
+        blocked = [item for item in finished if item.get("stop_reason") == "blocked"]
+        assert blocked, finished
+
+        with pipeline_connect(dsn) as connection:
+            session = connection.execute(
+                "SELECT session_id, stop_reason FROM agent_session WHERE objective_id IS NULL"
+            ).fetchone()
+        assert session is not None
+        with pipeline_connect(dsn) as connection:
+            assessment = connection.execute(
+                "SELECT assessment FROM severity_assessment WHERE session_id = %s",
+                (session["session_id"],),
+            ).fetchone()
+        assert assessment is not None
+        assert str(session["stop_reason"]) == "blocked"
+        assert assessment["assessment"]["failure"]["code"] == "OUTPUT_INVALID"
