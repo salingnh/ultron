@@ -183,6 +183,12 @@ def _record_target(
     raw_host = record.get("host")
     if not isinstance(raw_host, str) or not raw_host.strip():
         raise ParserInputError(f"{RESULT_FILE}:{line_number} has no host")
+    raw_ip = record.get("ip")
+    if not isinstance(raw_ip, str) or not raw_ip.strip():
+        raise ParserInputError(f"{RESULT_FILE}:{line_number} has no ip")
+    # `ip` is what tlsx connected to (for a name target: a resolved address, possibly the broker's
+    # proxy address); it must be a valid address, but it is not the identity the job signed.
+    _canonical_address(raw_ip, line_number)
     port = _port(record.get("port"), line_number)
     host = _host(raw_host.strip(), line_number)
     wire = f"{host}:{port}"
