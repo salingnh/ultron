@@ -17,6 +17,7 @@ import { CopyableId } from '../components/CopyableId';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { ExecutionFlowGraph } from '../components/ExecutionFlowGraph';
 import { buildExecutionFlowModel } from '../utils/executionFlow';
+import { formatResultSummaryLine, getResultSummaryBadges } from '../utils/resultSummary';
 
 // Human readable translations for WaitReason codes
 const waitReasonLabels: Record<string, string> = {
@@ -381,6 +382,36 @@ export const JobTableFlowScreen: React.FC = () => {
                       <div style={{ fontSize: 'var(--text-xs)', color: 'var(--muted)' }}>
                         Công cụ: <strong>{job.provider}</strong> ({job.provider_version || 'n/a'})
                       </div>
+                      {(() => {
+                        const resultLine = formatResultSummaryLine(job.result_summary);
+                        const badges = getResultSummaryBadges(job.result_summary);
+                        if (!resultLine && !badges.coverageIncomplete && badges.quarantinedCount === 0) {
+                          return null;
+                        }
+                        return (
+                          <div style={{ marginTop: 4 }}>
+                            {resultLine && (
+                              <div style={{ fontSize: 'var(--text-xs)', color: 'var(--ink)' }}>
+                                {resultLine}
+                              </div>
+                            )}
+                            {(badges.coverageIncomplete || badges.quarantinedCount > 0) && (
+                              <div style={{ display: 'flex', gap: 4, marginTop: 3, flexWrap: 'wrap' }}>
+                                {badges.coverageIncomplete && (
+                                  <span className="status-chip warning" style={{ fontSize: '10.5px', padding: '1px 6px' }}>
+                                    Phủ sóng chưa đầy đủ ({badges.limitationsCount})
+                                  </span>
+                                )}
+                                {badges.quarantinedCount > 0 && (
+                                  <span className="status-chip warning" style={{ fontSize: '10.5px', padding: '1px 6px' }}>
+                                    {badges.quarantinedCount} mục bị cách ly
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                       <div style={{ marginTop: 4 }}>
                         <CopyableId value={job.job_id} prefix="Job ID" />
                       </div>

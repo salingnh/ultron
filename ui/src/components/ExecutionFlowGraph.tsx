@@ -26,6 +26,11 @@ import {
   type FlowStepCard,
   type SeverityGroupCard,
 } from '../utils/executionFlow';
+import {
+  formatNewAssetsLine,
+  formatResultSummaryLine,
+  getResultSummaryBadges,
+} from '../utils/resultSummary';
 
 const WAIT_REASON_LABELS: Record<string, string> = {
   DEPENDENCY_PENDING: 'Chờ job tiền nhiệm (Pending)',
@@ -61,6 +66,10 @@ const StepCardNode: React.FC<NodeProps<Node<StepNodeData>>> = ({ data }) => {
   const isJob = item.kind === 'job' && item.job;
   const borderColor = isJob ? statusBorderColor(item.status) : 'var(--line)';
   const showAttempt = isJob && (item.job!.attempt > 1 || item.job!.generation > 1);
+  const resultLine = isJob ? formatResultSummaryLine(item.job!.result_summary) : null;
+  const resultBadges = isJob
+    ? getResultSummaryBadges(item.job!.result_summary)
+    : { coverageIncomplete: false, limitationsCount: 0, quarantinedCount: 0 };
   const decisionBadgeLabel =
     item.decision === 'stop' ? 'Dừng' : item.decision === 'wait' ? 'Chờ' : 'Quyết định';
 
@@ -152,6 +161,35 @@ const StepCardNode: React.FC<NodeProps<Node<StepNodeData>>> = ({ data }) => {
           title={item.targetsSummary}
         >
           {item.targetsSummary}
+        </div>
+      )}
+
+      {resultLine && (
+        <div
+          style={{
+            fontSize: '11.5px',
+            color: 'var(--ink)',
+            marginTop: 5,
+            lineHeight: 1.35,
+            wordBreak: 'break-word',
+          }}
+        >
+          {resultLine}
+        </div>
+      )}
+
+      {(resultBadges.coverageIncomplete || resultBadges.quarantinedCount > 0) && (
+        <div style={{ display: 'flex', gap: 4, marginTop: 5, flexWrap: 'wrap' }}>
+          {resultBadges.coverageIncomplete && (
+            <span className="status-chip warning" style={{ fontSize: '10.5px', padding: '1px 6px' }}>
+              Phủ sóng chưa đầy đủ
+            </span>
+          )}
+          {resultBadges.quarantinedCount > 0 && (
+            <span className="status-chip warning" style={{ fontSize: '10.5px', padding: '1px 6px' }}>
+              {resultBadges.quarantinedCount} mục bị cách ly
+            </span>
+          )}
         </div>
       )}
 
@@ -278,7 +316,7 @@ const InnerFlowCanvas: React.FC<{
     const cols = isNarrow ? 1 : items.length > 6 ? 4 : Math.min(4, Math.max(1, items.length));
     const gapX = isNarrow ? 0 : 36;
     const gapY = isNarrow ? 34 : 52;
-    const cardHeightEst = 112;
+    const cardHeightEst = 138;
 
     const rfNodes: Node[] = items.map((item, idx) => {
       const col = isNarrow ? 0 : idx % cols;
@@ -597,6 +635,47 @@ export const ExecutionFlowGraph: React.FC<{ model: ExecutionFlowModel }> = ({ mo
                       <span className="mono">{selectedItem.targetsSummary}</span>
                     </div>
                   )}
+                  {selectedItem.job.result_summary && (() => {
+                    const summary = selectedItem.job.result_summary;
+                    const line = formatResultSummaryLine(summary);
+                    const newAssets = formatNewAssetsLine(summary);
+                    const badges = getResultSummaryBadges(summary);
+                    return (
+                      <div
+                        style={{
+                          padding: 8,
+                          backgroundColor: 'var(--subtle)',
+                          border: '1px solid var(--line)',
+                          borderRadius: 'var(--radius-sm)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 4,
+                        }}
+                      >
+                        <div style={{ fontWeight: 600, color: 'var(--ink)' }}>Kết quả job</div>
+                        {line && <div>{line}</div>}
+                        {newAssets && (
+                          <div style={{ color: 'var(--muted)' }}>
+                            Tài sản mới: <span style={{ color: 'var(--ink)' }}>{newAssets}</span>
+                          </div>
+                        )}
+                        {(badges.coverageIncomplete || badges.quarantinedCount > 0) && (
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
+                            {badges.coverageIncomplete && (
+                              <span className="status-chip warning" style={{ fontSize: '11px' }}>
+                                Phủ sóng chưa đầy đủ · {badges.limitationsCount} giới hạn (coverage_incomplete)
+                              </span>
+                            )}
+                            {badges.quarantinedCount > 0 && (
+                              <span className="status-chip warning" style={{ fontSize: '11px' }}>
+                                {badges.quarantinedCount} mục bị cách ly
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                   {selectedItem.job.wait_reason && (
                     <div
                       style={{

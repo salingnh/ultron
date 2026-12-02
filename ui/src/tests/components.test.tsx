@@ -23,6 +23,7 @@ import { ApiError, apiClient, getOperatorToken, setOperatorToken } from '../api/
 import type { SSEOptions } from '../api/sse';
 import type { ActivityEntry, Campaign, ScanJob } from '../api/types';
 import { resetMockData } from '../mock/handlers';
+import { formatResultSummaryLine, getResultSummaryBadges } from '../utils/resultSummary';
 
 describe('Ultron UI Reusable Components', () => {
   beforeEach(() => {
@@ -1837,5 +1838,127 @@ describe('Ultron UI Reusable Components', () => {
     expect(model.severityGroup?.totalTokens).toBe(9295);
     expect(model.severityGroup?.totalCostUsd).toBeCloseTo(0.0035, 4);
     expect(model.severityGroup?.served[0].calls).toBe(2);
+  });
+
+  it('formats job result_summary predicates, handles unknown/absent fields, and surfaces incomplete coverage/quarantined badges', () => {
+    expect(formatResultSummaryLine(undefined)).toBeNull();
+    expect(formatResultSummaryLine(null)).toBeNull();
+
+    expect(
+      formatResultSummaryLine({
+        counts: {
+          'net.port_state': 3,
+          'http.technology': 2,
+          'tls.certificate': 1,
+        },
+        new_assets: { service: 3 },
+        coverage: { complete: true, limitations: 0 },
+        quarantined: 0,
+      })
+    ).toBe('3 dịch vụ mở · 2 công nghệ · 1 chứng chỉ TLS');
+
+    // Unknown predicate keeps count + raw predicate name, never hidden
+    expect(
+      formatResultSummaryLine({
+        counts: {
+          'custom.probe_x': 5,
+        },
+        new_assets: {},
+        coverage: { complete: true, limitations: 0 },
+        quarantined: 0,
+      })
+    ).toBe('5 custom.probe_x');
+
+    // Incomplete coverage and quarantined count
+    expect(
+      getResultSummaryBadges({
+        counts: {},
+        new_assets: {},
+        coverage: { complete: false, limitations: 2 },
+        quarantined: 3,
+      })
+    ).toEqual({
+      coverageIncomplete: true,
+      limitationsCount: 2,
+      quarantinedCount: 3,
+    });
+  });
+
+  it('renders job result_summary line and coverage/quarantined chips in JobTableFlowScreen table and flow views', async () => {
+    const campaign: Campaign = {
+      campaign_id: '01934f6a-0000-7000-8000-000000000777',
+      name: 'Chiến dịch có result_summary',
+      status: 'COMPLETED',
+      policy_version: 'roe-1',
+      scope_id: '01934f6a-0000-7000-8000-000000000a77',
+      created_at: '2026-12-02T00:00:00Z',
+    };
+    const jobWithSummary: ScanJob = {
+      job_id: '01934f6a-0000-7000-8000-00000000d777',
+      campaign_id: campaign.campaign_id,
+      capability: 'network.discover_services',
+      provider: 'naabu',
+      provider_version: '2.7.0',
+      adapter_version: '1.0.0',
+      job_fingerprint: 'a'.repeat(64),
+      policy_version: 'roe-1',
+      scope_id: campaign.scope_id,
+      status: 'SUCCEEDED',
+      priority: 90,
+      attempt: 1,
+      generation: 1,
+      targets: [{ seed_id: '01934f6a-0000-7000-8000-00000000b777' }],
+      depends_on: [],
+      created_at: '2026-12-02T00:00:01Z',
+      started_at: '2026-12-02T00:00:02Z',
+      finished_at: '2026-12-02T00:00:12Z',
+      result_summary: {
+        counts: { 'net.port_state': 3, 'http.technology': 2, 'tls.certificate': 1 },
+        new_assets: { service: 3 },
+        coverage: { complete: false, limitations: 2 },
+        quarantined: 4,
+      },
+    } as unknown as ScanJob;
+
+    const origResizeObserver = globalThis.ResizeObserver;
+    if (typeof globalThis.ResizeObserver === 'undefined') {
+      globalThis.ResizeObserver = class ResizeObserver {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      };
+    }
+    const listCampSpy = vi.spyOn(apiClient, 'listCampaigns').mockResolvedValue({ items: [campaign] });
+    const listJobsSpy = vi.spyOn(apiClient, 'listJobs').mockResolvedValue({ items: [jobWithSummary] });
+    const flowSpy = vi.spyOn(apiClient, 'getCampaignFlow').mockResolvedValue({ revision: 1, nodes: [], edges: [] });
+    const actSpy = vi.spyOn(apiClient, 'getCampaignActivity').mockResolvedValue({ items: [], truncated: false });
+    const findSpy = vi.spyOn(apiClient, 'listFindings').mockResolvedValue({ items: [] });
+
+    try {
+      render(
+        <MemoryRouter initialEntries={[`/jobs?campaign=${campaign.campaign_id}`]}>
+          <Routes>
+            <Route path="/jobs" element={<JobTableFlowScreen />} />
+          </Routes>
+        </MemoryRouter>
+      );
+
+      fireEvent.click(await screen.findByRole('button', { name: /Danh sách Bảng/i }));
+      expect(await screen.findByText('3 dịch vụ mở · 2 công nghệ · 1 chứng chỉ TLS')).toBeInTheDocument();
+      expect(screen.getByText('Phủ sóng chưa đầy đủ (2)')).toBeInTheDocument();
+      expect(screen.getByText('4 mục bị cách ly')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /Đồ thị Luồng/i }));
+      expect(await screen.findByText('3 dịch vụ mở · 2 công nghệ · 1 chứng chỉ TLS')).toBeInTheDocument();
+      expect(screen.getByText('Phủ sóng chưa đầy đủ')).toBeInTheDocument();
+      expect(screen.getByText('4 mục bị cách ly')).toBeInTheDocument();
+    } finally {
+      listCampSpy.mockRestore();
+      listJobsSpy.mockRestore();
+      flowSpy.mockRestore();
+      actSpy.mockRestore();
+      findSpy.mockRestore();
+      globalThis.ResizeObserver = origResizeObserver;
+    }
   });
 });
