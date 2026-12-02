@@ -10,14 +10,16 @@
 #   AEGIS_GRYPE_DB_REFRESH=1 scripts/artifact/grype-db.sh   # force a re-download
 #
 # Output: deploy/lab/.run/artifact/grype-db/{6/vulnerability.db,...} (git-ignored) and the
-# `pinnedInputs` of the Grype job entry in deploy/lab/runner-profile.json.
+# `pinnedInputs` of the Grype job entry in both runner profiles.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
 IMAGES_ENV="deploy/lab/images.env"
-PROFILE="deploy/lab/runner-profile.json"
+# The offline DB is deployment data: both network profiles that can dispatch an artifact job pin
+# the same bytes, so a profile never scans against a DB nobody hashed.
+PROFILES="deploy/lab/runner-profile.json deploy/internet/runner-profile.json"
 STORE="$ROOT/deploy/lab/.run/artifact/grype-db"
 
 # shellcheck disable=SC1090
@@ -49,14 +51,14 @@ if [[ -z "$BUILT" ]]; then
     exit 1
 fi
 
-python3 - "$STORE" "$PROFILE" "$DIGEST" "$BUILT" <<'PY'
+python3 - "$STORE" "$PROFILES" "$DIGEST" "$BUILT" <<'PY'
 import json
 import sys
 from hashlib import sha256
 from pathlib import Path
 
 store = Path(sys.argv[1])
-profile_path = Path(sys.argv[2])
+profile_paths = [Path(value) for value in sys.argv[2].split()]
 image_digest = sys.argv[3]
 built = sys.argv[4]
 
@@ -81,16 +83,19 @@ pins = [
         "ruleSet": "grype-db@" + built,
     }
 ]
-profile = json.loads(profile_path.read_text(encoding="utf-8"))
-updated = 0
-for entry in profile.get("jobs") or []:
-    if entry.get("imageDigest") == image_digest:
-        entry["pinnedInputs"] = pins
-        updated += 1
-if updated != 1:
-    raise SystemExit(f"{profile_path}: expected one job entry for {image_digest}, found {updated}")
-profile_path.write_text(json.dumps(profile, indent=2) + "\n", encoding="utf-8")
-print("pinned", pins[0]["ruleSet"], "->", profile_path)
+for profile_path in profile_paths:
+    profile = json.loads(profile_path.read_text(encoding="utf-8"))
+    updated = 0
+    for entry in profile.get("jobs") or []:
+        if entry.get("imageDigest") == image_digest:
+            entry["pinnedInputs"] = pins
+            updated += 1
+    if updated != 1:
+        raise SystemExit(
+            f"{profile_path}: expected one job entry for {image_digest}, found {updated}"
+        )
+    profile_path.write_text(json.dumps(profile, indent=2) + "\n", encoding="utf-8")
+    print("pinned", pins[0]["ruleSet"], "->", profile_path)
 PY
 
 ls -lh "$STORE/6/vulnerability.db"

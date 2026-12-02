@@ -310,6 +310,63 @@ def test_the_shipped_deploy_profiles_stay_loadable(path: str, kind: str, network
     assert profile.jobs, "a shipped profile must list at least one pinned image"
 
 
+def test_every_registered_provider_has_an_entry_in_every_profile_it_can_run_on() -> None:
+    """A provider the registry admits must be wired in each deployment profile a job may use.
+
+    Item 138: tlsx shipped with a lab entry only (#154), so the first internet `tls.fingerprint`
+    job was refused by `check_proxy_wiring` - the tool was half-wired and nothing said so until a
+    live campaign reached it. The profile is keyed by the pinned image digest, so this test also
+    fails when a manifest's pin moves without its profile entries (the job would then get no
+    endpoint data at all).
+
+    A provider runs on a profile unless the reviewed contracts restrict it: the verification
+    registry (`contracts/verification/checks.v2.yaml`) marks L1/C1 checks lab-only, so the image
+    that runs them has no internet entry by design; an E1 provider runs on both.
+    """
+    import yaml
+
+    from aegis.common.repo import repository_root
+    from aegis.common.verification import load_checks
+    from aegis.contracts_gen.capability.provider_manifest_v2_schema import ProviderManifest
+    from aegis.m06_runner import spec as specs
+    from aegis.m06_runner.values import text
+    from aegis.m26_api.manifests import adapter_manifests
+
+    root = repository_root()
+    profiles = {
+        "lab": DeploymentProfile.from_file(root / "deploy/lab/runner-profile.json", kind="lab"),
+        "internet": DeploymentProfile.from_file(
+            root / "deploy/internet/runner-profile.json", kind="internet"
+        ),
+    }
+    checks = load_checks()
+    manifests = [yaml.safe_load(raw) for raw in adapter_manifests()]
+    assert manifests, "the adapter tree must carry at least one provider manifest"
+    missing: list[str] = []
+    for document in manifests:
+        manifest = ProviderManifest.model_validate(document)
+        name = text(manifest.metadata.name)
+        digest = text(manifest.spec.runtime.imageDigest)
+        capability = text(manifest.spec.capability)
+        allowed = {"lab", "internet"}
+        if capability == "verify.check":
+            allowed = {"lab"}
+            if any(not check.lab_only for check in checks.checks if check.provider == name):
+                allowed.add("internet")
+        for kind in sorted(allowed):
+            entry = profiles[kind].for_image(digest)
+            if entry is None:
+                missing.append(f"{name} ({capability}) has no {kind} entry for {digest}")
+                continue
+            if kind == "internet" and capability != "verify.check":
+                # The specific failure item 138 found: a broker tool that needs its own proxy flag
+                # must find it in the internet entry, before a campaign reaches M06.
+                specs.check_proxy_wiring(manifest, list(entry.args))
+    assert not missing, "a provider must be wired in every profile it can run on:\n" + "\n".join(
+        missing
+    )
+
+
 def test_the_uplink_is_the_profile_then_the_deployment_override(tmp_path: Path) -> None:
     """The broker's outbound leg: the profile names a default, the deployment may own one."""
     from aegis.m06_runner.loop import LoopConfig
@@ -342,9 +399,15 @@ def test_the_uplink_is_the_profile_then_the_deployment_override(tmp_path: Path) 
 
 
 def test_the_broker_placeholders_are_resolved_from_the_job(tmp_path: Path) -> None:
-    """`${broker_dns|http|socks}` are deployment argv, resolved per job, never a literal token."""
+    """`${broker_dns|http|socks|socks_url}` are deployment argv, never a literal token."""
     from aegis.m06_runner.podman import RunnerError
-    from aegis.m06_runner.profile import BROKER_DNS, BROKER_HTTP, BROKER_SOCKS, JobProfile
+    from aegis.m06_runner.profile import (
+        BROKER_DNS,
+        BROKER_HTTP,
+        BROKER_SOCKS,
+        BROKER_SOCKS_URL,
+        JobProfile,
+    )
 
     runner = PodmanRunner(base_dir=tmp_path)
     job = JobProfile(image_digest=SUBFINDER, args=("-r", BROKER_DNS, "-proxy", BROKER_HTTP))
@@ -359,6 +422,16 @@ def test_the_broker_placeholders_are_resolved_from_the_job(tmp_path: Path) -> No
     assert runner._profile_args(
         naabu, broker_dns=None, broker_http=None, broker_socks="10.97.0.2:1080"
     ) == ["-proxy", "10.97.0.2:1080"]
+    # tlsx parses its own proxy URL and accepts only socks5://... (v1.2.2 refuses http://), so the
+    # same authority is published with the scheme it needs.
+    tlsx = JobProfile(image_digest=SUBFINDER, args=("-proxy", BROKER_SOCKS_URL))
+    assert runner._profile_args(
+        tlsx,
+        broker_dns=None,
+        broker_http=None,
+        broker_socks="10.97.0.2:1080",
+        broker_socks_url="socks5://10.97.0.2:1080",
+    ) == ["-proxy", "socks5://10.97.0.2:1080"]
     # A job without that broker endpoint cannot run a profile that needs it.
     with pytest.raises(RunnerError, match="no such broker endpoint"):
         runner._profile_args(job, broker_dns=None, broker_http=None, broker_socks=None)

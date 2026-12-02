@@ -43,6 +43,96 @@
       "connectTimeoutMs": 1000
     },
     {
+      "imageDigest": "sha256:48ce97d72380bad8eaba16ec8c3e54e9225b450b146d7572a39d9f14013b54fe",
+      "args": [],
+      "env": {
+        "HOME": "/tmp"
+      }
+    },
+    {
+      "imageDigest": "sha256:f8275a7c6aaec187249df9eaf4ad9196f4677adfc6a51a47b4aaa1d4db4f8ffc",
+      "args": [],
+      "env": {
+        "HOME": "/tmp"
+      }
+    },
+    {
+      "imageDigest": "sha256:8a3298106704f50d0ef1049fe70ed26fe1605a9c9cde0064beb1f80071bf4dbc",
+      "args": [
+        "-proxy",
+        "${broker_socks_url}"
+      ],
+      "env": {
+        "HOME": "/tmp"
+      }
+    },
+    {
+      "imageDigest": "sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb",
+      "args": [],
+      "env": {
+        "HOME": "/tmp"
+      },
+      "mounts": [
+        {
+          "source": "../lab/.run/artifact/trivy-db/db",
+          "target": "/cache/db"
+        },
+        {
+          "source": "../lab/.run/artifact/trivy-db/java-db",
+          "target": "/cache/java-db"
+        }
+      ],
+      "pinnedInputs": [
+        {
+          "target": "/cache/db",
+          "file": "trivy.db",
+          "sha256": "d5be36ec1b3d183a6a7148468c2ddc0e5becd61031da21478e391366b8aee960",
+          "ruleSet": "trivy-db@2026-11-28T01:04:49Z"
+        },
+        {
+          "target": "/cache/java-db",
+          "file": "trivy-java.db",
+          "sha256": "e0581658fff805194319f6b981be299c5f0f8f58593f36005b862861c41b876b"
+        }
+      ]
+    },
+    {
+      "imageDigest": "sha256:03215d0e98b661d0ecbc8575dbc14d65be1743b5de5df6410aecb7e80f95b060",
+      "args": [],
+      "env": {
+        "HOME": "/tmp",
+        "TMPDIR": "/cache",
+        "SYFT_CACHE_DIR": "/cache/syft",
+        "SYFT_CHECK_FOR_APP_UPDATE": "false"
+      }
+    },
+    {
+      "imageDigest": "sha256:13113eeceab017260370cf540e1d25442c59665fd07d1b09b66d63bb0c282887",
+      "args": [],
+      "env": {
+        "HOME": "/tmp",
+        "TMPDIR": "/cache",
+        "GRYPE_DB_CACHE_DIR": "/db",
+        "GRYPE_DB_AUTO_UPDATE": "false",
+        "GRYPE_DB_VALIDATE_AGE": "false",
+        "GRYPE_CHECK_FOR_APP_UPDATE": "false"
+      },
+      "mounts": [
+        {
+          "source": "../lab/.run/artifact/grype-db",
+          "target": "/db"
+        }
+      ],
+      "pinnedInputs": [
+        {
+          "target": "/db",
+          "file": "6/vulnerability.db",
+          "sha256": "20c501afe60dc5482e967c911426639c4410d60958a947abe1498c62f9571ac0",
+          "ruleSet": "grype-db@2026-11-27T06:22:11Z"
+        }
+      ]
+    },
+    {
       "imageDigest": "sha256:c431184429d0d7447d31507fa773ef216935b943371e4a4c1f769e763b193954",
       "args": [],
       "env": {

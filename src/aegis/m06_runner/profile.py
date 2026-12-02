@@ -68,6 +68,7 @@ __all__ = [
     "BROKER_DNS",
     "BROKER_HTTP",
     "BROKER_SOCKS",
+    "BROKER_SOCKS_URL",
     "ENV_INTERNET_PROFILE",
     "ENV_LAB_PROFILE",
     "DeploymentProfile",
@@ -89,12 +90,15 @@ IMAGE_DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 
 #: An argv element the runner replaces with the job's broker endpoint, e.g. `dnsx -r ${broker_dns}`,
-#: `subfinder -proxy ${broker_http}`, `naabu -proxy ${broker_socks}`. Deployment data, like the
-#: rest of the profile, not a job input. The HTTP value is a URL (`http://ip:3128`); the SOCKS value
-#: is a bare authority (`ip:1080`) because Naabu's `-proxy` silently no-ops on a scheme (G0.2).
+#: `subfinder -proxy ${broker_http}`, `naabu -proxy ${broker_socks}`, `tlsx -proxy
+#: ${broker_socks_url}`. Deployment data, like the rest of the profile, not a job input. The HTTP
+#: value is a URL (`http://ip:3128`); the SOCKS authority is bare (`ip:1080`) because Naabu's
+#: `-proxy` silently no-ops on a scheme (G0.2); tools that parse a URL themselves (tlsx) get the
+#: same authority with `socks5://` in front (`${broker_socks_url}`).
 BROKER_DNS = "${broker_dns}"
 BROKER_HTTP = "${broker_http}"
 BROKER_SOCKS = "${broker_socks}"
+BROKER_SOCKS_URL = "${broker_socks_url}"
 
 ProfileKind = Literal["lab", "internet"]
 
