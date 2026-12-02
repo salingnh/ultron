@@ -17,7 +17,9 @@ Rules (02-nen-tang §Sandbox "Egress đã khóa"):
   tool cannot use the broker as a resolver for arbitrary domains. Every address of the answer is
   checked and the connection is pinned to the checked address; a name that resolves to one denied
   address is denied as a whole (DNS rebinding), and a redirect is a new request that is checked
-  again.
+  again. Safety checks look at every answer (IPv4 and IPv6 alike); being merely outside the job's
+  signed target set is not a safety fact: the broker pins one signed answer and dials only that,
+  and the audit records how many unsigned answers it ignored (item 137).
 """
 
 from __future__ import annotations
@@ -168,6 +170,9 @@ class Decision:
     pinned: str | None = None
     resolved: tuple[str, ...] = ()
     source_id: str | None = None
+    #: Allowed-answer count discarded because the answer was outside the job's signed target
+    #: addresses; the broker dials only `pinned` and never asks the resolver again.
+    ignored: int = 0
 
     def as_audit(self) -> dict[str, object]:
         return {
@@ -178,6 +183,7 @@ class Decision:
             "pinned": self.pinned,
             "resolved": list(self.resolved),
             "source_id": self.source_id,
+            "ignored": self.ignored,
         }
 
 
@@ -275,16 +281,31 @@ def decide(
     # 2. Which binding covers the request: a declared provider source (by host and port) or the
     #    job's own resolved targets (by target port).
     source = next((item for item in policy.sources if item.covers(host, port)), None)
+    pinned = resolved[0]
+    ignored = 0
     if source is not None:
         # A source binds the name and port; its pinned addresses, when M05 supplied any, narrow
-        # the answer set instead of widening the target binding.
+        # the answer set instead of widening the target binding. A source is deployment data, so
+        # every answer must be one M05 pinned (all-or-nothing, like the deny set).
         if source.addresses and not all(
             any(address in net for net in source.addresses) for address in addresses
         ):
             return Decision(False, Reason.NOT_BOUND_TO_JOB, host, port, resolved=resolved)
     elif port in policy.target_ports:
-        if not all(any(address in net for net in policy.target_ips) for address in addresses):
+        # Item 137: the safety checks above are all-or-nothing over every answer, but target
+        # membership is not a safety property of the answer - it is what this job may dial. A
+        # dual-stack name whose AAAA side has no signed service would otherwise be unusable. The
+        # broker dials the first answer inside the signed set and nothing else; an unsigned answer
+        # is never dialled and the count is audited as `ignored`.
+        signed = [
+            text_value
+            for text_value, address in zip(resolved, addresses, strict=True)
+            if any(address in net for net in policy.target_ips)
+        ]
+        if not signed:
             return Decision(False, Reason.NOT_BOUND_TO_JOB, host, port, resolved=resolved)
+        pinned = signed[0]
+        ignored = len(resolved) - len(signed)
     else:
         return Decision(False, Reason.PORT_NOT_ALLOWED, host, port, resolved=resolved)
 
@@ -293,9 +314,10 @@ def decide(
         Reason.OK,
         host,
         port,
-        pinned=resolved[0],
+        pinned=pinned,
         resolved=resolved,
         source_id=source.id if source is not None else None,
+        ignored=ignored,
     )
 
 
