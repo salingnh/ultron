@@ -257,16 +257,19 @@ const InnerFlowCanvas: React.FC<{
       if (st.job) jobNodeIdByJobId.set(st.job.job_id, st.id);
     }
 
-    const cardWidth = isNarrow ? Math.min(310, Math.max(240, containerWidth - 36)) : 260;
+    const cardWidth = isNarrow ? Math.min(310, Math.max(240, containerWidth - 36)) : 240;
     const cols = isNarrow ? 1 : items.length > 6 ? 4 : Math.min(4, Math.max(1, items.length));
-    const gapX = isNarrow ? 0 : 44;
+    const gapX = isNarrow ? 0 : 36;
     const gapY = isNarrow ? 34 : 52;
     const cardHeightEst = 112;
 
     const rfNodes: Node[] = items.map((item, idx) => {
       const col = isNarrow ? 0 : idx % cols;
       const row = isNarrow ? idx : Math.floor(idx / cols);
-      const x = 16 + col * (cardWidth + gapX);
+      const rowCount = isNarrow ? 1 : Math.min(cols, items.length - row * cols);
+      const rowWidth = rowCount * cardWidth + (rowCount - 1) * gapX;
+      const startX = isNarrow ? 16 : Math.max(16, Math.round((containerWidth - rowWidth) / 2));
+      const x = startX + col * (cardWidth + gapX);
       const y = 16 + row * (cardHeightEst + gapY);
 
       return {
@@ -375,7 +378,7 @@ const InnerFlowCanvas: React.FC<{
         fitViewOptions={{ padding: 0.12, maxZoom: 1.0, minZoom: 0.25 }}
         minZoom={0.25}
         maxZoom={1.5}
-        style={{ width: '100%', height: '100%' }}
+        style={{ width: '100%', height: '100%', overflow: 'clip' }}
         onNodeClick={(_event, node) => {
           const matched = itemById.get(node.id);
           if (matched) onSelectItem(matched);
