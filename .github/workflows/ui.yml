@@ -82,6 +82,10 @@ jobs:
         run: |
           cd ui
           npm run build
+          if grep -rn "op-mock-1" dist/; then
+            echo "ERROR: Mock fixtures leaked into production build!" >&2
+            exit 1
+          fi
 
       - name: Playwright E2E visual tests (headless)
         if: steps.scope.outputs.run == 'true'

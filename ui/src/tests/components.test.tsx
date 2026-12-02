@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { StatusChip } from '../components/StatusChip';
@@ -25,6 +25,14 @@ import type { ActivityEntry, Campaign, ScanJob } from '../api/types';
 import { resetMockData } from '../mock/handlers';
 
 describe('Ultron UI Reusable Components', () => {
+  beforeEach(() => {
+    apiClient.setMock(true);
+  });
+
+  afterEach(() => {
+    apiClient.setMock(null);
+  });
+
   it('renders StatusChip with Vietnamese text and correct styling', () => {
     render(<StatusChip status="SUCCEEDED" />);
     expect(screen.getByText('Thành công (Succeeded)')).toBeInTheDocument();
@@ -620,7 +628,7 @@ describe('Ultron UI Reusable Components', () => {
 
     expect(await screen.findByText('Ngân sách & Bộ đếm Tác chiến')).toBeInTheDocument();
     expect(screen.getByText('Ngân sách thực thi (Đã dùng / Giới hạn & Còn lại)')).toBeInTheDocument();
-    expect(screen.getByText('6.00h')).toBeInTheDocument();
+    expect(screen.getByText(/Đã dùng 6\.00h/)).toBeInTheDocument();
     expect(screen.getByText('Còn lại: 18.00h')).toBeInTheDocument();
     expect(screen.getAllByText('Không giới hạn trần RoE').length).toBeGreaterThanOrEqual(4);
     expect(screen.getByText('Bộ đếm Job & Tài sản')).toBeInTheDocument();
@@ -629,6 +637,59 @@ describe('Ultron UI Reusable Components', () => {
     expect(screen.getByText('domain: 8')).toBeInTheDocument();
     expect(screen.getByText('IP: 4')).toBeInTheDocument();
     expect(screen.getByText('service: 2')).toBeInTheDocument();
+  });
+
+  it('hides progress bars and remaining text on terminal campaigns while labeling used vs limit', async () => {
+    const completedCampaign: Campaign = {
+      campaign_id: '01934f6a-0000-7000-8000-000000000088',
+      name: 'Chiến dịch đã hoàn thành',
+      status: 'COMPLETED',
+      policy_version: 'roe-1',
+      scope_id: '01934f6a-0000-7000-8000-0000000000a8',
+      created_at: '2026-11-26T00:00:00Z',
+      budget: {
+        limits: {
+          max_duration_hours: 4,
+          max_llm_cost_usd: 2,
+          max_llm_tokens: 100000,
+          max_jobs: 12,
+          max_agent_sessions: 8,
+        },
+        used: {
+          hours: 0.1,
+          llm_cost_usd: 0.02,
+          llm_tokens: 1200,
+          jobs: 4,
+          agent_sessions: 6,
+        },
+        remaining: {
+          hours: 3.9,
+          llm_cost_usd: 1.98,
+          llm_tokens: 98800,
+          jobs: 8,
+          agent_sessions: 2,
+        },
+      },
+    };
+    const detailSpy = vi.spyOn(apiClient, 'getCampaign').mockResolvedValueOnce(completedCampaign);
+
+    render(
+      <MemoryRouter initialEntries={['/campaigns/01934f6a-0000-7000-8000-000000000088']}>
+        <Routes>
+          <Route path="/campaigns/:id" element={<CampaignDetailScreen />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText('Ngân sách thực thi (Đã dùng / Giới hạn)')).toBeInTheDocument();
+    expect(screen.getByText(/Đã dùng 4/)).toBeInTheDocument();
+    expect(screen.getByText('/ giới hạn 12')).toBeInTheDocument();
+    expect(screen.getByText(/Đã dùng 6/)).toBeInTheDocument();
+    expect(screen.getByText('/ giới hạn 8')).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Còn lại/)).not.toBeInTheDocument();
+
+    detailSpy.mockRestore();
   });
 
   it('never fabricates numbers when budget or counters fields are absent (F2)', async () => {

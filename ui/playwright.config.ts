@@ -48,6 +48,10 @@ export default defineConfig({
   ],
   webServer: {
     command: `npm run build && npm run preview -- --port ${port} --strictPort --host 127.0.0.1`,
+    env: {
+      ...process.env,
+      VITE_USE_MOCK: process.env.VITE_USE_MOCK ?? 'true',
+    },
     url: baseURL,
     reuseExistingServer: false,
     timeout: 30000,

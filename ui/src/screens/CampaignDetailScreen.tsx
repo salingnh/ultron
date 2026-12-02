@@ -840,7 +840,9 @@ export const CampaignDetailScreen: React.FC = () => {
                   marginBottom: 8,
                 }}
               >
-                Ngân sách thực thi (Đã dùng / Giới hạn &amp; Còn lại)
+                {isTerminal
+                  ? 'Ngân sách thực thi (Đã dùng / Giới hạn)'
+                  : 'Ngân sách thực thi (Đã dùng / Giới hạn & Còn lại)'}
               </div>
               <div className="stats-grid-2">
                 {buildBudgetDimensions(campaign.budget).map((row) => (
@@ -865,15 +867,17 @@ export const CampaignDetailScreen: React.FC = () => {
                       }}
                     >
                       <span>{row.label}</span>
-                      {row.usedRatio !== null && (
+                      {!isTerminal && row.usedRatio !== null && (
                         <span className="tabular mono">{Math.round(row.usedRatio * 100)}%</span>
                       )}
                     </div>
                     <div className="tabular" style={{ fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--ink)' }}>
-                      {row.usedText}{' '}
-                      <span style={{ fontWeight: 500, color: 'var(--muted)' }}>/ {row.limitText}</span>
+                      Đã dùng {row.usedText}{' '}
+                      <span style={{ fontWeight: 500, color: 'var(--muted)' }}>
+                        / {row.hasLimit ? `giới hạn ${row.limitText}` : row.limitText}
+                      </span>
                     </div>
-                    {row.usedRatio !== null && (
+                    {!isTerminal && row.usedRatio !== null && (
                       <div
                         role="progressbar"
                         aria-valuenow={Math.round(row.usedRatio * 100)}
@@ -897,13 +901,15 @@ export const CampaignDetailScreen: React.FC = () => {
                         />
                       </div>
                     )}
-                    <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: 4 }} className="tabular">
-                      {row.remainingText !== null
-                        ? `Còn lại: ${row.remainingText}`
-                        : row.hasLimit
-                          ? 'Còn lại: —'
-                          : 'Không giới hạn trần RoE'}
-                    </div>
+                    {!isTerminal && (
+                      <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: 4 }} className="tabular">
+                        {row.remainingText !== null
+                          ? `Còn lại: ${row.remainingText}`
+                          : row.hasLimit
+                            ? 'Còn lại: —'
+                            : 'Không giới hạn trần RoE'}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
