@@ -22,6 +22,7 @@ valid:
   valid/ingest-receipt.json: ingestion/ingest-receipt.v2.schema.json
   valid/job.queued-waiting.json: capability/job.v2.schema.json
   valid/job.cancelled-with-intent.json: capability/job.v2.schema.json
+  valid/job.succeeded-result-summary.json: capability/job.v2.schema.json
   valid/severity-assessment.unrated.json: finding/severity-assessment.v2.schema.json
   valid/capability-input.enumerate-subdomains.json: capabilities/dns/enumerate-subdomains.v2.schema.json
   valid/capability-input.resolve.json: capabilities/dns/resolve.v2.schema.json
@@ -84,6 +85,7 @@ invalid:
   invalid/approved-task.target-ref-ambiguous.json: capability/approved-task.v2.schema.json
   invalid/approved-task.target-ref-raw-key.json: capability/approved-task.v2.schema.json
   invalid/job.wait-reason-running.json: capability/job.v2.schema.json
+  invalid/job.result-summary-negative-count.json: capability/job.v2.schema.json
   invalid/severity-assessment.unrated-with-source-refs.json: finding/severity-assessment.v2.schema.json
   invalid/severity-assessment.assessed-without-refs.json: finding/severity-assessment.v2.schema.json
   invalid/severity-assessment.failure-non-unrated.json: finding/severity-assessment.v2.schema.json

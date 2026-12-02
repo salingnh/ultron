@@ -30,6 +30,40 @@ class Code(StrEnum):
     MANUAL_HOLD = "MANUAL_HOLD"
 
 
+class Coverage(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    complete: bool
+    limitations: conint(ge=0) = Field(
+        ..., description="Số mục `coverage.limitations` của envelope."
+    )
+
+
+class ResultSummary(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    counts: dict[
+        constr(pattern=r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$"), conint(ge=0)
+    ] = Field(
+        ...,
+        description="Số fact đã nhận theo predicate. Một giá trị `string_list` đếm từng phần tử; giá trị khác đếm 1. Bản ghi trùng G7 và bản ghi bị cách ly không được đếm.",
+    )
+    new_assets: dict[ids_v2_schema.AssetKind, conint(ge=0)] = Field(
+        ...,
+        description="Số tài sản envelope này tạo lần đầu (asset.first_job_id = job), theo kind.",
+    )
+    coverage: Coverage = Field(
+        ...,
+        description="Kết luận coverage của envelope: complete + số mục limitations.",
+    )
+    quarantined: conint(ge=0) = Field(
+        ...,
+        description="Số bản ghi của envelope bị cổng G1-G7 cách ly (độ dài receipt.quarantined).",
+    )
+
+
 class CancelIntent(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -99,6 +133,10 @@ class Job(BaseModel):
     started_at: ids_v2_schema.Timestamp | None = None
     finished_at: ids_v2_schema.Timestamp | None = None
     envelope_event_id: ids_v2_schema.Id | None = None
+    result_summary: ResultSummary | None = Field(
+        None,
+        description="Tổng kết những gì envelope hiện tại của job đã được M27 nhận (item 128): số fact theo predicate, số tài sản tạo lần đầu theo kind, coverage và số bản ghi bị cách ly. Chỉ có khi job có envelope được nhận và `scan_job.envelope_event_id` đang trỏ tới nó; vắng mặt nghĩa là chưa có kết quả, không phải kết quả rỗng.",
+    )
     evidence_ids: list[ids_v2_schema.Id] | None = None
     error: error_v2_schema.Error | None = None
     priority: conint(ge=0, le=100) = Field(

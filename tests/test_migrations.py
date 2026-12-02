@@ -18,6 +18,7 @@ from pathlib import Path
 import psycopg
 import pytest
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
+from psycopg.types.json import Jsonb
 
 from aegis import migrations as migrations_module
 from aegis.migrations import (
@@ -438,7 +439,7 @@ def test_0015_adds_the_served_columns_to_a_database_built_before_it() -> None:
     with throwaway_database() as dsn, psycopg.connect(dsn, autocommit=True) as connection:
         connection.execute("SET search_path = aegis, public")
         plan = contract_migrations()
-        before = tuple(m for m in plan if m.path.name != fifteen)
+        before = tuple(m for m in plan if m.path.name < fifteen)
         assert before and before[-1].path.name == "0014_verification_run.sql"
         apply_migrations(connection, before)
         connection.execute(
@@ -449,7 +450,8 @@ def test_0015_adds_the_served_columns_to_a_database_built_before_it() -> None:
             ("0" * 32,),
         )
 
-        applied = apply_migrations(connection, plan)
+        through_fifteen = tuple(m for m in plan if m.path.name <= fifteen)
+        applied = apply_migrations(connection, through_fifteen)
 
         assert [version.rsplit("/", 1)[-1] for version in applied.applied] == [fifteen], (
             "only the new migration ran"
@@ -485,4 +487,88 @@ def test_0015_adds_the_served_columns_to_a_database_built_before_it() -> None:
                 " VALUES (gen_random_uuid(), NULL, NULL, 'openai', 'group', 1, 1, 0.5, 1, 'ok',"
                 " %s, %s)",
                 ("2" * 32, "x" * 201),
+            )
+
+
+@requires_postgres
+def test_0016_adds_a_write_once_result_summary_to_a_database_built_before_it() -> None:
+    """Upgrade check: history keeps NULL, and the new column is written once with the receipt."""
+    from tests.support_ingestion import seed_campaign, seed_job
+
+    sixteen = "0016_job_result_summary.sql"
+    with throwaway_database() as dsn, psycopg.connect(dsn, autocommit=True) as connection:
+        connection.execute("SET search_path = aegis, public")
+        plan = contract_migrations()
+        before = tuple(m for m in plan if m.path.name != sixteen)
+        assert before and before[-1].path.name == "0015_model_usage_served.sql"
+        apply_migrations(connection, before)
+        seed_campaign(connection)
+        job_id = seed_job(connection, "upgrade:0016")
+        legacy_event = str(uuid.uuid4())
+        connection.execute(
+            "INSERT INTO ingestion_inbox (event_id, dedup_key, job_id, payload_hash,"
+            " hash_version, status) VALUES (%s, %s, %s, %s, 'aegis-c14n/1', 'received')",
+            (legacy_event, f"job:{job_id}:legacy", job_id, "b" * 64),
+        )
+
+        applied = apply_migrations(connection, plan)
+
+        assert [version.rsplit("/", 1)[-1] for version in applied.applied] == [sixteen]
+        legacy = connection.execute(
+            "SELECT result_summary FROM ingestion_inbox WHERE event_id = %s", (legacy_event,)
+        ).fetchone()
+        assert legacy is not None and legacy[0] is None, "history: NULL means not recorded"
+
+        summary = {
+            "counts": {"net.port_state": 1},
+            "new_assets": {"service": 1},
+            "coverage": {"complete": True, "limitations": 0},
+            "quarantined": 0,
+        }
+        event = str(uuid.uuid4())
+        payload_hash = "c" * 64
+        connection.execute(
+            "INSERT INTO ingestion_inbox (event_id, dedup_key, job_id, payload_hash,"
+            " hash_version, status, receipt, result_summary)"
+            " VALUES (%s, %s, %s, %s, 'aegis-c14n/1', 'accepted', %s, %s)",
+            (
+                event,
+                f"job:{job_id}:new",
+                job_id,
+                payload_hash,
+                Jsonb(
+                    {
+                        "event_id": event,
+                        "payload_hash": payload_hash,
+                        "hash_version": "aegis-c14n/1",
+                    }
+                ),
+                Jsonb(summary),
+            ),
+        )
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            connection.execute(
+                "UPDATE ingestion_inbox SET result_summary = '{}'::jsonb WHERE event_id = %s",
+                (event,),
+            )
+        bad_event = str(uuid.uuid4())
+        with pytest.raises(psycopg.errors.CheckViolation):
+            connection.execute(
+                "INSERT INTO ingestion_inbox (event_id, dedup_key, job_id, payload_hash,"
+                " hash_version, status, receipt, result_summary)"
+                " VALUES (%s, %s, %s, %s, 'aegis-c14n/1', 'accepted', %s, %s)",
+                (
+                    bad_event,
+                    f"job:{job_id}:bad",
+                    job_id,
+                    "d" * 64,
+                    Jsonb(
+                        {
+                            "event_id": bad_event,
+                            "payload_hash": "d" * 64,
+                            "hash_version": "aegis-c14n/1",
+                        }
+                    ),
+                    Jsonb({**summary, "quarantined": -1}),
+                ),
             )
