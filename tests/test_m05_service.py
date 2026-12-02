@@ -244,6 +244,9 @@ def test_over_cap_refusals_are_decisions_with_next_action() -> None:
             )
         assert caught.value.refusal.rule == "concurrency_cap"
         assert caught.value.refusal.field == "/input/concurrency"
+        # Item 134: the text a model reads names the allowed value, so one retry can fix it.
+        assert "allowed maximum is 4" in caught.value.refusal.message
+        assert "concurrency 10" in caught.value.refusal.message
 
     with migrated_database() as dsn:
         campaign = seed_campaign(dsn, policy=policy_document(budget={"max_jobs": 1}))
@@ -282,6 +285,7 @@ def test_rate_caps_use_the_campaign_snapshot_and_rate_limited_is_a_decision() ->
                 )
             assert tool_rate.value.refusal.rule == "rate_limit_cap"
             assert tool_rate.value.refusal.field == "/input/rate_limit"
+            assert "allowed maximum is 10" in tool_rate.value.refusal.message
 
             jobs.submit(body(campaign), requested_by=OPERATOR, idempotency_key="key-rate-first")
             with pytest.raises(M05Error) as campaign_rate:

@@ -1,10 +1,12 @@
-"""The campaign facts `tools/list` needs: which capabilities this campaign may not run.
+"""The campaign facts `tools/list` needs: which capabilities this campaign may not run, and the
+per-host rate cap its RoE sets.
 
 `contracts/mcp/README.md` requires the published tool list to be filtered by the campaign's
 `capability_denylist`; the policy lives in `policy_snapshot` (0001) and the campaign points at its
 current version. Reading it per `tools/list` (instead of caching it in the session) means an adopted
 policy takes effect on the next list, which is what "the request must fit the campaign snapshot"
-means at the point of publication.
+means at the point of publication. Item 134 adds the rate cap: the published `rate_limit` maximum
+is the campaign's `rate_limits.requests_per_second_per_host`, the same value M05 refuses above.
 """
 
 from __future__ import annotations
@@ -22,13 +24,25 @@ class PolicySource(Protocol):
         """Capability ids the campaign's current policy snapshot forbids."""
         ...
 
+    def rate_cap(self, campaign_id: str) -> float | None:
+        """The campaign's `rate_limits.requests_per_second_per_host`, or None when unset."""
+        ...
+
 
 class InMemoryCampaignPolicies:
-    def __init__(self, denylists: Mapping[str, frozenset[str]] | None = None) -> None:
+    def __init__(
+        self,
+        denylists: Mapping[str, frozenset[str]] | None = None,
+        rate_caps: Mapping[str, float] | None = None,
+    ) -> None:
         self._denylists = dict(denylists or {})
+        self._rate_caps = dict(rate_caps or {})
 
     def capability_denylist(self, campaign_id: str) -> frozenset[str]:
         return self._denylists.get(campaign_id, frozenset())
+
+    def rate_cap(self, campaign_id: str) -> float | None:
+        return self._rate_caps.get(campaign_id)
 
 
 class PostgresCampaignPolicies:
@@ -36,6 +50,17 @@ class PostgresCampaignPolicies:
         self._connect = connect
 
     def capability_denylist(self, campaign_id: str) -> frozenset[str]:
+        denied = (self._policy(campaign_id) or {}).get("capability_denylist") or []
+        return frozenset(str(item) for item in denied)
+
+    def rate_cap(self, campaign_id: str) -> float | None:
+        rate_limits = (self._policy(campaign_id) or {}).get("rate_limits")
+        if not isinstance(rate_limits, Mapping):
+            return None
+        value = rate_limits.get("requests_per_second_per_host")
+        return float(value) if isinstance(value, (int, float)) else None
+
+    def _policy(self, campaign_id: str) -> Mapping[str, Any] | None:
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT p.policy FROM campaign c JOIN policy_snapshot p "
@@ -43,6 +68,5 @@ class PostgresCampaignPolicies:
                 (campaign_id,),
             ).fetchone()
         if row is None or not isinstance(row[0], Mapping):
-            return frozenset()
-        denied = row[0].get("capability_denylist") or []
-        return frozenset(str(item) for item in denied)
+            return None
+        return row[0]

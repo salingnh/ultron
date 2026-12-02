@@ -32,6 +32,7 @@ from mcp.shared.exceptions import MCPError
 from mcp.types import INVALID_PARAMS
 
 from aegis.contracts_gen.capability.job_submit_v2_schema import JobSubmit
+from aegis.m05_registry import caps
 from aegis.m05_registry.errors import M05Error
 from aegis.m05_registry.manifest import ManifestRecord, schema_reference_path
 from aegis.m05_registry.registry import ManifestRegistry
@@ -138,11 +139,14 @@ class McpToolService:
     graph: GraphQueryService = field(default_factory=UnavailableGraphQueries)
 
     # --- tools/list -------------------------------------------------------------------------
-    def tool_specs(self, denied: frozenset[str]) -> list[ToolSpec]:
+    def tool_specs(
+        self, denied: frozenset[str], *, rate_cap: float | None = None
+    ) -> list[ToolSpec]:
         """What this campaign may see: served capabilities minus its denylist, plus graph.*."""
         specs: list[ToolSpec] = []
         seen: set[str] = set()
-        for record in sorted(self.registry.all(), key=lambda item: item.capability):
+        admitted = self.registry.all()
+        for record in sorted(admitted, key=lambda item: item.capability):
             capability = record.capability
             if capability in seen or capability in denied:
                 continue
@@ -153,10 +157,16 @@ class McpToolService:
             providers = sorted(
                 {
                     item.provider
-                    for item in self.registry.all()
+                    for item in admitted
                     if item.capability == capability and capability not in denied
                 }
             )
+            input_schema: Mapping[str, Any] = schemas.capability_request_schema(path).schema
+            maximums = self._input_maximums(admitted, capability, rate_cap=rate_cap)
+            if maximums:
+                # Item 134: the model-facing bound is the pinned manifest's (and the campaign's),
+                # never the contract's looser one; M05's acceptance check keeps the final word.
+                input_schema = caps.tighten_input_maximums(input_schema, maximums)
             specs.append(
                 ToolSpec(
                     name=capability,
@@ -165,7 +175,7 @@ class McpToolService:
                         f"{', '.join(providers)}; name one in `provider` or the registry default "
                         "applies); returns a job id immediately, results arrive later as knowledge."
                     ),
-                    input_schema=schemas.capability_request_schema(path).schema,
+                    input_schema=input_schema,
                     output_schema=schemas.capability_response_schema().schema,
                     kind="capability",
                     capability=capability,
@@ -184,6 +194,27 @@ class McpToolService:
             )
         return specs
 
+    @staticmethod
+    def _input_maximums(
+        admitted: tuple[ManifestRecord, ...], capability: str, *, rate_cap: float | None
+    ) -> dict[str, float]:
+        """The tightest bound of each capped input across every provider of the capability.
+
+        The published schema is one per capability while the request may name a provider, so the
+        bound has to hold for all of them: the minimum, which never loosens a contract bound. A
+        provider with a tighter cap than the default is then refused by M03/the schema before M05,
+        whose own check still rejects any caller that bypasses the published copy.
+        """
+        maximums: dict[str, float] = {}
+        for record in admitted:
+            if record.capability != capability:
+                continue
+            for name, maximum in caps.manifest_input_maximums(record).items():
+                maximums[name] = min(maximum, maximums.get(name, maximum))
+        if rate_cap is not None:
+            maximums["rate_limit"] = min(float(rate_cap), maximums.get("rate_limit", rate_cap))
+        return maximums
+
     def list_tools(
         self, *, request_meta: Mapping[str, Any] | None, mcp_session_id: str | None
     ) -> types.ListToolsResult:
@@ -199,14 +230,22 @@ class McpToolService:
         """
         bound = self.sessions.bound(mcp_session_id)
         if bound is not None:
-            return self._list(self.policies.capability_denylist(bound.campaign_id))
+            return self._list(
+                self.policies.capability_denylist(bound.campaign_id),
+                rate_cap=self.policies.rate_cap(bound.campaign_id),
+            )
         meta_keys = () if request_meta is None else tuple(str(key) for key in request_meta)
         if not any(key.startswith(meta_contract.NAMESPACE) for key in meta_keys):
             return self._list(frozenset())
         _, context = self.context(request_meta=request_meta, mcp_session_id=mcp_session_id)
-        return self._list(self.policies.capability_denylist(context.campaign_id))
+        return self._list(
+            self.policies.capability_denylist(context.campaign_id),
+            rate_cap=self.policies.rate_cap(context.campaign_id),
+        )
 
-    def _list(self, denied: frozenset[str]) -> types.ListToolsResult:
+    def _list(
+        self, denied: frozenset[str], *, rate_cap: float | None = None
+    ) -> types.ListToolsResult:
         return types.ListToolsResult(
             tools=[
                 types.Tool(
@@ -215,7 +254,7 @@ class McpToolService:
                     input_schema=dict(spec.input_schema),
                     output_schema=dict(spec.output_schema),
                 )
-                for spec in self.tool_specs(denied)
+                for spec in self.tool_specs(denied, rate_cap=rate_cap)
             ]
         )
 
