@@ -103,6 +103,10 @@
     "envelope_event_id": {
       "$ref": "../common/ids.v2.schema.json#/$defs/Id"
     },
+    "result_summary": {
+      "description": "Tổng kết những gì envelope hiện tại của job đã được M27 nhận (item 128): số fact theo predicate, số tài sản tạo lần đầu theo kind, coverage và số bản ghi bị cách ly. Chỉ có khi job có envelope được nhận và `scan_job.envelope_event_id` đang trỏ tới nó; vắng mặt nghĩa là chưa có kết quả, không phải kết quả rỗng.",
+      "$ref": "#/$defs/ResultSummary"
+    },
     "evidence_ids": {
       "type": "array",
       "items": {
@@ -210,6 +214,65 @@
         },
         "since": {
           "$ref": "../common/ids.v2.schema.json#/$defs/Timestamp"
+        }
+      }
+    },
+    "ResultSummary": {
+      "description": "Bản sao kết quả M27 đã nhận cho envelope hiện tại của job. Không có trường tự do: mọi giá trị là số đếm hoặc cờ coverage của envelope.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "counts",
+        "new_assets",
+        "coverage",
+        "quarantined"
+      ],
+      "properties": {
+        "counts": {
+          "description": "Số fact đã nhận theo predicate. Một giá trị `string_list` đếm từng phần tử; giá trị khác đếm 1. Bản ghi trùng G7 và bản ghi bị cách ly không được đếm.",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$"
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "new_assets": {
+          "description": "Số tài sản envelope này tạo lần đầu (asset.first_job_id = job), theo kind.",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "../common/ids.v2.schema.json#/$defs/AssetKind"
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "coverage": {
+          "description": "Kết luận coverage của envelope: complete + số mục limitations.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "complete",
+            "limitations"
+          ],
+          "properties": {
+            "complete": {
+              "type": "boolean"
+            },
+            "limitations": {
+              "description": "Số mục `coverage.limitations` của envelope.",
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "quarantined": {
+          "description": "Số bản ghi của envelope bị cổng G1-G7 cách ly (độ dài receipt.quarantined).",
+          "type": "integer",
+          "minimum": 0
         }
       }
     }

@@ -1345,6 +1345,25 @@ export interface components {
             };
         } & (unknown & unknown);
         Sha256: string;
+        /** @description Bản sao kết quả M27 đã nhận cho envelope hiện tại của job. Không có trường tự do: mọi giá trị là số đếm hoặc cờ coverage của envelope. */
+        ResultSummary: {
+            /** @description Số fact đã nhận theo predicate. Một giá trị `string_list` đếm từng phần tử; giá trị khác đếm 1. Bản ghi trùng G7 và bản ghi bị cách ly không được đếm. */
+            counts: {
+                [key: string]: number;
+            };
+            /** @description Số tài sản envelope này tạo lần đầu (asset.first_job_id = job), theo kind. */
+            new_assets: {
+                [key: string]: number;
+            };
+            /** @description Kết luận coverage của envelope: complete + số mục limitations. */
+            coverage: {
+                complete: boolean;
+                /** @description Số mục `coverage.limitations` của envelope. */
+                limitations: number;
+            };
+            /** @description Số bản ghi của envelope bị cổng G1-G7 cách ly (độ dài receipt.quarantined). */
+            quarantined: number;
+        };
         SemVer: string;
         /**
          * ScanJob v2 (đọc)
@@ -1385,6 +1404,8 @@ export interface components {
             started_at?: components["schemas"]["Timestamp"];
             finished_at?: components["schemas"]["Timestamp"];
             envelope_event_id?: components["schemas"]["Id"];
+            /** @description Tổng kết những gì envelope hiện tại của job đã được M27 nhận (item 128): số fact theo predicate, số tài sản tạo lần đầu theo kind, coverage và số bản ghi bị cách ly. Chỉ có khi job có envelope được nhận và `scan_job.envelope_event_id` đang trỏ tới nó; vắng mặt nghĩa là chưa có kết quả, không phải kết quả rỗng. */
+            result_summary?: components["schemas"]["ResultSummary"];
             evidence_ids?: components["schemas"]["Id"][];
             error?: components["schemas"]["error.v2.schema"];
             /**
@@ -1418,6 +1439,25 @@ export interface components {
                     /** @description Job tiền nhiệm đang chặn (cùng campaign) khi code là DEPENDENCY_*. */
                     blocking_job_ids?: components["schemas"]["Id"][];
                     since: components["schemas"]["Timestamp"];
+                };
+                /** @description Bản sao kết quả M27 đã nhận cho envelope hiện tại của job. Không có trường tự do: mọi giá trị là số đếm hoặc cờ coverage của envelope. */
+                ResultSummary: {
+                    /** @description Số fact đã nhận theo predicate. Một giá trị `string_list` đếm từng phần tử; giá trị khác đếm 1. Bản ghi trùng G7 và bản ghi bị cách ly không được đếm. */
+                    counts: {
+                        [key: string]: number;
+                    };
+                    /** @description Số tài sản envelope này tạo lần đầu (asset.first_job_id = job), theo kind. */
+                    new_assets: {
+                        [key: string]: number;
+                    };
+                    /** @description Kết luận coverage của envelope: complete + số mục limitations. */
+                    coverage: {
+                        complete: boolean;
+                        /** @description Số mục `coverage.limitations` của envelope. */
+                        limitations: number;
+                    };
+                    /** @description Số bản ghi của envelope bị cổng G1-G7 cách ly (độ dài receipt.quarantined). */
+                    quarantined: number;
                 };
             };
         } & (unknown & unknown & unknown);

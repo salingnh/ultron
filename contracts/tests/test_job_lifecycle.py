@@ -97,6 +97,33 @@ class JobLifecycleSchema(unittest.TestCase):
                       error={"code": "EXECUTION_TIMEOUT", "message": "timeout", "next_action": "RETRY"})
         self.assertTrue(v.is_valid(failed))
 
+    def test_result_summary_is_optional_typed_and_closed(self):
+        v = validator("capability/job.v2.schema.json")
+        succeeded = json.loads(
+            (ROOT / "fixtures/valid/job.succeeded-result-summary.json").read_text()
+        )
+        self.assertEqual(list(v.iter_errors(succeeded)), [])
+        without = copy.deepcopy(succeeded)
+        without.pop("result_summary")
+        self.assertEqual(list(v.iter_errors(without)), [], "a job without a result stays valid")
+        for field, broken in [
+            ("negative count", {"counts": {"net.port_state": -1}}),
+            ("unknown asset kind", {"new_assets": {"no_such_kind": 1}}),
+            ("bad coverage", {"coverage": {"complete": "yes", "limitations": 0}}),
+            ("extra member", {"extra": 1}),
+        ]:
+            changed = copy.deepcopy(succeeded)
+            changed["result_summary"].update(broken)
+            with self.subTest(field=field):
+                self.assertFalse(v.is_valid(changed), field)
+        self.assertFalse(
+            v.is_valid(
+                json.loads(
+                    (ROOT / "fixtures/invalid/job.result-summary-negative-count.json").read_text()
+                )
+            )
+        )
+
     def test_job_events_fence_the_attempt(self):
         completed = {"job_id": "01934f6a-0000-7000-8000-00000000d001", "campaign_id": "01934f6a-0000-7000-8000-000000000001",
                      "status": "SUCCEEDED", "evidence_refs": [], "finished_at": "2026-11-24T03:00:00Z",

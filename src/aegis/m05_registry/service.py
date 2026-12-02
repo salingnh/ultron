@@ -1166,12 +1166,15 @@ class PostgresJobService:
     def _job_payload(self, conn: psycopg.Connection[Any], job_id: str) -> dict[str, Any]:
         row = conn.execute(
             """
-            SELECT job_id, campaign_id, capability, provider, provider_version, status, attempt,
-                   generation, cancel_requested_at, cancel_requested_by, cancel_reason, wait_reason,
-                   job_fingerprint, scan_cycle, policy_version, scope_id,
-                   target_refs, requested_by, proposed_by, rationale, created_at, started_at,
-                   finished_at, envelope_event_id, error, priority, adapter_version, manifest_sha256
-              FROM scan_job WHERE job_id = %s
+            SELECT j.job_id, j.campaign_id, j.capability, j.provider, j.provider_version, j.status,
+                   j.attempt, j.generation, j.cancel_requested_at, j.cancel_requested_by,
+                   j.cancel_reason, j.wait_reason, j.job_fingerprint, j.scan_cycle,
+                   j.policy_version, j.scope_id, j.target_refs, j.requested_by, j.proposed_by,
+                   j.rationale, j.created_at, j.started_at, j.finished_at, j.envelope_event_id,
+                   j.error, j.priority, j.adapter_version, j.manifest_sha256, i.result_summary
+              FROM scan_job j
+              LEFT JOIN ingestion_inbox i ON i.event_id = j.envelope_event_id
+             WHERE j.job_id = %s
             """,
             (job_id,),
         ).fetchone()
@@ -1214,6 +1217,7 @@ class PostgresJobService:
             "envelope_event_id": None if row[23] is None else str(row[23]),
             "error": row[24],
             "manifest_sha256": row[27],
+            "result_summary": row[28],
         }
         if row[8] is not None:
             optional["cancel"] = {

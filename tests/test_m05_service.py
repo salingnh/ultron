@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from typing import Any
 
 import pytest
+from psycopg.types.json import Jsonb
 
 from aegis import validation
 from aegis.contracts_gen.capability.job_submit_v2_schema import JobSubmit
@@ -17,6 +18,7 @@ from aegis.m05_registry.errors import M05Error
 from aegis.m05_registry.registry import PostgresManifestRegistry
 from aegis.m05_registry.service import PostgresJobService
 from aegis.m05_registry.signing import KeyRing
+from aegis.m27_ingestion.ids import uuid7
 from tests.db_support import (
     OPERATOR,
     SeededCampaign,
@@ -682,3 +684,56 @@ def test_an_explicit_rate_limit_is_checked_against_the_cap_not_overwritten() -> 
             dsn, "SELECT input FROM policy_decision WHERE decision_id = %s", (under.decision_id,)
         )[0][0]
         assert signed["rate_limit"] == 2
+
+
+def test_a_job_read_carries_the_summary_of_its_current_envelope() -> None:
+    """Item 128: job.v2.result_summary reads the current accepted envelope, never invented."""
+    with migrated_database() as dsn:
+        campaign = seed_campaign(dsn)
+        with service(dsn) as jobs:
+            submitted = jobs.submit(
+                body(campaign),
+                requested_by=OPERATOR,
+                idempotency_key="summary-read-1",
+            )
+            job_id = submitted.job["job_id"]
+            assert "result_summary" not in jobs.get_job(job_id)
+
+        summary = {
+            "counts": {"net.port_state": 2, "service.protocol": 2},
+            "new_assets": {"service": 2},
+            "coverage": {"complete": True, "limitations": 0},
+            "quarantined": 0,
+        }
+        event = str(uuid7())
+        payload_hash = "a" * 64
+        with connect(dsn) as connection:
+            connection.execute(
+                "INSERT INTO ingestion_inbox (event_id, dedup_key, job_id, payload_hash,"
+                " hash_version, status, receipt, result_summary)"
+                " VALUES (%s, %s, %s, %s, 'aegis-c14n/1', 'accepted', %s, %s)",
+                (
+                    event,
+                    f"job:{job_id}:envelope",
+                    job_id,
+                    payload_hash,
+                    Jsonb(
+                        {
+                            "event_id": event,
+                            "payload_hash": payload_hash,
+                            "hash_version": "aegis-c14n/1",
+                        }
+                    ),
+                    Jsonb(summary),
+                ),
+            )
+            connection.execute(
+                "UPDATE scan_job SET envelope_event_id = %s WHERE job_id = %s",
+                (event, job_id),
+            )
+
+        with service(dsn) as jobs:
+            read = jobs.get_job(job_id)
+        validation.validate("capability/job.v2.schema.json", read)
+        assert read["envelope_event_id"] == event
+        assert read["result_summary"] == summary

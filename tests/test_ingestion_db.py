@@ -805,3 +805,96 @@ def test_a_validated_finding_candidate_is_kept_for_m20() -> None:
             assert len(cast(list[Any], evidence_ids)) == 1
             assert observed_at is not None
             assert _count(connection, "SELECT count(*) FROM finding") == 0
+
+
+@requires_postgres
+def test_result_summary_counts_only_accepted_records_and_is_written_once() -> None:
+    """Item 128: counts describe this envelope, quarantine is separate, the row is immutable."""
+    with throwaway_database() as dsn:
+        _migrate(dsn)
+        with _connect(dsn) as connection:
+            seed_campaign(connection)
+            job_id = seed_job(connection, "g14a:summary")
+        service = IngestionService.from_dsn(dsn)
+        envelope = build_envelope(
+            job_id,
+            assets=[
+                asset(SEED_ASSET_KEY, "domain"),
+                asset("ip:192.0.2.50", "ip"),
+                asset("service:192.0.2.50:443/tcp", "service"),
+                asset("app:https://192.0.2.50:443", "application"),
+            ],
+            observations=[
+                observation("service:192.0.2.50:443/tcp", "net.port_state", "open"),
+                observation("service:192.0.2.50:443/tcp", "service.protocol", "tls"),
+                observation("app:https://192.0.2.50:443", "http.technology", ["nginx", "php"]),
+                observation("app:https://192.0.2.50:443", "http.status", 200),
+                # G4 refuses this one; it belongs in `quarantined`, not in `counts`.
+                observation("service:192.0.2.50:443/tcp", "no.such_predicate", True),
+                # The same fact in the same envelope hits the G7 dedup key: one fact, not two.
+                observation("service:192.0.2.50:443/tcp", "net.port_state", "open"),
+            ],
+            coverage=["ip:192.0.2.50"],
+        )
+
+        receipt = service.submit_payload(envelope)
+
+        assert [item.reason for item in receipt.quarantined] == ["unknown_predicate"]
+        expected = {
+            "counts": {
+                "http.status": 1,
+                "http.technology": 2,
+                "net.port_state": 1,
+                "service.protocol": 1,
+            },
+            "new_assets": {
+                "application": 1,
+                "domain": 1,
+                "ip": 1,
+                "service": 1,
+            },
+            "coverage": {"complete": True, "limitations": 0},
+            "quarantined": 1,
+        }
+        with _connect(dsn) as connection:
+            stored = _one(
+                connection,
+                "SELECT result_summary FROM ingestion_inbox WHERE event_id = %s",
+                (envelope["event_id"],),
+            )[0]
+        assert stored == expected
+
+        # A replay is the same logical result: the first summary is returned, never rewritten.
+        replay = service.submit_payload({**envelope, "event_id": str(uuid7())})
+        assert replay.duplicate is True
+        with _connect(dsn) as connection:
+            assert _one(connection, "SELECT result_summary FROM ingestion_inbox")[0] == expected
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                connection.execute("UPDATE ingestion_inbox SET result_summary = '{}'::jsonb")
+
+        # A second run over the same assets: nothing is new and the coverage verdict travels.
+        with _connect(dsn) as connection:
+            second_job = seed_job(connection, "g14a:summary-rescan")
+        second = build_envelope(
+            second_job,
+            observations=[observation("app:https://192.0.2.50:443", "http.status", 200)],
+            coverage=["ip:192.0.2.50"],
+        )
+        second["coverage"] = {
+            "subjects": ["ip:192.0.2.50"],
+            "complete": False,
+            "limitations": [{"code": "EGRESS_PACED", "message": "paced probe"}],
+        }
+        service.submit_payload(second)
+        with _connect(dsn) as connection:
+            second_stored = _one(
+                connection,
+                "SELECT result_summary FROM ingestion_inbox WHERE job_id = %s",
+                (second_job,),
+            )[0]
+        assert second_stored == {
+            "counts": {"http.status": 1},
+            "new_assets": {},
+            "coverage": {"complete": False, "limitations": 1},
+            "quarantined": 0,
+        }

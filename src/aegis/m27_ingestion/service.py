@@ -58,6 +58,7 @@ from aegis.contracts_gen.ingestion.result_envelope_v2_schema import (
 from aegis.m27_ingestion import canonical, normalize, predicates
 from aegis.m27_ingestion.errors import EnvelopeRejected, IdempotencyConflict
 from aegis.m27_ingestion.ids import uuid7
+from aegis.m27_ingestion.result_summary import build_result_summary
 
 __all__ = ["Connect", "IngestionService", "RESULT_ENVELOPE_SCHEMA", "is_ingestion"]
 
@@ -290,8 +291,11 @@ class IngestionService(Ingestion):
             return outcome
 
         revision = self._revision(connection, envelope)
-        quarantined = self._apply_results(connection, envelope, revision)
-        return self._finish(connection, envelope, payload_hash, revision, quarantined)
+        quarantined, facts, new_assets = self._apply_results(connection, envelope, revision)
+        summary = build_result_summary(
+            facts, new_assets, _coverage_document(envelope), len(quarantined)
+        )
+        return self._finish(connection, envelope, payload_hash, revision, quarantined, summary)
 
     # -- G2/G5 envelope-level checks -----------------------------------------
 
@@ -493,6 +497,7 @@ class IngestionService(Ingestion):
         payload_hash: str,
         revision: int,
         quarantined: list[QuarantinedItem],
+        summary: dict[str, Any],
     ) -> IngestReceipt:
         receipt = IngestReceipt.model_validate(
             {
@@ -511,11 +516,12 @@ class IngestionService(Ingestion):
         )
         connection.execute(
             "UPDATE ingestion_inbox SET status = %s, revision = %s, receipt = %s,"
-            " processed_at = now() WHERE event_id = %s",
+            " result_summary = %s, processed_at = now() WHERE event_id = %s",
             (
                 "partially_quarantined" if quarantined else "accepted",
                 revision,
                 Jsonb(receipt.model_dump(mode="json", by_alias=True)),
+                Jsonb(summary),
                 _text(envelope.event_id),
             ),
         )
@@ -525,19 +531,22 @@ class IngestionService(Ingestion):
 
     def _apply_results(
         self, connection: Connection, envelope: ResultEnvelope, revision: int
-    ) -> list[QuarantinedItem]:
+    ) -> tuple[list[QuarantinedItem], list[tuple[str, object]], list[str]]:
+        """Write the envelope and return (quarantine, accepted facts, first-seen asset kinds)."""
         finished_at = _moment(envelope.provenance.finished_at)
         quarantined: list[QuarantinedItem] = []
+        facts: list[tuple[str, object]] = []
+        new_assets: list[str] = []
 
         entries = self._identities(connection, envelope, quarantined)
         self._resolve_sources(connection, envelope, entries, quarantined)
-        self._upsert_assets(connection, envelope, entries, quarantined, finished_at)
+        self._upsert_assets(connection, envelope, entries, quarantined, finished_at, new_assets)
         self._write_asset_details(connection, envelope, entries, quarantined, revision, finished_at)
-        self._write_observations(connection, envelope, entries, quarantined, revision)
+        self._write_observations(connection, envelope, entries, quarantined, revision, facts)
         self._write_relationships(connection, envelope, entries, quarantined)
         self._check_coverage(connection, envelope, entries, quarantined)
         self._write_findings(connection, envelope, entries, quarantined, revision)
-        return quarantined
+        return quarantined, facts, new_assets
 
     def _identities(
         self,
@@ -694,6 +703,7 @@ class IngestionService(Ingestion):
         entries: dict[str, _AssetEntry],
         quarantined: list[QuarantinedItem],
         seen_at: datetime,
+        new_assets: list[str],
     ) -> None:
         event_id = _text(envelope.event_id)
         campaign_id = _text(envelope.campaign_id)
@@ -746,6 +756,8 @@ class IngestionService(Ingestion):
                 continue
             entry.asset_id = str(row[0])
             entry.inserted = bool(row[1])
+            if entry.inserted:
+                new_assets.append(entry.normalized.kind)
             membership = connection.execute(
                 "INSERT INTO asset_campaign (asset_id, campaign_id, first_seen, first_job_id)"
                 " VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING RETURNING asset_id",
@@ -937,6 +949,7 @@ class IngestionService(Ingestion):
         entries: Mapping[str, _AssetEntry],
         quarantined: list[QuarantinedItem],
         revision: int,
+        facts: list[tuple[str, object]],
     ) -> None:
         event_id = _text(envelope.event_id)
         campaign_id = _text(envelope.campaign_id)
@@ -1029,6 +1042,7 @@ class IngestionService(Ingestion):
             ).fetchone()
             if inserted is None:
                 continue  # the same observation already exists: G7 dedup, not a new change
+            facts.append((observation.predicate, value))
             payload: dict[str, Any] = {
                 "observation_id": str(inserted[0]),
                 "subject_id": subject_id,
