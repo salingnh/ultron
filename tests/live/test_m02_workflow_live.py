@@ -52,7 +52,10 @@ from tests.m02_support import (
 )
 
 REPO = Path(__file__).resolve().parents[2]
-REPLAY_FIXTURE = REPO / "tests/fixtures/temporal/campaign_workflow_history.json"
+#: The post-patch history: this run records the `item133-drain-after-stop` marker, so replay takes
+#: the drain path. The pre-patch fixture (`campaign_workflow_history.json`, recorded before item
+#: 133) is never rewritten here; it is the compatibility case `tests/test_m02_replay.py` replays.
+REPLAY_FIXTURE = REPO / "tests/fixtures/temporal/campaign_workflow_history.post-patch.json"
 
 
 @pytest.fixture(scope="module")
@@ -218,7 +221,7 @@ def test_dispatch_dependency_completion_and_replay_fixture(temporal_target: str,
             )
             from temporalio.api.enums.v1 import EventType
 
-            REPLAY_FIXTURE.with_name("campaign_workflow_history.events.json").write_text(
+            REPLAY_FIXTURE.with_name(f"{REPLAY_FIXTURE.stem}.events.json").write_text(
                 json.dumps([EventType.Name(event.event_type) for event in history.events], indent=1)
                 + "\n"
             )
