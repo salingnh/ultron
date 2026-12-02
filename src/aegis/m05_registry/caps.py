@@ -33,14 +33,17 @@ from aegis.m05_registry.manifest import ManifestRecord
 
 __all__ = [
     "CampaignPolicy",
+    "MANIFEST_INPUT_CAPS",
     "MAX_CAMPAIGN_TARGET_ADDRESSES",
     "MAX_CAMPAIGN_TARGET_PREFIXES",
     "apply_rate_limit_from_cap",
     "check_campaign_address_budget",
     "check_campaign_caps",
+    "manifest_input_maximums",
     "merge_input",
     "merged_input",
     "network_profile",
+    "tighten_input_maximums",
 ]
 
 #: F3 guardrail 3: a campaign may not fan out to more than this many distinct target addresses,
@@ -53,6 +56,13 @@ MAX_CAMPAIGN_TARGET_PREFIXES = 16
 #: the internet profile; demo/CI set `lab` explicitly (G1.6).
 DEFAULT_NETWORK_PROFILE = "internet"
 PROFILES = frozenset({"lab", "internet"})
+
+#: Capability inputs whose allowed maximum is the *pinned manifest's* budget, never the contract's
+#: looser one (item 134): `input field -> manifest budget key`. One definition feeds both the
+#: acceptance check below and the `tools/list` schema a model reads, so a model cannot be shown a
+#: bound M05 would refuse and the two cannot drift. A manifest without the key leaves the input
+#: unconstrained beyond its contract schema.
+MANIFEST_INPUT_CAPS: Mapping[str, str] = {"concurrency": "maxConcurrency"}
 
 
 def network_profile(policy: Mapping[str, Any]) -> str:
@@ -177,6 +187,49 @@ def _schema_path(reference: str) -> str:
     return path
 
 
+def manifest_input_maximums(record: ManifestRecord) -> dict[str, int]:
+    """The maximum of each capped input the pinned manifest allows (item 134).
+
+    Read from the same `ManifestRecord` M05 signs a job against, so the value a model sees cannot
+    be looser than the one `check_campaign_caps` enforces.
+    """
+    budget = record.spec.get("budget")
+    if not isinstance(budget, Mapping):
+        return {}
+    maximums: dict[str, int] = {}
+    for field_name, key in MANIFEST_INPUT_CAPS.items():
+        value = budget.get(key)
+        if isinstance(value, int) and not isinstance(value, bool):
+            maximums[field_name] = value
+    return maximums
+
+
+def tighten_input_maximums(
+    schema: Mapping[str, Any], maximums: Mapping[str, float]
+) -> dict[str, Any]:
+    """A copy of a wrapped `capability-request.v2` with each capped input clamped to `maximums`.
+
+    Used for `tools/list` (and therefore for the model-facing copy M03 derives from it): every
+    capped input's `maximum` becomes `min(contract maximum, cap)` - it only ever tightens, never
+    loosens, and an input the contract does not bound gains the cap. The contract document itself
+    is cached and shared, so it is copied, never mutated; M05 still validates the full contract
+    schema (`schemas.capability_request_schema`) and its acceptance check stays authoritative.
+    """
+    bounded = copy.deepcopy(dict(schema))
+    properties = bounded.get("properties", {}).get("input", {}).get("properties")
+    if not isinstance(properties, dict):
+        return bounded
+    for name, allowed in maximums.items():
+        node = properties.get(name)
+        if not isinstance(node, dict):
+            continue
+        current = node.get("maximum")
+        node["maximum"] = (
+            allowed if not isinstance(current, (int, float)) else min(current, allowed)
+        )
+    return bounded
+
+
 @dataclass(frozen=True, slots=True)
 class CampaignPolicy:
     """The immutable policy snapshot a decision is made against, plus campaign identity."""
@@ -273,19 +326,22 @@ def check_campaign_caps(
                 retry_after_seconds=max(1, min(60, wait)),
             )
 
-    budget_caps = record.spec.get("budget") or {}
-    concurrency = merged_input.get("concurrency")
-    max_concurrency = budget_caps.get("maxConcurrency")
-    if (
-        concurrency is not None
-        and isinstance(max_concurrency, int)
-        and concurrency > max_concurrency
-    ):
-        raise M05Error.policy_denied(
-            "concurrency_cap",
-            f"concurrency {concurrency} exceeds the pinned manifest cap {max_concurrency}",
-            field="/input/concurrency",
-        )
+    # One bound per manifest-constrained input (`MANIFEST_INPUT_CAPS`), the same value the published
+    # `tools/list` schema carries (item 134). The refusal names the allowed maximum so the model can
+    # correct the request in one step.
+    for field_name, maximum in manifest_input_maximums(record).items():
+        input_value = merged_input.get(field_name)
+        if (
+            isinstance(input_value, (int, float))
+            and not isinstance(input_value, bool)
+            and input_value > maximum
+        ):
+            raise M05Error.policy_denied(
+                f"{field_name}_cap",
+                f"{field_name} {input_value} exceeds the pinned manifest cap; the allowed maximum "
+                f"is {maximum}",
+                field=f"/input/{field_name}",
+            )
 
     rate_limit = merged_input.get("rate_limit")
     if rate_limit is not None:
@@ -301,7 +357,8 @@ def check_campaign_caps(
         if rate_limit > campaign_rate:
             raise M05Error.policy_denied(
                 "rate_limit_cap",
-                f"rate_limit {rate_limit} exceeds the campaign cap {campaign_rate}",
+                f"rate_limit {rate_limit} exceeds the campaign cap; the allowed maximum is "
+                f"{campaign_rate}",
                 field="/input/rate_limit",
             )
 
