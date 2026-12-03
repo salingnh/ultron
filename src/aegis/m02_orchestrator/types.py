@@ -222,6 +222,24 @@ class FinalCampaign:
 
 
 @dataclass(frozen=True, slots=True)
+class SeverityBatch:
+    """One bounded assessment pass of the finalize severity queue (item 151).
+
+    `remaining` is the number of open findings still pending after this batch, read from the same
+    content-addressed queue (`severity.pending_findings`) that produced the batch. The workflow
+    loops batches until it reaches 0; a stored assessment (rated or refused) is what removes a
+    finding from the queue, so the loop is driven by committed progress, never by a timer.
+    """
+
+    candidates: int = 0
+    assessed: int = 0
+    created: int = 0
+    unrated: int = 0
+    model_calls: int = 0
+    remaining: int = 0
+
+
+@dataclass(frozen=True, slots=True)
 class SessionRequest:
     """Input of the `run_agent_session` activity (M03, G1.2c)."""
 

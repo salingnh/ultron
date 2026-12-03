@@ -28,6 +28,8 @@ from temporalio.exceptions import ActivityError, ApplicationError, is_cancelled_
 
 with workflow.unsafe.imports_passed_through():
     from aegis.m02_orchestrator.activities import (
+        SEVERITY_BATCH_SIZE,
+        assess_severity_batch,
         cancel_jobs,
         dispatch_ready,
         finalize_campaign,
@@ -72,6 +74,20 @@ INCREMENTAL_FINDINGS_PATCH = "item87-incremental-findings"
 #: a pre-change history replays through the old immediate-complete path (no marker, no new
 #: commands), a new run records the marker and drains.
 DRAIN_AFTER_STOP_PATCH = "item133-drain-after-stop"
+#: Item 151: the patch marker that gates severity assessment outside the verdict activity. Before
+#: this change `finalize_campaign` assessed every pending finding sequentially inside one 10-minute
+#: activity, so a large queue timed out and its retry overlapped the first attempt (the worker
+#: thread of `asyncio.to_thread` keeps running after Temporal cancels the activity). A pre-change
+#: history carries no marker: replay takes the old single-activity path and the committed fixtures
+#: stay byte-identical. A new run records the marker, finalizes the verdict with `assess=False` and
+#: drains the queue through bounded `assess_severity_batch` activities.
+SEVERITY_BATCHES_PATCH = "item151-severity-batches"
+#: Item 151: one bounded assessment activity. `SEVERITY_BATCH_SIZE` findings at the measured p95
+#: (62 s) is ~3 minutes; the start-to-close is generous enough for the worst case, and the heartbeat
+#: detects a dead worker between calls (the per-call provider timeout is 120 s, so it must exceed
+#: that or a slow answer would look like a dead worker).
+SEVERITY_BATCH_TIMEOUT = timedelta(minutes=8)
+SEVERITY_BATCH_HEARTBEAT = timedelta(minutes=3)
 
 
 @dataclass(frozen=True, slots=True)
@@ -413,17 +429,60 @@ class CampaignWorkflow:
         Its reason is what the campaign records, so a scan that could not conclude its surface -
         named unfinished work included - ends `coverage_incomplete`, never `objective_met`, and a
         matcher failure ends `matching_failed` instead of leaving a silent empty candidate list.
+
+        Item 151 splits severity out of the verdict: `finalize_campaign` is bounded (matcher +
+        finding production), then `_assess_severity` drains the queue in bounded batches while the
+        campaign is still RUNNING. The verdict is applied only after the drain, so a campaign never
+        shows COMPLETED with assessments still in flight. A history recorded before item 151 has no
+        marker and replays the old single-activity command unchanged.
         """
-        final: FinalCampaign = await workflow.execute_activity(
-            finalize_campaign,
-            args=[inp.campaign_id, proposed],
-            start_to_close_timeout=FINALIZE_TIMEOUT,
-            retry_policy=RETRY,
-        )
+        if workflow.patched(SEVERITY_BATCHES_PATCH):
+            final: FinalCampaign = await workflow.execute_activity(
+                finalize_campaign,
+                args=[inp.campaign_id, proposed, False],
+                start_to_close_timeout=FINALIZE_TIMEOUT,
+                retry_policy=RETRY,
+            )
+            await self._assess_severity(inp.campaign_id)
+        else:
+            final = await workflow.execute_activity(
+                finalize_campaign,
+                args=[inp.campaign_id, proposed],
+                start_to_close_timeout=FINALIZE_TIMEOUT,
+                retry_policy=RETRY,
+            )
         self._stop_reason = final.reason
         await self._finish(inp.campaign_id, "complete", final.reason)
         self._state = "COMPLETED"
         return self._outcome(inp.campaign_id, "COMPLETED", final.reason)
+
+    async def _assess_severity(self, campaign_id: str) -> None:
+        """Drain the finalize severity queue in bounded, resumable activities (item 151).
+
+        Each activity assesses at most `SEVERITY_BATCH_SIZE` findings on its own event loop and
+        commits one record per finding, so the next batch's `pending_findings` read is the progress
+        cursor: a stored revision (rated or refused for budget) leaves the queue, and a retried
+        batch skips what a crashed attempt already stored. The loop stops when the queue is empty
+        or a batch made no net progress, so a concurrent intel change that re-queues findings can
+        never spin the workflow forever.
+        """
+        previous: int | None = None
+        while True:
+            batch = await workflow.execute_activity(
+                assess_severity_batch,
+                args=[campaign_id, SEVERITY_BATCH_SIZE],
+                start_to_close_timeout=SEVERITY_BATCH_TIMEOUT,
+                heartbeat_timeout=SEVERITY_BATCH_HEARTBEAT,
+                retry_policy=RETRY,
+            )
+            if batch.remaining <= 0 or batch.assessed <= 0:
+                return
+            if previous is not None and batch.remaining >= previous:
+                # No net progress: a finding was re-queued at a new revision while this batch ran.
+                # The verdict is not worth an unbounded loop; the remaining findings are left for
+                # the next pass (an intel re-assessment queues them again on its own).
+                return
+            previous = batch.remaining
 
     async def _finish(self, campaign_id: str, action: str, reason: str) -> None:
         await workflow.execute_activity(

@@ -93,10 +93,10 @@ def _prompt_finding(call: Any, finding_ids: dict[str, str]) -> str:
     return matches[0]
 
 
-def test_the_queue_orders_by_kev_then_epss_and_never_by_itself(
+def test_the_queue_orders_by_kev_then_cvss_then_epss_and_never_by_itself(
     database: tuple[str, list[str]],
 ) -> None:
-    """KEV first, then EPSS: ordering only decides the budget order, not the answer."""
+    """KEV first, then CVSS, then EPSS: ordering only decides the budget order, not the answer."""
     dsn, _ = database
     with connect(dsn) as connection:
         by_cve = _by_cve(connection)
@@ -107,6 +107,9 @@ def test_the_queue_orders_by_kev_then_epss_and_never_by_itself(
         ]
         assert order == ["CVE-2021-41773", "CVE-2022-22965", KEV_ADDED_CVE]
         assert [item.kev_listed for item in pending] == [True, True, False]
+        assert pending[0].cvss_score is not None and pending[1].cvss_score is not None
+        assert pending[0].cvss_score == pytest.approx(9.8)
+        assert pending[1].cvss_score == pytest.approx(9.8)
         assert pending[0].epss_score is not None and pending[1].epss_score is not None
         assert pending[0].epss_score > pending[1].epss_score
         assert pending[2].epss_score is not None and pending[2].epss_score < 0.1
