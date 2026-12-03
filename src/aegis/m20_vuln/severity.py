@@ -105,7 +105,14 @@ PROMPT_EVIDENCE_LIMIT = 10
 #: Citable refs a prompt carries (the answer needs at least one; ten is plenty to reason with).
 PROMPT_CITABLE_LIMIT = 24
 FAILURE_ATTEMPT = 1
-_KNOWN_INTEL_SOURCES = ("nvd", "kev", "epss")
+#: The intel sources a `source:VULNERABILITY_ID` citation may name. ONE definition serves both
+#: sides of the prompt contract: `_citable_refs` offers exactly this set and
+#: `_unresolved_citations` resolves exactly this set, so the model can never copy a ref the
+#: validator refuses. Item 152: `vulnerability_current` also holds `distro` rows, which used to
+#: be offered (alphabetically first) and then refused - 78/78 answers ended OUTPUT_INVALID. A
+#: distro row is one arbitrary release per (CVE, source) and no distro field reaches the prompt's
+#: inputs; its material effect is the matcher's decision (`FIXED_BY_DISTRO`), not a citation.
+CITABLE_INTEL_SOURCES = ("nvd", "kev", "epss")
 #: Statuses whose severity is still being assessed: a finding that describes an open issue. A
 #: closed finding (FIXED/FALSE_POSITIVE/ACCEPTED_RISK) keeps its last record instead.
 ASSESSABLE_STATUSES = ("CANDIDATE", "CORROBORATED", "VERIFIED", "REGRESSED")
@@ -482,8 +489,10 @@ def _citable_refs(
     The live answer cited `finding_run:<finding id>` and `intel:<snapshot id>` - both plausible
     from the data, both unresolvable - and the whole assessment was refused. A ref format is not
     something a model should have to guess, so the prompt lists the exact `(kind, ref)` pairs that
-    exist: the finding's evidence, its runs as `finding_id/scan_id`, each intel source of its CVEs
-    as `source:VULNERABILITY_ID`, and the asset's observations.
+    exist: the finding's evidence, its runs as `finding_id/scan_id`, each citable intel source of
+    its CVEs as `source:VULNERABILITY_ID`, and the asset's observations. The intel sources come
+    from `CITABLE_INTEL_SOURCES`, the same tuple `_unresolved_citations` resolves, so this list
+    cannot drift from the validator again (item 152).
     """
     finding_id = str(finding["finding_id"])
     refs: list[dict[str, str]] = [
@@ -504,8 +513,9 @@ def _citable_refs(
             {"kind": "intel", "ref": f"{row['source']}:{vulnerability_id}"}
             for row in connection.execute(
                 "SELECT DISTINCT source FROM vulnerability_current"
-                " WHERE vulnerability_id = %s AND NOT withdrawn ORDER BY source",
-                (str(vulnerability_id),),
+                " WHERE vulnerability_id = %s AND NOT withdrawn AND source = ANY(%s)"
+                " ORDER BY source",
+                (str(vulnerability_id), list(CITABLE_INTEL_SOURCES)),
             ).fetchall()
         )
     refs.extend(
@@ -1084,7 +1094,7 @@ class SeverityAssessor:
                 )
             elif kind == "intel":
                 source, _, vulnerability_id = ref.partition(":")
-                exists = bool(source in _KNOWN_INTEL_SOURCES and vulnerability_id) and self._row(
+                exists = bool(source in CITABLE_INTEL_SOURCES and vulnerability_id) and self._row(
                     "SELECT 1 FROM vulnerability_current"
                     " WHERE vulnerability_id = %s AND source = %s AND NOT withdrawn",
                     (vulnerability_id, source),

@@ -33,6 +33,7 @@ from aegis.m04_model.usage import ModelUsage, PostgresUsageSink
 from aegis.m20_vuln import severity
 from aegis.m20_vuln.findings import FindingsEngine
 from aegis.m20_vuln.matching import Matcher
+from aegis.m27_ingestion.ids import uuid7
 from tests import g16c_support as fixtures
 from tests import severity_support as support
 from tests.db_support import requires_postgres
@@ -342,3 +343,52 @@ def test_every_citable_ref_the_prompt_offers_resolves(database: str) -> None:
         prompt = severity._prompt_inputs(context)
     assert '"citable_refs": [' in prompt
     assert "Cite only entries of `citable_refs`" in prompt
+
+
+def test_a_distro_revision_is_never_offered_as_a_citable_ref(database: str) -> None:
+    """Item 152: the prompt and the validator share one intel-source definition.
+
+    `vulnerability_current` carries distro rows as well, and they used to be listed in
+    `citable_refs` (alphabetically first), so the model copied `distro:CVE-…` exactly as the prompt
+    instructed and `_unresolved_citations` - which resolves only `CITABLE_INTEL_SOURCES` - refused
+    the whole answer. On the demo's full intel corpus every one of the 78 OUTPUT_INVALID answers
+    named `intel:distro:CVE-…`. The validator is not widened: the ref is no longer offered, and a
+    distro ref the prompt never offers still does not resolve.
+    """
+    with connect(database) as connection:
+        finding = support.findings_by_cve(connection)[CVE]
+        finding_id = str(finding["finding_id"])
+        snapshot_id = str(uuid7())
+        connection.execute(
+            "INSERT INTO intel_snapshot (snapshot_id, feed, version, snapshot_at, record_count,"
+            " source_uri, content_sha256) VALUES (%s, 'distro', 'ubuntu-jammy-test', now(), 1,"
+            " 'fixture', %s)",
+            (snapshot_id, "e" * 64),
+        )
+        connection.execute(
+            "INSERT INTO vulnerability_revision (vuln_rev_id, vulnerability_id, source,"
+            " snapshot_id, affected, withdrawn, content_hash)"
+            " VALUES (%s, %s, 'distro', %s, %s, false, %s)",
+            (
+                str(uuid7()),
+                CVE,
+                snapshot_id,
+                json.dumps(
+                    {
+                        "distro": {"id": "ubuntu", "release": "jammy", "codename": "22.04"},
+                        "packages": {"apache2": {"fixed": "2.4.41-4ubuntu3.15"}},
+                    }
+                ),
+                "f" * 64,
+            ),
+        )
+        assessor = severity.SeverityAssessor(connection)
+        context = assessor.context(finding_id, trigger="scan")
+        refs = {(entry["kind"], entry["ref"]) for entry in context.citable}
+        assert ("intel", f"distro:{CVE}") not in refs
+        assert any(kind == "intel" and ref.startswith("nvd:") for kind, ref in refs)
+        for entry in context.citable:
+            assert assessor._unresolved_citations(finding_id, {"source_refs": [entry]}) == [], entry
+        assert assessor._unresolved_citations(
+            finding_id, {"source_refs": [{"kind": "intel", "ref": f"distro:{CVE}"}]}
+        ) == [f"intel:distro:{CVE}"], "the validator must never accept a ref it cannot resolve"
