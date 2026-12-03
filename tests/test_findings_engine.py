@@ -33,6 +33,7 @@ from aegis.m20_vuln.matching import Matcher
 from tests import g16c_support as fixtures
 from tests.db_support import requires_postgres
 from tests.m23_support import CAMPAIGN_ID, connect, ingest, pipeline_database
+from tests.support_ingestion import asset, observation, relationship
 
 pytestmark = requires_postgres
 
@@ -625,3 +626,81 @@ def test_raising_assesses_with_the_model_when_one_is_configured(
         assert record["source_refs"][0]["kind"] == "intel"
     assert second.assessments_created == 0
     assert len(fake.calls) == 3
+
+
+def test_a_named_product_belongs_to_its_application_not_the_shared_edge() -> None:
+    """Item 137: two vhosts behind one CDN address keep separate products and finding sets.
+
+    A named probe writes `service.product` on the application of that name; writing it on the
+    shared `service:<edge-ip>:<port>` merged jenkins/tomcat/httpd and attached every CVE to the
+    edge. The matcher is subject-agnostic, so the same run must decide each application on its own
+    product; the service gets no product and no finding.
+    """
+    service = "service:172.67.197.23:443/tcp"
+    app_httpd = "app:https://a.example:443"
+    app_tomcat = "app:https://b.example:443"
+    with pipeline_database(jobs=1) as (dsn, jobs):
+        with connect(dsn) as connection:
+            fixtures.seed_intel(dsn)
+        receipt = ingest(
+            dsn,
+            jobs[0],
+            assets=[
+                asset(service, "service"),
+                asset("dns:a.example", "domain"),
+                asset("dns:b.example", "domain"),
+                asset(app_httpd, "application", discovered_from=(service, "dns:a.example")),
+                asset(app_tomcat, "application", discovered_from=(service, "dns:b.example")),
+            ],
+            observations=[
+                observation(
+                    service, "net.port_state", "open", evidence_refs=[{"local_ref": "raw"}]
+                ),
+                observation(
+                    app_httpd,
+                    "service.product",
+                    {"product": "Apache httpd", "version": "2.4.49", "cpe": fixtures.APACHE_CPE},
+                    evidence_refs=[{"local_ref": "raw"}],
+                ),
+                observation(
+                    app_tomcat,
+                    "service.product",
+                    {
+                        "product": "Apache Tomcat",
+                        "version": "8.5.19",
+                        "cpe": "cpe:2.3:a:apache:tomcat:8.5.19:*:*:*:*:*:*:*",
+                    },
+                    evidence_refs=[{"local_ref": "raw"}],
+                ),
+                observation(
+                    app_httpd,
+                    "http.technology",
+                    ["apache http server:2.4.49"],
+                    evidence_refs=[{"local_ref": "raw"}],
+                ),
+                observation(
+                    app_tomcat,
+                    "http.technology",
+                    ["tomcat:8.5.19"],
+                    evidence_refs=[{"local_ref": "raw"}],
+                ),
+            ],
+            relationships=[
+                relationship("SERVES", service, app_httpd),
+                relationship("SERVES", service, app_tomcat),
+            ],
+            coverage=[service],
+        )
+        assert receipt.accepted and not receipt.quarantined, receipt
+        with connect(dsn) as connection:
+            Matcher(connection).run()
+            FindingsEngine(connection).run(campaign_id=CAMPAIGN_ID, assess=False)
+            rows = _findings(connection)
+
+    by_asset: dict[str, set[str]] = {}
+    for row in rows:
+        by_asset.setdefault(str(row["canonical_key"]), set()).update(row["vulnerability_ids"])
+    assert set(by_asset) == {app_httpd, app_tomcat}
+    assert "CVE-2021-41773" in by_asset[app_httpd]
+    assert "CVE-2020-1938" in by_asset[app_tomcat]
+    assert service not in by_asset

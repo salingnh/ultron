@@ -275,14 +275,11 @@ def test_httpx_and_tlsx_mint_the_same_application_key_for_a_name(tmp_path: Path)
     app_key = f"app:https://{HOST}:443"
     assert [item["canonical_key"] for item in http["assets"]] == [app_key]
     assert http["assets"][0]["discovered_from"] == [SERVICE, NAME]
-    # The application's http.* observations are on the named endpoint; service.product is still
-    # the service-level claim (the server product behind the vhost).
-    assert {item["subject"] for item in http["observations"]} == {app_key, SERVICE}
-    assert all(
-        item["subject"] == app_key
-        for item in http["observations"]
-        if item["predicate"].startswith("http.")
-    )
+    # Every observation of a named probe is on the named application - including the product:
+    # a shared edge service must not merge the products of the vhosts behind it.
+    assert {item["subject"] for item in http["observations"]} == {app_key}
+    product = next(item for item in http["observations"] if item["predicate"] == "service.product")
+    assert product["value"]["product"] == "nginx"
 
     tls_dir = tmp_path / "tlsx"
     tls_dir.mkdir()

@@ -28,7 +28,9 @@ Mapping (the manifest's `emits` block):
     entries, each `<name>` or `<name>:<version>` with the name lowercased and the version
     normalised), `tls.certificate` (`{subject_cn, sans[], issuer, not_before, not_after, sha256}`)
     on the application;
-  * `service.product` (`{product, version, cpe, observed_on}`) on the service, from the sources the
+  * `service.product` (`{product, version, cpe, observed_on}`) - on the service for an address
+    target, on the application for a named target (the shared edge service must not merge vhosts),
+    from the sources the
     response actually gives, in this order: a CPE the tool produced *with a concrete version*; the
     tool's own versionless CPE (`apache:tomcat:*`, from its fingerprint) filled with a version the
     response prints (page body or title, `Apache Tomcat/9.0.30`, or the header `X-Jenkins: 2.138`);
@@ -42,7 +44,8 @@ Item 98: httpx probes each application on `/` and on one deliberately missing pa
 per-job `/aegis-nonexistent-<token>` list into `/in/paths.txt`), so this output can carry two
 records per application. The application's http.* observations come from the base `/` response
 only - the forced 404 never overwrites the real page - while `service.product` is read from the
-base page first and from the missing-path page as a fallback (a stack such as Spring prints
+base page first and from the missing-path page as a fallback (its subject is the application for a
+named target, the service for an address target) (a stack such as Spring prints
 `Apache Tomcat/8.5.77` only on a 404). The product observation's `observed_on` records which
 response disclosed it (`base` or `missing_path`), so the single service-level claim says where it
 came from; both responses stay in the raw evidence file.
@@ -178,8 +181,13 @@ def parse(output_dir: Path, task: dict[str, Any], evidence: list[dict[str, Any]]
         _emit_response_observations(observations, application_key, base_record, base_line)
         product = _service_product(records_here, base_record)
         if product is not None:
+            # Item 137: a product read through a virtual host belongs to the named application,
+            # not to the shared edge service. One CDN address fronts many vhosts, so a service
+            # subject would merge their products and attach every CVE to the edge; the address
+            # target keeps the service subject because there the probe really is the service.
+            subject = application_key if isinstance(virtual_host, str) else service_key
             observations.append(
-                _observation(service_key, "service.product", product, PRODUCT_CONFIDENCE)
+                _observation(subject, "service.product", product, PRODUCT_CONFIDENCE)
             )
     return {
         "assets": applications,

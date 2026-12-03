@@ -11,7 +11,7 @@ predicates:
   net.asn:               {value_type: object,   subject_kinds: [ip], description: "{asn, org, cidr}", graph: true}
   net.cdn:               {value_type: object,   subject_kinds: [ip, domain], description: "{provider, kind: cdn|waf|cloud}", graph: true}
   service.protocol:      {value_type: string,   subject_kinds: [service]}
-  service.product:       {value_type: object,   subject_kinds: [service], description: "{product, version, cpe}", graph: true}
+  service.product:       {value_type: object,   subject_kinds: [service, application], description: "{product, version, cpe}", graph: true}
   service.banner:        {value_type: string,   subject_kinds: [service]}
   tls.certificate:       {value_type: object,   subject_kinds: [service, application], description: "{subject_cn, sans[], issuer, not_before, not_after, sha256}", graph: true}
   tls.server:            {value_type: object,   subject_kinds: [service, application], description: "{tls_version, cipher} - tham số phiên TLS server chọn; chứng chỉ ở tls.certificate"}
