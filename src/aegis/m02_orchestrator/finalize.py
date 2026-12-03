@@ -437,6 +437,7 @@ def finalize(
     campaign_id: str,
     proposed: str,
     *,
+    assess: bool = True,
     model: ModelClient | None = None,
     provider: str | None = None,
     model_name: str | None = None,
@@ -449,6 +450,10 @@ def finalize(
     because it already says why the campaign stopped - including the jobs that were still unfinished
     or failed (item 133). The `model` triple is the deployment's severity model; it is `None` for a
     scripted deployment, where every assessment is UNRATED with a reason.
+
+    `assess=False` is item 151: the verdict and finding production are bounded and stay in this
+    activity, while severity is drained afterwards in bounded `assess_severity_batch` activities.
+    The default keeps direct callers (the M20 CLI and the tests) assessing in one pass.
     """
     incomplete = incomplete_jobs(connection, campaign_id)
     truncated = context_limitations(connection, campaign_id)
@@ -456,7 +461,12 @@ def finalize(
     codes = _limitation_codes(incomplete, truncated)
     matches, retractions, error = run_matcher(connection, campaign_id)
     findings, findings_error = run_findings(
-        connection, campaign_id, model=model, provider=provider, model_name=model_name
+        connection,
+        campaign_id,
+        assess=assess,
+        model=model,
+        provider=provider,
+        model_name=model_name,
     )
     notes = _notes(incomplete, codes, error, truncated, findings_error, gaps)
     reason = proposed

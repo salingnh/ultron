@@ -29,11 +29,13 @@ from .types import (
     DispatchPlan,
     FinalCampaign,
     IncrementalFindings,
+    SeverityBatch,
 )
 
 __all__ = [
     "ACTIVITIES",
     "INCREMENTAL_FINDINGS_FAILED",
+    "assess_severity_batch",
     "cancel_jobs",
     "configure",
     "dispatch_ready",
@@ -119,7 +121,7 @@ async def finish_campaign(campaign_id: str, action: str, reason: str) -> bool:
 
 
 @activity.defn(name="finalize_campaign")
-async def finalize_campaign(campaign_id: str, proposed: str) -> FinalCampaign:
+async def finalize_campaign(campaign_id: str, proposed: str, assess: bool = True) -> FinalCampaign:
     """The chain's last step: match the campaign's products, raise their findings, verify coverage.
 
     Runs on one M20 connection (`dict_row`, autocommit, `search_path`), which is what the matcher
@@ -134,6 +136,10 @@ async def finalize_campaign(campaign_id: str, proposed: str) -> FinalCampaign:
     same pattern as `run_intel_sync`. Calling `asyncio.run` directly on the activity's event loop
     would raise `asyncio.run() cannot be called from a running event loop` and the campaign would
     end `findings_failed` with every finding unwritten.
+
+    Item 151: `assess=False` makes this the bounded verdict step only. Severity assessment is a
+    sequence of `assess_severity_batch` activities, because 100+ sequential model calls do not fit
+    one activity and a timed-out `asyncio.to_thread` keeps running beside its retry.
     """
     from aegis.m20_vuln import severity
     from aegis.m20_vuln.matching import connect as matcher_connect
@@ -152,6 +158,7 @@ async def finalize_campaign(campaign_id: str, proposed: str) -> FinalCampaign:
                 connection,
                 campaign_id,
                 proposed,
+                assess=assess,
                 model=model,
                 provider=provider,
                 model_name=model_name,
@@ -160,6 +167,56 @@ async def finalize_campaign(campaign_id: str, proposed: str) -> FinalCampaign:
             connection.close()
 
     return await asyncio.to_thread(_finalize)
+
+
+#: Item 151: findings one `assess_severity_batch` activity may assess. At the measured p95 of 62 s
+#: per call a full batch is ~3 minutes; even four worst-case 120 s calls stay under the activity's
+#: start-to-close timeout, so a timeout is an anomaly, not the normal path.
+SEVERITY_BATCH_SIZE = 3
+
+
+@activity.defn(name="assess_severity_batch")
+async def assess_severity_batch(
+    campaign_id: str, limit: int = SEVERITY_BATCH_SIZE
+) -> SeverityBatch:
+    """Assess at most `limit` pending findings of a campaign (item 151).
+
+    Runs in the activity's own event loop, not `asyncio.to_thread`: a Temporal timeout cancels the
+    coroutine, and the assessment loop observes it between findings instead of continuing to spend
+    the campaign's budget beside the retry. The in-flight model call is cancelled too (its
+    `agent_session` row is closed FAILED); a retried batch re-reads the queue and skips every
+    revision that already has a record, which is the resume. The queue is ordered KEV, CVSS, EPSS,
+    so a finite budget rates the most urgent findings first; each assessment re-reads `model_usage`
+    and refuses once the campaign cap is spent, so a batch can overshoot by at most one call.
+    """
+    from aegis.m20_vuln import severity
+    from aegis.m20_vuln.matching import connect as matcher_connect
+
+    dsn = _dsn_or_env()
+    client = severity.model_from_env(dsn)
+    model, provider, model_name = (None, None, None) if client is None else client
+    connection = matcher_connect(dsn)
+    try:
+        report = await severity.assess_pending_batch(
+            connection,
+            campaign_id=campaign_id,
+            limit=limit,
+            model=model,
+            provider=provider,
+            model_name=model_name,
+            heartbeat=activity.heartbeat,
+        )
+        remaining = len(severity.pending_findings(connection, campaign_id=campaign_id))
+    finally:
+        connection.close()
+    return SeverityBatch(
+        candidates=report.candidates,
+        assessed=report.assessed,
+        created=report.created,
+        unrated=report.unrated,
+        model_calls=report.model_calls,
+        remaining=remaining,
+    )
 
 
 @activity.defn(name="produce_findings")
@@ -277,5 +334,6 @@ ACTIVITIES: list[Callable[..., Any]] = [
     cancel_jobs,
     finalize_campaign,
     finish_campaign,
+    assess_severity_batch,
     produce_findings,
 ]

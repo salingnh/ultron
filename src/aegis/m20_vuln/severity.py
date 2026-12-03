@@ -74,6 +74,7 @@ __all__ = [
     "answer_shape",
     "assess_findings",
     "assess_pending",
+    "assess_pending_batch",
     "input_revision",
     "model_from_env",
     "pending_findings",
@@ -891,7 +892,16 @@ class SeverityAssessor:
                 return self._store(
                     context, record, kind="rule", session_id=session_id, model_name=None
                 )
-            return await self._call_model(session, context, finding_id, trigger, session_id)
+            try:
+                return await self._call_model(session, context, finding_id, trigger, session_id)
+            except asyncio.CancelledError:
+                # Item 151: a cancelled activity (timeout, worker shutdown) must not leave the
+                # committed session RUNNING. The call's result is discarded by the cancellation
+                # and the caller's transaction rolls back, so the retry re-assesses this finding;
+                # the row still says a paid attempt was interrupted (its usage row, when the
+                # provider answered before the cancel, stays the record of that spend).
+                self._finish_session(session, session_id, "FAILED", "INTERNAL_ERROR")
+                raise
 
     async def _call_model(
         self,
@@ -1320,31 +1330,38 @@ def _epoch(value: object) -> float:
 
 def _signals(
     conn: psycopg.Connection[Any], vulnerability_ids: Sequence[str]
-) -> dict[str, tuple[bool, float | None]]:
-    """KEV listing and EPSS score per CVE, for *ordering* the queue only.
+) -> dict[str, tuple[bool, float | None, float | None]]:
+    """KEV listing, CVSS base score and EPSS score per CVE, for *ordering* the queue only.
 
     Nothing here enters the prompt inputs or the result: `_intel_inputs` reads the same rows for
     the assessment itself. Ordering decides who spends a finite budget first, not what the model
-    says - a KEV finding is not "more severe" until the model says so.
+    says - a KEV finding is not "more severe" until the model says so. Item 151 orders KEV first,
+    then the NVD CVSS base score (the vendor's own urgency), then EPSS (exploit likelihood).
     """
     if not vulnerability_ids:
         return {}
     rows = conn.execute(
-        "SELECT vulnerability_id, source, kev, epss FROM vulnerability_current"
+        "SELECT vulnerability_id, source, kev, epss, cvss FROM vulnerability_current"
         " WHERE vulnerability_id = ANY(%s) AND NOT withdrawn",
         (list(vulnerability_ids),),
     ).fetchall()
     collected: dict[str, list[Any]] = {}
     for row in rows:
-        entry = collected.setdefault(str(row["vulnerability_id"]), [False, None])
-        if str(row["source"]) == "kev" and row["kev"] is not None:
+        entry = collected.setdefault(str(row["vulnerability_id"]), [False, None, None])
+        source = str(row["source"])
+        if source == "kev" and row["kev"] is not None:
             entry[0] = True
-        if str(row["source"]) == "epss":
+        if source == "nvd":
+            payload = row["cvss"] if isinstance(row["cvss"], dict) else {}
+            base = payload.get("base_score")
+            if isinstance(base, (int, float)):
+                entry[1] = max(entry[1] or 0.0, float(base))
+        if source == "epss":
             payload = row["epss"] if isinstance(row["epss"], dict) else {}
             score = payload.get("score")
             if isinstance(score, (int, float)):
-                entry[1] = max(entry[1] or 0.0, float(score))
-    return {key: (bool(value[0]), value[1]) for key, value in collected.items()}
+                entry[2] = max(entry[2] or 0.0, float(score))
+    return {key: (bool(value[0]), value[1], value[2]) for key, value in collected.items()}
 
 
 @dataclass(frozen=True, slots=True)
@@ -1357,6 +1374,8 @@ class PendingFinding:
     epss_score: float | None
     last_seen: Any
     input_revision: int
+    #: Item 151: NVD CVSS base score, the second ordering key after KEV. Never a result.
+    cvss_score: float | None = None
 
 
 @dataclass
@@ -1425,9 +1444,12 @@ def pending_findings(
             continue
         kev_listed = False
         epss_score: float | None = None
+        cvss_score: float | None = None
         for cve in row["vulnerability_ids"] or ():
-            listed, score = signals.get(str(cve), (False, None))
+            listed, cvss, score = signals.get(str(cve), (False, None, None))
             kev_listed = kev_listed or listed
+            if cvss is not None:
+                cvss_score = cvss if cvss_score is None else max(cvss_score, cvss)
             if score is not None:
                 epss_score = score if epss_score is None else max(epss_score, score)
         pending.append(
@@ -1438,11 +1460,13 @@ def pending_findings(
                 epss_score=epss_score,
                 last_seen=row["last_seen"],
                 input_revision=revision,
+                cvss_score=cvss_score,
             )
         )
     pending.sort(
         key=lambda item: (
             0 if item.kev_listed else 1,
+            -(item.cvss_score or 0.0),
             -(item.epss_score or 0.0),
             -_epoch(item.last_seen),
             item.finding_id,
@@ -1498,6 +1522,73 @@ def assess_pending(
                 "input_revision": outcome.record.get("input_revision", item.input_revision),
             }
         )
+    return report
+
+
+async def assess_pending_batch(
+    connection: psycopg.Connection[Any],
+    *,
+    campaign_id: str | None = None,
+    limit: int,
+    trigger: str = "scan",
+    model: ModelClient | None = None,
+    provider: str | None = None,
+    model_name: str | None = None,
+    prompt_version: str = PROMPT_VERSION,
+    trace_id: str | None = None,
+    heartbeat: Callable[[], None] | None = None,
+) -> QueueReport:
+    """Assess at most `limit` pending findings in the caller's event loop (item 151).
+
+    The synchronous `assess_pending` runs each assessment with `asyncio.run` inside a worker thread
+    (`asyncio.to_thread` in the finalize activity). Temporal cancels the *coroutine* when an
+    activity times out, but a thread cannot be cancelled: the old attempt kept calling the model
+    beside its retry. This coroutine keeps every assessment on the activity's own loop, so a
+    cancellation is observed at the next await - between findings, or inside the one model call in
+    flight (whose `agent_session` row is then closed FAILED, never left RUNNING).
+
+    Each finding is still one transaction with its own `FOR UPDATE` lock and its own committed
+    `agent_session` row; the batch only bounds how many calls one activity may make. `heartbeat`
+    is called after each finding (the Temporal activity passes `activity.heartbeat`), so a worker
+    crash is detected and the retried batch re-reads the queue - every stored revision is skipped
+    by the same dedup key, which is the resume.
+    """
+    assessor = SeverityAssessor(
+        connection,
+        model=model,
+        provider=provider,
+        model_name=model_name,
+        prompt_version=prompt_version,
+        trace_id=trace_id,
+    )
+    pending = pending_findings(connection, campaign_id=campaign_id)
+    batch = pending[: max(0, limit)]
+    report = QueueReport(candidates=len(batch))
+    for item in batch:
+        with connection.transaction():
+            outcome = await assessor.assess(
+                item.finding_id, trigger=trigger, campaign_id=campaign_id
+            )
+        report.assessed += 1
+        if outcome.created:
+            report.created += 1
+        if outcome.severity == "UNRATED":
+            report.unrated += 1
+        if outcome.model_called:
+            report.model_calls += 1
+        report.findings.append(
+            {
+                "finding_id": item.finding_id,
+                "severity": outcome.severity,
+                "created": outcome.created,
+                "kev": item.kev_listed,
+                "cvss": item.cvss_score,
+                "epss": item.epss_score,
+                "input_revision": outcome.record.get("input_revision", item.input_revision),
+            }
+        )
+        if heartbeat is not None:
+            heartbeat()
     return report
 
 
