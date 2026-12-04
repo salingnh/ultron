@@ -183,3 +183,29 @@ def test_the_published_schema_is_still_a_valid_json_schema(capability: str) -> N
     # A tightened maximum is still readable JSON and keeps the contract's other constraints.
     assert json.dumps(tool.input_schema)
     assert _input_properties(tool)["concurrency"]["minimum"] == 1
+
+
+def test_the_campaign_connection_cap_bounds_the_published_concurrency() -> None:
+    """Item 169: the RoE's per-host connection cap is part of the published bound.
+
+    naabu `concurrency: 4` against a 2-connection RoE made the broker deny instead of pace; a model
+    that reads the schema must see 2, and M05 refuses 4 with the allowed maximum.
+    """
+    from aegis.m05_registry.mcp.campaign import InMemoryCampaignPolicies
+
+    service = make_service()
+    service.policies = InMemoryCampaignPolicies({}, {}, connection_caps={CAMPAIGN_ID: 2})
+    assert _input_properties(_tools(service)[DISCOVER])["concurrency"]["maximum"] == 2
+    # min(contract, manifest, campaign): a looser campaign cap never exceeds the manifest's 4.
+    service.policies = InMemoryCampaignPolicies({}, {}, connection_caps={CAMPAIGN_ID: 100})
+    assert _input_properties(_tools(service)[DISCOVER])["concurrency"]["maximum"] == 4
+
+
+def test_the_campaign_packet_cap_bounds_the_published_packet_rate() -> None:
+    from aegis.m05_registry.mcp.campaign import InMemoryCampaignPolicies
+
+    service = make_service()
+    service.policies = InMemoryCampaignPolicies({}, {}, packet_caps={CAMPAIGN_ID: 100})
+    assert _input_properties(_tools(service)[DISCOVER])["packets_per_second"]["maximum"] == 100
+    service.policies = InMemoryCampaignPolicies({}, {}, packet_caps={CAMPAIGN_ID: 100000})
+    assert _input_properties(_tools(service)[DISCOVER])["packets_per_second"]["maximum"] == 10000

@@ -108,3 +108,28 @@ def test_job_layout_sets_input_modes_independent_of_umask(tmp_path: Path) -> Non
     assert stat.S_IMODE(layout.input.stat().st_mode) == 0o755
     assert stat.S_IMODE((layout.input / "targets.txt").stat().st_mode) == 0o644
     assert stat.S_IMODE((layout.input / "ports.txt").stat().st_mode) == 0o644
+
+
+def test_ipv6_targets_are_staged_only_when_the_deployment_has_a_route(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """Item 169: no IPv6 route -> no IPv6 attempts; the coverage reports them unavailable."""
+    targets = ["ip:104.21.92.182", "ip:2606:4700:3030::ac43:c517"]
+    monkeypatch.setenv("AEGIS_M06_IPV6", "off")
+    _write(tmp_path, {"targets": targets})
+    assert (tmp_path / "targets.txt").read_text(encoding="utf-8") == "104.21.92.182\n"
+
+    monkeypatch.setenv("AEGIS_M06_IPV6", "on")
+    _write(tmp_path, {"targets": targets})
+    assert (tmp_path / "targets.txt").read_text(encoding="utf-8") == (
+        "104.21.92.182\n2606:4700:3030::ac43:c517\n"
+    )
+
+    # A service key is skipped the same way (`host_port` target rendering).
+    monkeypatch.setenv("AEGIS_M06_IPV6", "off")
+    _write(
+        tmp_path,
+        {"targets": ["service:[2606:4700:3030::ac43:c517]:443/tcp"]},
+        manifest_name="manifest.httpx.yaml",
+    )
+    assert (tmp_path / "targets.txt").read_text(encoding="utf-8") == "\n"

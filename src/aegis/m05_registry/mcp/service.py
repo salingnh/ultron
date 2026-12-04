@@ -140,7 +140,12 @@ class McpToolService:
 
     # --- tools/list -------------------------------------------------------------------------
     def tool_specs(
-        self, denied: frozenset[str], *, rate_cap: float | None = None
+        self,
+        denied: frozenset[str],
+        *,
+        rate_cap: float | None = None,
+        connection_cap: int | None = None,
+        packet_cap: float | None = None,
     ) -> list[ToolSpec]:
         """What this campaign may see: served capabilities minus its denylist, plus graph.*."""
         specs: list[ToolSpec] = []
@@ -162,7 +167,13 @@ class McpToolService:
                 }
             )
             input_schema: Mapping[str, Any] = schemas.capability_request_schema(path).schema
-            maximums = self._input_maximums(admitted, capability, rate_cap=rate_cap)
+            maximums = self._input_maximums(
+                admitted,
+                capability,
+                rate_cap=rate_cap,
+                connection_cap=connection_cap,
+                packet_cap=packet_cap,
+            )
             if maximums:
                 # Item 134: the model-facing bound is the pinned manifest's (and the campaign's),
                 # never the contract's looser one; M05's acceptance check keeps the final word.
@@ -196,7 +207,12 @@ class McpToolService:
 
     @staticmethod
     def _input_maximums(
-        admitted: tuple[ManifestRecord, ...], capability: str, *, rate_cap: float | None
+        admitted: tuple[ManifestRecord, ...],
+        capability: str,
+        *,
+        rate_cap: float | None,
+        connection_cap: int | None = None,
+        packet_cap: float | None = None,
     ) -> dict[str, float]:
         """The tightest bound of each capped input across every provider of the capability.
 
@@ -213,6 +229,16 @@ class McpToolService:
                 maximums[name] = min(maximum, maximums.get(name, maximum))
         if rate_cap is not None:
             maximums["rate_limit"] = min(float(rate_cap), maximums.get("rate_limit", rate_cap))
+        # Item 169: the campaign's own connection/packet caps are part of the published bound, the
+        # same values M05 refuses above; the broker would otherwise deny instead of pacing.
+        if connection_cap is not None:
+            maximums["concurrency"] = min(
+                float(connection_cap), maximums.get("concurrency", connection_cap)
+            )
+        if packet_cap is not None:
+            maximums["packets_per_second"] = min(
+                float(packet_cap), maximums.get("packets_per_second", packet_cap)
+            )
         return maximums
 
     def list_tools(
@@ -233,6 +259,8 @@ class McpToolService:
             return self._list(
                 self.policies.capability_denylist(bound.campaign_id),
                 rate_cap=self.policies.rate_cap(bound.campaign_id),
+                connection_cap=self.policies.connection_cap(bound.campaign_id),
+                packet_cap=self.policies.packet_cap(bound.campaign_id),
             )
         meta_keys = () if request_meta is None else tuple(str(key) for key in request_meta)
         if not any(key.startswith(meta_contract.NAMESPACE) for key in meta_keys):
@@ -241,10 +269,17 @@ class McpToolService:
         return self._list(
             self.policies.capability_denylist(context.campaign_id),
             rate_cap=self.policies.rate_cap(context.campaign_id),
+            connection_cap=self.policies.connection_cap(context.campaign_id),
+            packet_cap=self.policies.packet_cap(context.campaign_id),
         )
 
     def _list(
-        self, denied: frozenset[str], *, rate_cap: float | None = None
+        self,
+        denied: frozenset[str],
+        *,
+        rate_cap: float | None = None,
+        connection_cap: int | None = None,
+        packet_cap: float | None = None,
     ) -> types.ListToolsResult:
         return types.ListToolsResult(
             tools=[
@@ -254,7 +289,12 @@ class McpToolService:
                     input_schema=dict(spec.input_schema),
                     output_schema=dict(spec.output_schema),
                 )
-                for spec in self.tool_specs(denied, rate_cap=rate_cap)
+                for spec in self.tool_specs(
+                    denied,
+                    rate_cap=rate_cap,
+                    connection_cap=connection_cap,
+                    packet_cap=packet_cap,
+                )
             ]
         )
 

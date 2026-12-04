@@ -34,9 +34,11 @@ from aegis.m05_registry.manifest import ManifestRecord
 __all__ = [
     "CampaignPolicy",
     "MANIFEST_INPUT_CAPS",
+    "CAMPAIGN_INPUT_CAPS",
     "MAX_CAMPAIGN_TARGET_ADDRESSES",
     "MAX_CAMPAIGN_TARGET_PREFIXES",
     "apply_rate_limit_from_cap",
+    "campaign_input_maximums",
     "check_campaign_address_budget",
     "check_campaign_caps",
     "manifest_input_maximums",
@@ -63,6 +65,16 @@ PROFILES = frozenset({"lab", "internet"})
 #: bound M05 would refuse and the two cannot drift. A manifest without the key leaves the input
 #: unconstrained beyond its contract schema.
 MANIFEST_INPUT_CAPS: Mapping[str, str] = {"concurrency": "maxConcurrency"}
+
+#: Capability inputs whose allowed maximum is the *campaign RoE's* rate limits (item 169):
+#: `input field -> rate_limits key`. A tool's own parallelism is a connection count, so it may not
+#: exceed the per-host connection cap the broker enforces; the packet rate is the RoE's own packet
+#: budget. `rate_limit` is handled by `apply_rate_limit_from_cap` / its own check because an
+#: omitted value is *derived* from the cap, not only refused above it.
+CAMPAIGN_INPUT_CAPS: Mapping[str, str] = {
+    "concurrency": "max_concurrent_connections_per_host",
+    "packets_per_second": "packets_per_second",
+}
 
 
 def network_profile(policy: Mapping[str, Any]) -> str:
@@ -204,6 +216,19 @@ def manifest_input_maximums(record: ManifestRecord) -> dict[str, int]:
     return maximums
 
 
+def campaign_input_maximums(policy: Mapping[str, Any]) -> dict[str, float]:
+    """The maximum of each campaign-capped input, from the RoE snapshot M05 signs against."""
+    rate_limits = policy.get("rate_limits")
+    if not isinstance(rate_limits, Mapping):
+        return {}
+    maximums: dict[str, float] = {}
+    for field_name, key in CAMPAIGN_INPUT_CAPS.items():
+        value = rate_limits.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            maximums[field_name] = float(value)
+    return maximums
+
+
 def tighten_input_maximums(
     schema: Mapping[str, Any], maximums: Mapping[str, float]
 ) -> dict[str, Any]:
@@ -340,6 +365,24 @@ def check_campaign_caps(
                 f"{field_name}_cap",
                 f"{field_name} {input_value} exceeds the pinned manifest cap; the allowed maximum "
                 f"is {maximum}",
+                field=f"/input/{field_name}",
+            )
+
+    # Item 169: the tool's own parallelism may not exceed the RoE's per-host connection cap (and
+    # its packet rate may not exceed the RoE's packet budget). The broker would otherwise refuse
+    # instead of pacing - a denied CONNECT the scanner reads as "closed". The refusal names the
+    # allowed maximum, and `tools/list` publishes the same tightened bound.
+    for field_name, campaign_maximum in campaign_input_maximums(document).items():
+        input_value = merged_input.get(field_name)
+        if (
+            isinstance(input_value, (int, float))
+            and not isinstance(input_value, bool)
+            and input_value > campaign_maximum
+        ):
+            raise M05Error.policy_denied(
+                f"{field_name}_cap",
+                f"{field_name} {input_value} exceeds the campaign RoE cap; the allowed maximum "
+                f"is {campaign_maximum:g}",
                 field=f"/input/{field_name}",
             )
 
