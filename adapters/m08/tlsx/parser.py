@@ -68,45 +68,165 @@ CIPHER = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
+#: The `dns:` name form `aegis-norm/1` mints (lowercase A-label, no trailing dot).
+_DOMAIN = re.compile(
+    r"^(?=.{1,253}$)([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9])?\.)*"
+    r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+)
+
+
 class ParserInputError(ValueError):
     """The output does not have the shape this pinned tool version writes."""
 
 
 def parse(output_dir: Path, task: dict[str, Any], evidence: list[dict[str, Any]]) -> dict[str, Any]:
-    """Map tlsx's JSONL to observations for the services it read a certificate from."""
-    targets = sorted({_service_key(value) for value in _input_targets(task)})
-    targets_set = set(targets)
+    """Map tlsx's JSONL to certificate/session observations of the endpoints it handshook.
+
+    An IP target keeps the service as the subject (every earlier run). A named target (item 137,
+    `input.hosts`) is the application endpoint the certificate is for: the observations land on
+    `app:https://<name>:<port>`, the same key httpx mints for that name+port, and the run declares
+    the application asset plus its SERVES edge from the service, so the graph carries the vhost
+    even when TLS runs before the HTTP probe.
+    """
+    wires = _target_wires(task)
+    services = sorted({service for service, _name in wires.values()})
     observations: list[dict[str, Any]] = []
+    assets: list[dict[str, Any]] = []
+    relationships: list[dict[str, Any]] = []
     claimed: set[str] = set()
     for line_number, record in _records(Path(output_dir)):
-        key = _record_key(record, line_number)
-        if key not in targets_set:
-            raise ParserInputError(
-                f"{RESULT_FILE}:{line_number} reports {key!r}, which this job did not target"
+        wire, service_key, virtual_host = _record_target(record, line_number, wires)
+        if virtual_host is None:
+            subject = service_key
+        else:
+            subject = _application_key(virtual_host, wire)
+            assets.append(
+                {
+                    "kind": "application",
+                    "canonical_key": subject,
+                    "discovered_from": [service_key, virtual_host],
+                    "confidence": CERTIFICATE_CONFIDENCE,
+                    "evidence_refs": [{"local_ref": RAW_REF}],
+                }
             )
-        if key in claimed:
-            # One handshake per endpoint: a second record for the same service means the tool ran
-            # with a different argv (several ports per line) or the file was concatenated.
+            relationships.append(
+                {
+                    "type": "SERVES",
+                    "from": service_key,
+                    "to": subject,
+                    "confidence": CERTIFICATE_CONFIDENCE,
+                    "evidence_refs": [{"local_ref": RAW_REF}],
+                }
+            )
+        if subject in claimed:
+            # One handshake per endpoint: a second record for the same service/app means the tool
+            # ran with a different argv (several ports per line) or the file was concatenated.
             raise ParserInputError(
-                f"{RESULT_FILE}:{line_number} reports {key!r} a second time; the pinned argv "
+                f"{RESULT_FILE}:{line_number} reports {subject!r} a second time; the pinned argv "
                 "probes each target once"
             )
-        claimed.add(key)
+        claimed.add(subject)
         observations.append(
             _observation(
-                key, "tls.certificate", _certificate(record, line_number), CERTIFICATE_CONFIDENCE
+                subject,
+                "tls.certificate",
+                _certificate(record, line_number),
+                CERTIFICATE_CONFIDENCE,
             )
         )
         observations.append(
-            _observation(key, "tls.server", _session(record, line_number), SERVER_CONFIDENCE)
+            _observation(subject, "tls.server", _session(record, line_number), SERVER_CONFIDENCE)
         )
     return {
-        "assets": [],
+        "assets": assets,
         "observations": observations,
-        "relationships": [],
+        "relationships": relationships,
         "findings": [],
-        "coverage_subjects": targets,
+        "coverage_subjects": services,
     }
+
+
+def _target_wires(task: dict[str, Any]) -> dict[str, tuple[str, str | None]]:
+    """`host:port` the job wrote to targets.txt -> (service key, `dns:` name or None)."""
+    wires: dict[str, tuple[str, str | None]] = {}
+    for value in _input_targets(task):
+        service_key = _service_key(value)
+        wires[_service_host_port(service_key)] = (service_key, None)
+    raw_hosts = (task.get("input") or {}).get("hosts")
+    if raw_hosts is None:
+        return wires
+    if not isinstance(raw_hosts, list) or not all(isinstance(row, dict) for row in raw_hosts):
+        raise ParserInputError("the approved task carries a malformed input.hosts")
+    for row in raw_hosts:
+        service = str(row.get("service") or "")
+        name = str(row.get("name") or "").strip().lower().rstrip(".")
+        match = re.fullmatch(r"service:(?P<address>.+):(?P<port>[0-9]{1,5})/tcp", service)
+        if match is None or not name.startswith("dns:"):
+            raise ParserInputError("input.hosts has an entry that is not (service key, dns name)")
+        service_key = _service_key(service)
+        wires[f"{name[len('dns:') :]}:{int(match.group('port'))}"] = (service_key, name)
+    return wires
+
+
+def _record_target(
+    record: dict[str, Any],
+    line_number: int,
+    wires: dict[str, tuple[str, str | None]],
+) -> tuple[str, str, str | None]:
+    """The (wire value, service key, virtual host) a record proves, from tlsx's own `host`/`port`.
+
+    tlsx echoes the input host in `host` (the name for a virtual-host target, the address for an
+    IP target) and the resolved address in `ip`; the input host is the identity the job signed,
+    so it - not `ip` - selects the target. The broker already refused an answer outside the signed
+    addresses, so `ip` never widens anything here.
+    """
+    raw_host = record.get("host")
+    if not isinstance(raw_host, str) or not raw_host.strip():
+        raise ParserInputError(f"{RESULT_FILE}:{line_number} has no host")
+    raw_ip = record.get("ip")
+    if not isinstance(raw_ip, str) or not raw_ip.strip():
+        raise ParserInputError(f"{RESULT_FILE}:{line_number} has no ip")
+    # `ip` is what tlsx connected to (for a name target: a resolved address, possibly the broker's
+    # proxy address); it must be a valid address, but it is not the identity the job signed.
+    _canonical_address(raw_ip, line_number)
+    port = _port(record.get("port"), line_number)
+    host = _host(raw_host.strip(), line_number)
+    wire = f"{host}:{port}"
+    found = wires.get(wire)
+    if found is None:
+        raise ParserInputError(
+            f"{RESULT_FILE}:{line_number} reports {wire!r}, which this job did not target"
+        )
+    service_key, virtual_host = found
+    return wire, service_key, virtual_host
+
+
+def _application_key(virtual_host: str, wire: str) -> str:
+    """`app:https://<name>:<port>` - the key httpx mints for the same named endpoint."""
+    host = wire.rpartition(":")[0]
+    port = int(wire.rpartition(":")[2])
+    return f"app:https://{host}:{port}"
+
+
+def _host(value: str, line_number: int) -> str:
+    """An IP or a DNS name in `aegis-norm/1` form."""
+    text = value.strip().lower().rstrip(".")
+    try:
+        return _canonical_address(text, line_number)
+    except ParserInputError:
+        pass
+    if _DOMAIN.fullmatch(text) is None:
+        raise ParserInputError(
+            f"{RESULT_FILE}:{line_number} host {value!r} is neither an IP nor a DNS name"
+        )
+    return text
+
+
+def _service_host_port(service_key: str) -> str:
+    body = service_key[len("service:") :]
+    host, _, tail = body.rpartition(":")
+    port = tail.partition("/")[0]
+    return f"{host}:{port}"
 
 
 def _observation(subject: str, predicate: str, value: Any, confidence: float) -> dict[str, Any]:

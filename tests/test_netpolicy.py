@@ -99,7 +99,13 @@ def test_target_binding_allows_only_resolved_targets() -> None:
     assert decide(policy, "a.example", 8080, resolver=outside).reason is Reason.NOT_BOUND_TO_JOB
 
 
-def test_foreign_answer_for_a_bound_name_is_refused() -> None:
+def test_a_bound_name_pins_a_signed_answer_and_ignores_unsigned_ones() -> None:
+    """Item 137: a dual-stack name is usable when one answer is signed.
+
+    Safety stays all-or-nothing over every answer (see the deny tests); being outside the job's
+    signed target set is not unsafe, it is just not something this job may dial: the broker pins
+    the first signed answer and the audit counts the unsigned ones it ignored.
+    """
     policy = JobEgressPolicy(
         job_id="job-1",
         target_ips=(ipaddress.ip_network("10.1.2.3/32"),),
@@ -107,7 +113,73 @@ def test_foreign_answer_for_a_bound_name_is_refused() -> None:
         dns_names=("a.example",),
     )
     resolver = StubResolver({"a.example": ["10.1.2.3", "10.9.9.9"]})
-    assert decide(policy, "a.example", 8080, resolver=resolver).reason is Reason.NOT_BOUND_TO_JOB
+    decision = decide(policy, "a.example", 8080, resolver=resolver)
+    assert decision.allowed
+    assert decision.pinned == "10.1.2.3"
+    assert decision.ignored == 1
+    assert decision.as_audit()["ignored"] == 1
+    assert decision.as_audit()["pinned"] == "10.1.2.3"
+    # The same answer with the signed address second still pins the signed one.
+    reordered = StubResolver({"a.example": ["10.9.9.9", "10.1.2.3"]})
+    assert decide(policy, "a.example", 8080, resolver=reordered).pinned == "10.1.2.3"
+    # Only unsigned answers: nothing this job may dial.
+    outside = StubResolver({"a.example": ["10.9.9.9"]})
+    assert decide(policy, "a.example", 8080, resolver=outside).reason is Reason.NOT_BOUND_TO_JOB
+
+
+def test_a_denied_answer_still_denies_the_whole_name() -> None:
+    """Condition 4: safety is all-or-nothing; a signed sibling never rescues a private answer."""
+    policy = JobEgressPolicy(
+        job_id="job-1",
+        target_ips=(ipaddress.ip_network("10.1.2.3/32"),),
+        target_ports=(8080,),
+        dns_names=("a.example",),
+        private_cidrs=(ipaddress.ip_network("10.0.0.0/8"),),
+    )
+    resolver = StubResolver({"a.example": ["10.1.2.3", "10.9.9.9"]})
+    decision = decide(policy, "a.example", 8080, resolver=resolver)
+    assert not decision.allowed and decision.reason is Reason.DENY_PRIVATE
+
+
+def test_a_name_is_re_resolved_on_every_request() -> None:
+    """Rebinding: the second request gets a new answer and is validated again, never cached."""
+    policy = JobEgressPolicy(
+        job_id="job-1",
+        target_ips=(ipaddress.ip_network("10.1.2.3/32"),),
+        target_ports=(8080,),
+        dns_names=("a.example",),
+    )
+
+    class Changing(Resolver):
+        def __init__(self) -> None:
+            self.answers = [["10.1.2.3"], ["10.9.9.9"]]
+            self.calls = 0
+
+        def resolve(self, host: str) -> list[str]:
+            answer = self.answers[min(self.calls, len(self.answers) - 1)]
+            self.calls += 1
+            return list(answer)
+
+    resolver = Changing()
+    first = decide(policy, "a.example", 8080, resolver=resolver)
+    assert first.allowed and first.pinned == "10.1.2.3"
+    second = decide(policy, "a.example", 8080, resolver=resolver)
+    assert second.reason is Reason.NOT_BOUND_TO_JOB
+    assert resolver.calls == 2
+
+
+def test_a_redirect_to_an_unbound_host_is_refused() -> None:
+    """A redirect is a new request: the broker checks the new host, never the first decision."""
+    policy = JobEgressPolicy(
+        job_id="job-1",
+        target_ips=(ipaddress.ip_network("10.1.2.3/32"),),
+        target_ports=(8080,),
+        dns_names=("a.example",),
+    )
+    resolver = StubResolver({"a.example": ["10.1.2.3"], "evil.example": ["10.1.2.3"]})
+    assert decide(policy, "a.example", 8080, resolver=resolver).allowed
+    assert decide(policy, "evil.example", 8080, resolver=resolver).reason is Reason.NOT_BOUND_TO_JOB
+    assert resolver.asked == ["a.example"]
 
 
 def test_pinned_source_addresses_narrow_the_answer_set() -> None:

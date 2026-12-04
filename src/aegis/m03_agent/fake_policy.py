@@ -56,8 +56,10 @@ per-attempt rule and the response contract validation are exactly the production
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import uuid
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 from urllib.parse import urlsplit
@@ -285,6 +287,9 @@ def bundle_services(bundle: ContextBundle) -> list[dict[str, Any]]:
             ),
             "probe": str(item.probe),
             "probe_job_id": (None if item.probe_job_id is None else str(plain(item.probe_job_id))),
+            # Item 137: the names the campaign resolved to the service address, the only source
+            # for a virtual-host probe. `plain()` because the contract models are RootModels.
+            "names": [str(plain(name)) for name in (item.names or ())],
         }
         for item in (bundle.services or ())
     ]
@@ -297,11 +302,14 @@ def https_services(bundle: ContextBundle) -> list[str]:
 
     * `service.protocol = https` - the fingerprinter identified the service as HTTPS;
     * a `tls.certificate` on an `app:https://host:port` - the HTTP probe already saw the scheme and
-      the port, and its application key names the same endpoint the service key does. This second
-      source exists because the bundle carries only the observations of the current cycle's
-      revision window: after the HTTP probe the fingerprinter's protocol observation is older than
-      the cursor, so a TLS step that only read `service.protocol` would never see an HTTPS service.
+      the port. The application key names either the service address (an IP probe) or a virtual
+      host; a virtual host is mapped back through the inventory's `names` (item 137), never turned
+      into a `service:<name>:...` key. This second source exists because the bundle carries only
+      the observations of the current cycle's revision window: after the HTTP probe the
+      fingerprinter's protocol observation is older than the cursor, so a TLS step that only read
+      `service.protocol` would never see an HTTPS service.
     """
+    services = bundle_services(bundle)
     keys = {
         subject
         for predicate, subject, value in bundle_observations(bundle)
@@ -309,27 +317,48 @@ def https_services(bundle: ContextBundle) -> list[str]:
         and subject.startswith("service:")
         and str(value).lower() == "https"
     }
+    by_name = {str(name): str(item["key"]) for item in services for name in item.get("names") or ()}
     for predicate, subject, _ in bundle_observations(bundle):
         if predicate == "tls.certificate" and subject.startswith("app:https://"):
-            service = service_from_application(subject)
+            service = service_from_application(subject, by_name)
             if service is not None:
                 keys.add(service)
     return sorted(keys)
 
 
-def service_from_application(key: str) -> str | None:
-    """`app:https://host:port` -> `service:<host>:<port>/tcp` (None when the key is not usable).
+def service_from_application(key: str, by_name: Mapping[str, str] | None = None) -> str | None:
+    """`app:https://host:port` -> the service key it belongs to (None when not attributable).
 
-    The application key is the contract's own form for an HTTP answer, so the host and port it
-    carries are the service the probe talked to - not a guess about a different endpoint.
+    For an application on an address, the service key is the same endpoint (`service:<ip>:<port>/
+    tcp`). For an application on a campaign name, the mapping comes from the inventory's `names`
+    (item 137): the name is not an address and must never be turned into a service key of its own.
     """
     parts = urlsplit(key[len("app:") :])
     port = parts.port
     host = parts.hostname
     if parts.scheme != "https" or not host or port is None:
         return None
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return (by_name or {}).get(f"dns:{host.lower()}")
     authority = f"[{host}]" if ":" in host else host
     return f"service:{authority}:{port}/tcp"
+
+
+def _vhost_rows(services: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:
+    """The (service, name) rows a probe can use, one per inventory name, capped by the schema.
+
+    Only names the inventory carries - i.e. the ones the campaign resolved to the service address.
+    The probe input schema caps `hosts` at 256; 100 services x their names stays under it in the
+    scripted chain, and a name list per service is already capped at 8.
+    """
+    rows = [
+        {"service": str(item["key"]), "name": str(name)}
+        for item in services
+        for name in item.get("names") or ()
+    ]
+    return rows[:256]
 
 
 def service_port(key: str) -> int:
@@ -563,13 +592,20 @@ class ScriptedLabPolicy:
         to_probe = services_missing_probe(services)
         if to_probe:
             targets = [item["key"] for item in to_probe][:100]
+            probe_input: dict[str, Any] = {
+                "targets": targets,
+                "ports": sorted({service_port(key) for key in targets}),
+                "concurrency": LAB_CONCURRENCY,
+                "timeout_seconds": HTTP_TIMEOUT_SECONDS,
+            }
+            # Item 137: probe each service by the names the campaign resolved to its address, so a
+            # CDN/reverse proxy sees Host/SNI = name instead of the address. No name is invented:
+            # the list comes from the same inventory read M05 checks.
+            vhosts = _vhost_rows(to_probe)
+            if vhosts:
+                probe_input["hosts"] = vhosts
             probe: dict[str, Any] = {
-                "input": {
-                    "targets": targets,
-                    "ports": sorted({service_port(key) for key in targets}),
-                    "concurrency": LAB_CONCURRENCY,
-                    "timeout_seconds": HTTP_TIMEOUT_SECONDS,
-                },
+                "input": probe_input,
                 "rationale": PROBE_HTTP_RATIONALE,
                 "expected_signal": (
                     "application, technologies and TLS certificate per http(s) service"
@@ -587,13 +623,21 @@ class ScriptedLabPolicy:
         https = https_services(bundle)
         if wants_tls and https and not tls:
             targets = https[:100]
+            tls_input: dict[str, Any] = {
+                "targets": targets,
+                "ports": sorted({service_port(key) for key in targets}),
+                "concurrency": LAB_CONCURRENCY,
+                "timeout_seconds": HTTP_TIMEOUT_SECONDS,
+            }
+            # Item 137: SNI must be the campaign name, not the address, for the same reason the
+            # HTTP probe sends Host = name. The named endpoint is an application, so tlsx records
+            # the certificate on app:https://<name>:<port>.
+            selected = [item for item in services if str(item["key"]) in set(targets)]
+            tls_hosts = _vhost_rows(selected)
+            if tls_hosts:
+                tls_input["hosts"] = tls_hosts
             fingerprint_tls: dict[str, Any] = {
-                "input": {
-                    "targets": targets,
-                    "ports": sorted({service_port(key) for key in targets}),
-                    "concurrency": LAB_CONCURRENCY,
-                    "timeout_seconds": HTTP_TIMEOUT_SECONDS,
-                },
+                "input": tls_input,
                 "rationale": TLS_RATIONALE,
                 "expected_signal": (
                     "certificate subject/SANs/issuer/validity and the negotiated TLS session per "

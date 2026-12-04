@@ -268,3 +268,46 @@ def test_a_cut_surface_map_is_recorded_and_refuses_objective_met() -> None:
     assert payload["services_omitted"] == 0
     assert result.context_truncated is True
     assert result.reason.startswith("coverage_incomplete:")
+
+
+def test_the_inventory_carries_the_names_that_resolve_to_a_service() -> None:
+    """Item 137: the agent is offered exactly the names the campaign resolved to the address.
+
+    The same read (`common.service_names`) is what M05 checks a `hosts` pair against, so the
+    inventory and the signer cannot disagree. A name resolving elsewhere is not attached.
+    """
+    name = "dns:web.lab.aegis.test"
+    elsewhere = "dns:elsewhere.lab.aegis.test"
+    key = "service:10.114.53.10:443/tcp"
+    with pipeline_database(jobs=1) as (dsn, jobs):
+        assets = [
+            asset(SEED_ASSET_KEY, "domain"),
+            asset(name, "domain"),
+            asset(elsewhere, "domain"),
+            asset(key, "service", discovered_from=(SEED_ASSET_KEY,)),
+        ]
+        observations = [
+            observation(key, "net.port_state", "open", evidence_refs=RAW_REF),
+            observation(key, "service.protocol", "https", evidence_refs=RAW_REF),
+            observation(
+                name, "dns.record", {"type": "A", "value": "10.114.53.10"}, evidence_refs=RAW_REF
+            ),
+            observation(
+                name,
+                "dns.record",
+                {"type": "AAAA", "value": "2001:db8::10"},
+                evidence_refs=RAW_REF,
+            ),
+            observation(
+                elsewhere,
+                "dns.record",
+                {"type": "A", "value": "10.114.53.99"},
+                evidence_refs=RAW_REF,
+            ),
+        ]
+        ingest(dsn, jobs[0], assets=assets, observations=observations, coverage=[key])
+
+        context = PostgresContextSource(lambda: dict_connect(dsn)).load(CAMPAIGN_ID, cursor=0)
+
+    assert [item["key"] for item in context.services] == [key]
+    assert context.services[0]["names"] == [name]

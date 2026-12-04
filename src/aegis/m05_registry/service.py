@@ -83,6 +83,7 @@ from aegis.m05_registry.manifest import ManifestRecord
 from aegis.m05_registry.registry import ManifestNotFound, ManifestRegistry
 from aegis.m05_registry.signing import KeyRing
 from aegis.m05_registry.targets import ResolvedTargets, resolve_targets
+from aegis.m05_registry.vhosts import resolve_vhosts
 
 __all__ = [
     "JobPage",
@@ -477,6 +478,14 @@ class PostgresJobService:
                     targets=targets,
                     binder=active_binder,
                 )
+            # Item 137: a virtual-host probe may only name a host the campaign itself resolved to
+            # the service's address; the signed binding carries that name so the broker may resolve
+            # it, and M06 refuses a task whose input names a host missing from the binding.
+            vhost_names = resolve_vhosts(
+                conn,
+                campaign_id=campaign.campaign_id,
+                merged_input=merged_input,
+            )
             binding = build_egress_binding(
                 record,
                 merged_input=merged_input,
@@ -486,6 +495,7 @@ class PostgresJobService:
                 platform_cidrs=platform_cidrs,
                 authorized_suffixes=authorized_suffixes(campaign.policy),
                 provenance=active_provenance,
+                vhost_names=vhost_names,
             )
             if binding.target_addresses:
                 check_campaign_address_budget(

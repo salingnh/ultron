@@ -29,6 +29,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from aegis.common import service_names
 from aegis.m03_agent import surface as surface_map
 
 __all__ = [
@@ -366,6 +367,11 @@ def read_service_inventory(
     * `none`    - no job ever named it: the policy must propose one (and finalize refuses
       `objective_met`, item 122).
 
+    Item 137: a service whose address the campaign also knows by name carries `names` - the
+    `dns:` assets whose current A/AAAA answer is that address (`common.service_names`, the same
+    read M05 uses). A virtual-host probe is a (service, name) pair from that list; no other name
+    is ever offered.
+
     The connection is either M03's read-only one or M20/M02's `dict_row` one; the statements are
     read-only and independent of the row factory. The inventory is capped at `MAX_SERVICES`; the
     caller compares `total` to detect it.
@@ -373,6 +379,10 @@ def read_service_inventory(
     rows = connection.execute(
         SERVICE_INVENTORY_SQL, (campaign_id, campaign_id, campaign_id, campaign_id, limit)
     ).fetchall()
+    # Item 137: the names the campaign resolved to each address, from the same read M05 uses to
+    # validate a virtual-host probe. Attached per service so the agent can choose a (service, name)
+    # pair without a second lookup path.
+    names_by_address = service_names.current_names(connection, campaign_id)
     services: list[dict[str, Any]] = []
     for row in rows:
         fingerprint, fingerprint_reason = surface_map.discovery_from_status(
@@ -383,12 +393,16 @@ def read_service_inventory(
             None if row["probe_status"] is None else str(row["probe_status"]),
             None if row["probe_error"] is None else str(row["probe_error"]),
         )
+        key = str(row["key"])
         item: dict[str, Any] = {
-            "key": str(row["key"]),
+            "key": key,
             "protocol": str(row["protocol"] or "tcp")[:32],
             "fingerprint": fingerprint,
             "probe": probe,
         }
+        names = service_names.names_for_service(key, names_by_address)
+        if names:
+            item["names"] = list(names)
         if row["fingerprint_job_id"] is not None:
             item["fingerprint_job_id"] = str(row["fingerprint_job_id"])
         if fingerprint_reason is not None:

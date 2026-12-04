@@ -2,7 +2,7 @@ apiVersion: aegis.io/v2
 kind: CapabilityProvider
 metadata:
   name: tlsx
-  version: 1.0.0
+  version: 1.1.0
   module: M08
   license: MIT
   upstream: https://github.com/projectdiscovery/tlsx
@@ -71,11 +71,18 @@ spec:
     entrypoint: adapters.m08.tlsx.parser:parse
     outputFormat: jsonl
   emits:
-    assetKinds: []
+    # Item 137: a named target is an application endpoint, not the address service. tlsx reads
+    # the certificate the server presents for the SNI it sent, so a vhost probe lands on
+    # `app:https://<name>:<port>` (the key httpx mints for the same name+port); an IP target keeps
+    # the service subject, as every earlier run did. The app key is declared here so a TLS job
+    # that runs before the HTTP probe still resolves its subject to an asset.
+    assetKinds:
+    - application
     predicates:
     - tls.certificate
     - tls.server
-    relationships: []
+    relationships:
+    - SERVES
     findings: false
   compatibilityTests:
   - schema

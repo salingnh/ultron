@@ -111,7 +111,7 @@ def test_an_integer_port_is_the_same_service(tmp_path: Path) -> None:
 
 
 def test_ipv6_targets_keep_the_bracketed_key(tmp_path: Path) -> None:
-    record = _record(ip="2001:db8::10")
+    record = _record(host="2001:db8::10", ip="2001:db8::10")
     task = {"input": {"targets": ["service:[2001:db8::10]:443/tcp"], "ports": [443]}}
     parsed = tlsx.parse(_write(tmp_path, [record]), task, [])
     assert parsed["coverage_subjects"] == ["service:[2001:db8::10]:443/tcp"]
@@ -124,7 +124,7 @@ def test_a_port_without_tls_writes_no_record_and_no_observation(tmp_path: Path) 
 
 
 def test_a_record_for_an_untargeted_service_is_a_loud_error(tmp_path: Path) -> None:
-    record = _record(ip="10.9.9.9")
+    record = _record(host="10.9.9.9", ip="10.9.9.9")
     with pytest.raises(tlsx.ParserInputError, match="did not target"):
         tlsx.parse(_write(tmp_path, [record]), TASK, [])
 

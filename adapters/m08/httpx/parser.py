@@ -28,7 +28,9 @@ Mapping (the manifest's `emits` block):
     entries, each `<name>` or `<name>:<version>` with the name lowercased and the version
     normalised), `tls.certificate` (`{subject_cn, sans[], issuer, not_before, not_after, sha256}`)
     on the application;
-  * `service.product` (`{product, version, cpe, observed_on}`) on the service, from the sources the
+  * `service.product` (`{product, version, cpe, observed_on}`) - on the service for an address
+    target, on the application for a named target (the shared edge service must not merge vhosts),
+    from the sources the
     response actually gives, in this order: a CPE the tool produced *with a concrete version*; the
     tool's own versionless CPE (`apache:tomcat:*`, from its fingerprint) filled with a version the
     response prints (page body or title, `Apache Tomcat/9.0.30`, or the header `X-Jenkins: 2.138`);
@@ -42,7 +44,8 @@ Item 98: httpx probes each application on `/` and on one deliberately missing pa
 per-job `/aegis-nonexistent-<token>` list into `/in/paths.txt`), so this output can carry two
 records per application. The application's http.* observations come from the base `/` response
 only - the forced 404 never overwrites the real page - while `service.product` is read from the
-base page first and from the missing-path page as a fallback (a stack such as Spring prints
+base page first and from the missing-path page as a fallback (its subject is the application for a
+named target, the service for an address target) (a stack such as Spring prints
 `Apache Tomcat/8.5.77` only on a 404). The product observation's `observed_on` records which
 response disclosed it (`base` or `missing_path`), so the single service-level claim says where it
 came from; both responses stay in the raw evidence file.
@@ -130,15 +133,15 @@ def parse(output_dir: Path, task: dict[str, Any], evidence: list[dict[str, Any]]
     the observation carries `observed_on` (`base` or `missing_path`), so a reader can tell which
     response disclosed it.
     """
-    targets = {_service_key(value): value for value in _input_targets(task)}
+    wires = _target_wires(task)
     order: list[str] = []
     groups: dict[str, dict[str, Any]] = {}
     for line_number, record in _records(Path(output_dir)):
-        service_key = _service_key_of(record, line_number, targets)
-        application_key = _application_key(record, line_number)
+        service_key, virtual_host = _target_of(record, line_number, wires)
+        application_key = _application_key(record, line_number, service_key, virtual_host)
         group = groups.get(application_key)
         if group is None:
-            group = {"service_key": service_key, "records": []}
+            group = {"service_key": service_key, "name": virtual_host, "records": []}
             groups[application_key] = group
             order.append(application_key)
         group["records"].append((line_number, record))
@@ -149,12 +152,18 @@ def parse(output_dir: Path, task: dict[str, Any], evidence: list[dict[str, Any]]
     for application_key in order:
         group = groups[application_key]
         service_key = str(group["service_key"])
+        virtual_host = group["name"]
         records_here: list[tuple[int, dict[str, Any]]] = group["records"]
+        # A virtual-host probe links the application to the service it answered on and to the name
+        # the campaign resolved for it (item 137); no edge is invented for an address probe.
+        discovered_from = [service_key]
+        if isinstance(virtual_host, str):
+            discovered_from.append(virtual_host)
         applications.append(
             {
                 "kind": "application",
                 "canonical_key": application_key,
-                "discovered_from": [service_key],
+                "discovered_from": discovered_from,
                 "confidence": APP_CONFIDENCE,
                 "evidence_refs": _evidence_refs(),
             }
@@ -172,15 +181,20 @@ def parse(output_dir: Path, task: dict[str, Any], evidence: list[dict[str, Any]]
         _emit_response_observations(observations, application_key, base_record, base_line)
         product = _service_product(records_here, base_record)
         if product is not None:
+            # Item 137: a product read through a virtual host belongs to the named application,
+            # not to the shared edge service. One CDN address fronts many vhosts, so a service
+            # subject would merge their products and attach every CVE to the edge; the address
+            # target keeps the service subject because there the probe really is the service.
+            subject = application_key if isinstance(virtual_host, str) else service_key
             observations.append(
-                _observation(service_key, "service.product", product, PRODUCT_CONFIDENCE)
+                _observation(subject, "service.product", product, PRODUCT_CONFIDENCE)
             )
     return {
         "assets": applications,
         "observations": observations,
         "relationships": relationships,
         "findings": [],
-        "coverage_subjects": sorted(targets),
+        "coverage_subjects": sorted({service for service, _name in wires.values()}),
     }
 
 
@@ -308,20 +322,63 @@ def _records(directory: Path) -> list[tuple[int, dict[str, Any]]]:
     return records
 
 
-def _service_key_of(record: dict[str, Any], line_number: int, targets: dict[str, str]) -> str:
-    """The service a result belongs to, from the `input` line httpx echoes back."""
+#: The `dns:` name form `aegis-norm/1` mints (lowercase A-label, no trailing dot).
+_DOMAIN = re.compile(
+    r"^(?=.{1,253}$)([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9])?\.)*"
+    r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+)
+
+
+def _target_wires(task: dict[str, Any]) -> dict[str, tuple[str, str | None]]:
+    """`<wire value>` -> (service key, `dns:` name or None), the mapping M06 wrote to targets.txt.
+
+    The service key stays the coverage identity; a `hosts` pair (item 137) makes the wire value
+    `name:port`, so the result is attributed to the same service while the application key carries
+    the name the campaign resolved. A name used here was validated by M05 and M06 (campaign asset,
+    current A/AAAA to the service address, signed `dns:` binding on the internet profile).
+    """
+    wires: dict[str, tuple[str, str | None]] = {}
+    for value in _input_targets(task):
+        service_key = _service_key(value)
+        wires[_host_port(service_key)] = (service_key, None)
+    raw_hosts = (task.get("input") or {}).get("hosts")
+    if raw_hosts is None:
+        return wires
+    if not isinstance(raw_hosts, list) or not all(isinstance(row, dict) for row in raw_hosts):
+        raise ParserInputError("the approved task carries a malformed input.hosts")
+    for row in raw_hosts:
+        service = str(row.get("service") or "")
+        name = str(row.get("name") or "").strip().lower().rstrip(".")
+        match = re.fullmatch(r"service:(?P<address>.+):(?P<port>[0-9]{1,5})/tcp", service)
+        if match is None or not name.startswith("dns:"):
+            raise ParserInputError("input.hosts has an entry that is not (service key, dns name)")
+        service_key = _service_key(service)
+        host = name[len("dns:") :]
+        wires[f"{host}:{int(match.group('port'))}"] = (service_key, name)
+    return wires
+
+
+def _target_of(
+    record: dict[str, Any], line_number: int, wires: dict[str, tuple[str, str | None]]
+) -> tuple[str, str | None]:
+    """The service (and virtual host) a result belongs to, from the `input` line it echoes."""
     raw = record.get("input")
     if not isinstance(raw, str) or not raw.strip():
         raise ParserInputError(f"{RESULT_FILE}:{line_number} has no input")
-    for service_key, target in targets.items():
-        if _host_port(target) == raw.strip().lower():
-            return service_key
-    raise ParserInputError(
-        f"{RESULT_FILE}:{line_number} reports input {raw!r}, which this job did not target"
-    )
+    found = wires.get(raw.strip().lower())
+    if found is None:
+        raise ParserInputError(
+            f"{RESULT_FILE}:{line_number} reports input {raw!r}, which this job did not target"
+        )
+    return found
 
 
-def _application_key(record: dict[str, Any], line_number: int) -> str:
+def _application_key(
+    record: dict[str, Any],
+    line_number: int,
+    service_key: str,
+    virtual_host: str | None,
+) -> str:
     url = record.get("url")
     if not isinstance(url, str) or not url.strip():
         raise ParserInputError(f"{RESULT_FILE}:{line_number} has no url")
@@ -332,7 +389,28 @@ def _application_key(record: dict[str, Any], line_number: int) -> str:
         raise ParserInputError(f"{RESULT_FILE}:{line_number} url {url!r} is not an http(s) origin")
     scheme = match.group("scheme")
     host, port = _split_authority(match.group("authority").lower(), scheme, line_number)
+    # Never mint an application key for a host this job did not target: a redirect to a foreign
+    # name is not evidence about the campaign's own vhost, and the campaign did not resolve it.
+    expected = virtual_host[len("dns:") :] if virtual_host else _service_address(service_key)
+    if host != expected:
+        raise ParserInputError(
+            f"{RESULT_FILE}:{line_number} url {url!r} names {host!r}, but this job targeted "
+            f"{expected!r}"
+        )
     return f"app:{scheme}://{_authority(host, port)}"
+
+
+def _service_address(service_key: str) -> str:
+    body = service_key[len("service:") :]
+    host = body.rpartition(":")[0]
+    return _canonical_address(host.strip("[]"))
+
+
+def _canonical_address(value: str) -> str:
+    address = ipaddress.ip_address(value)
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        return str(address.ipv4_mapped)
+    return str(address)
 
 
 def _split_authority(authority: str, scheme: str, line_number: int) -> tuple[str, int]:
@@ -349,23 +427,36 @@ def _split_authority(authority: str, scheme: str, line_number: int) -> tuple[str
         else:
             port_text = tail
     port = int(port_text) if port_text.isdigit() else default
-    try:
-        address = ipaddress.ip_address(host_text.strip("[]"))
-    except ValueError:
-        raise ParserInputError(
-            f"{RESULT_FILE}:{line_number} authority {authority!r} is not an ip endpoint"
-        ) from None
     if not 1 <= port <= 65535:
         raise ParserInputError(
             f"{RESULT_FILE}:{line_number} authority {authority!r} has a bad port"
         )
-    return str(address), port
+    return _host(host_text, line_number), port
 
 
-def _authority(address: str, port: int) -> str:
-    text = str(ipaddress.ip_address(address))
-    host = f"[{text}]" if ":" in text else text
-    return f"{host}:{port}"
+def _host(value: str, line_number: int) -> str:
+    """An IP or a `dns:` name in the form `aegis-norm/1` mints (lowercase, no trailing dot)."""
+    text = value.strip().lower().rstrip(".")
+    try:
+        return _canonical_address(text)
+    except ValueError:
+        pass
+    if _DOMAIN.fullmatch(text) is None:
+        raise ParserInputError(
+            f"{RESULT_FILE}:{line_number} authority {value!r} is neither an IP nor a DNS name"
+        )
+    return text
+
+
+def _authority(host: str, port: int) -> str:
+    """`<host>:<port>` for the application key: brackets only around an IPv6 literal."""
+    text = host.strip("[]")
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError:
+        return f"{host}:{port}"
+    shown = f"[{address}]" if address.version == 6 else str(address)
+    return f"{shown}:{port}"
 
 
 def _host_port(service_key: str) -> str:
