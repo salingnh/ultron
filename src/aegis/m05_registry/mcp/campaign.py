@@ -28,21 +28,40 @@ class PolicySource(Protocol):
         """The campaign's `rate_limits.requests_per_second_per_host`, or None when unset."""
         ...
 
+    def connection_cap(self, campaign_id: str) -> int | None:
+        """The campaign's `rate_limits.max_concurrent_connections_per_host`, or None."""
+        ...
+
+    def packet_cap(self, campaign_id: str) -> float | None:
+        """The campaign's `rate_limits.packets_per_second`, or None when unset."""
+        ...
+
 
 class InMemoryCampaignPolicies:
     def __init__(
         self,
         denylists: Mapping[str, frozenset[str]] | None = None,
         rate_caps: Mapping[str, float] | None = None,
+        *,
+        connection_caps: Mapping[str, int] | None = None,
+        packet_caps: Mapping[str, float] | None = None,
     ) -> None:
         self._denylists = dict(denylists or {})
         self._rate_caps = dict(rate_caps or {})
+        self._connection_caps = dict(connection_caps or {})
+        self._packet_caps = dict(packet_caps or {})
 
     def capability_denylist(self, campaign_id: str) -> frozenset[str]:
         return self._denylists.get(campaign_id, frozenset())
 
     def rate_cap(self, campaign_id: str) -> float | None:
         return self._rate_caps.get(campaign_id)
+
+    def connection_cap(self, campaign_id: str) -> int | None:
+        return self._connection_caps.get(campaign_id)
+
+    def packet_cap(self, campaign_id: str) -> float | None:
+        return self._packet_caps.get(campaign_id)
 
 
 class PostgresCampaignPolicies:
@@ -54,10 +73,20 @@ class PostgresCampaignPolicies:
         return frozenset(str(item) for item in denied)
 
     def rate_cap(self, campaign_id: str) -> float | None:
+        return self._rate_limit(campaign_id, "requests_per_second_per_host")
+
+    def connection_cap(self, campaign_id: str) -> int | None:
+        value = self._rate_limit(campaign_id, "max_concurrent_connections_per_host")
+        return None if value is None else int(value)
+
+    def packet_cap(self, campaign_id: str) -> float | None:
+        return self._rate_limit(campaign_id, "packets_per_second")
+
+    def _rate_limit(self, campaign_id: str, key: str) -> float | None:
         rate_limits = (self._policy(campaign_id) or {}).get("rate_limits")
         if not isinstance(rate_limits, Mapping):
             return None
-        value = rate_limits.get("requests_per_second_per_host")
+        value = rate_limits.get(key)
         return float(value) if isinstance(value, (int, float)) else None
 
     def _policy(self, campaign_id: str) -> Mapping[str, Any] | None:

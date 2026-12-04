@@ -184,3 +184,98 @@ def test_a_paced_job_envelope_reports_incomplete_coverage(tmp_path: Any) -> None
     assert "unprobed, not closed" in (limitations[0].message or "")
     # The envelope snapshot on disk is what a later reader (or an evidence audit) sees.
     assert '"complete":false' in (layout.root / "envelope.json").read_text().replace(" ", "")
+
+
+def _deny(host: str, port: int, reason: str = "CONCURRENCY_LIMITED") -> dict[str, Any]:
+    return {
+        "decision": "deny",
+        "reason": reason,
+        "host": host,
+        "port": port,
+        "pinned": None,
+        "waited_ms": 10000,
+    }
+
+
+def _policy(hosts: tuple[str, ...], ports: tuple[int, ...]) -> Any:
+    import ipaddress
+
+    from aegis.m06_runner.netpolicy import JobEgressPolicy
+
+    return JobEgressPolicy(
+        job_id="job-169",
+        target_ips=tuple(ipaddress.ip_network(host, strict=False) for host in hosts),
+        target_ports=ports,
+    )
+
+
+def test_a_denied_probe_is_named_and_never_reads_as_closed() -> None:
+    """Item 169: a refused CONNECT is a coverage limitation naming host and port.
+
+    The recorded demo audit had three CONCURRENCY_LIMITED denials and nothing else for IPv4; the
+    old aggregate said "the affected ports/hosts are unknown", which a reader takes as scanned.
+    """
+    records = [
+        _deny("104.21.92.182", 5000),
+        _deny("104.21.92.182", 8081),
+        _deny("172.67.197.23", 443),
+    ]
+    limitations = _egress_limitations(records, 1000)
+    denied = [item for item in limitations if item["code"] == "EGRESS_CAPPED"]
+    assert len(denied) == 2
+    text = " ".join(item["message"] for item in denied)
+    assert "104.21.92.182" in text and "5000, 8081" in text
+    assert "172.67.197.23" in text and "443" in text
+    assert "unprobed, not closed" in text
+
+
+def test_every_signed_target_port_pair_is_an_outcome() -> None:
+    """2 hosts x 12 ports: every pair is a decision in the audit or a named limitation."""
+    hosts = ("104.21.92.182", "172.67.197.23")
+    ports = tuple(range(1000, 1012))
+    policy = _policy(hosts, ports)
+    records = [
+        _deny("104.21.92.182", 5000),
+        _deny("104.21.92.182", 8081),
+        _deny("172.67.197.23", 443),
+        # One port really attempted and answered; it needs no unprobed limitation.
+        _allow(host="104.21.92.182", port=1000, waited_ms=0),
+    ]
+    limitations = _egress_limitations(records, 1000, policy=policy)
+    by_code: dict[str, list[dict[str, Any]]] = {}
+    for item in limitations:
+        by_code.setdefault(item["code"], []).append(item)
+    # The denied pairs are named under EGRESS_CAPPED (no rate reason here, but the demo's were).
+    capped = " ".join(item["message"] for item in by_code.get("EGRESS_CAPPED", []))
+    assert "5000, 8081" in capped and "443" in capped
+    # Every other pair is named as unprobed; none of the 24 is silent.
+    unprobed = " ".join(item["message"] for item in by_code.get("EGRESS_UNPROBED", []))
+    seen = 0
+    for host in hosts:
+        for port in ports:
+            attempted = (host, port) == ("104.21.92.182", 1000)
+            denied = (host, port) in {
+                ("104.21.92.182", 5000),
+                ("104.21.92.182", 8081),
+                ("172.67.197.23", 443),
+            }
+            if attempted:
+                continue
+            if denied:
+                assert str(port) in capped
+            else:
+                assert str(port) in unprobed
+            seen += 1
+    assert seen == 23  # 24 pairs minus the one attempted and allowed
+
+
+def test_ipv6_is_reported_unavailable_instead_of_attempted() -> None:
+    """No IPv6 route: the pairs are named as unavailable, never as scanned or paced."""
+    policy = _policy(("2606:4700:3030::ac43:c517",), (80, 443))
+    limitations = _egress_limitations([], None, policy=policy, ipv6_ok=False)
+    assert [item["code"] for item in limitations] == ["IPV6_UNAVAILABLE"]
+    assert "2606:4700:3030::ac43:c517" in limitations[0]["message"]
+    assert "80, 443" in limitations[0]["message"]
+    # With a route (or a deployment that declares one) the same pairs are merely unprobed.
+    limitations = _egress_limitations([], None, policy=policy, ipv6_ok=True)
+    assert [item["code"] for item in limitations] == ["EGRESS_UNPROBED"]

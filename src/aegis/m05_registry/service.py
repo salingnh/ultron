@@ -62,6 +62,7 @@ from aegis.m01_campaign.audit import record_audit
 from aegis.m05_registry.canonical import job_fingerprint, sha256_hex
 from aegis.m05_registry.caps import (
     CampaignPolicy,
+    apply_campaign_cap_from_roe,
     apply_rate_limit_from_cap,
     check_campaign_address_budget,
     check_campaign_caps,
@@ -452,6 +453,15 @@ class PostgresJobService:
             # runner renders is bounded by the RoE for a live model too (it comes before the cap
             # check and before the input is signed/stored, so a retry reuses the same value).
             merged_input = apply_rate_limit_from_cap(record, merged_input, policy=campaign)
+            # Item 169: the same rule for a target-connecting tool's parallelism - a default above
+            # the RoE connection/packet cap is lowered to the cap; an explicit value is refused
+            # by check_campaign_caps below with the maximum named.
+            merged_input = apply_campaign_cap_from_roe(
+                record,
+                merged_input,
+                submitted=dict(_plain(request.input)),
+                policy=campaign,
+            )
             check_campaign_caps(
                 conn,
                 policy=campaign,

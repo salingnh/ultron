@@ -21,7 +21,9 @@ from __future__ import annotations
 import ipaddress
 import json
 import logging
+import os
 import secrets
+import socket
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -132,6 +134,9 @@ class JobOutcome:
     receipt: IngestReceipt | None = None
     errors: list[dict[str, Any]] = field(default_factory=list)
     error: str | None = None
+    #: The policy `prepare` built for this attempt (target pairs, ports), used to report every
+    #: signed destination that was never attempted; None when the job was refused before a plan.
+    policy: Any | None = None
 
     @property
     def submitted(self) -> bool:
@@ -429,6 +434,7 @@ class JobRunner:
         try:
             try:
                 spec, policy = self.prepare(plan)
+                outcome.policy = policy
             except (specs.SpecError, RunnerError) as error:
                 code = getattr(error, "code", "INTERNAL_ERROR")
                 outcome.errors.append(
@@ -621,6 +627,12 @@ class JobRunner:
         targets = input_values.get("targets")
         if isinstance(targets, list) and all(isinstance(item, str) for item in targets):
             name = specs.targets_format(manifest)
+            # Item 169: on a host without an IPv6 route, attempting IPv6 spends the tool's budget on
+            # dials that can never open. Omit them from the tool's file; the coverage reports them
+            # as IPV6_UNAVAILABLE (the signed task itself is unchanged).
+            ipv6_ok = ipv6_available()
+            if not ipv6_ok:
+                targets = [item for item in targets if not _ipv6_target(item)]
             # Item 137: a virtual-host pair (service, name) is written as name:port instead of the
             # service's ip:port, so the tool sends Host/SNI = name. `build_spec` already refused a
             # hosts entry outside the signed task, the signed dns binding, the target refs or the
@@ -634,6 +646,8 @@ class JobRunner:
                 hosts_by_service.setdefault(service, []).append(virtual_host)
             values: list[str] = []
             for item in targets:
+                if not ipv6_ok and _ipv6_target(item):
+                    continue
                 virtual_hosts = hosts_by_service.get(item)
                 if virtual_hosts:
                     match = specs.SERVICE_KEY.match(item.lower())
@@ -929,7 +943,17 @@ class JobRunner:
                 exit_code=outcome.run.exit_code if outcome.run is not None else None,
                 errors=outcome.errors,
                 limitations=[
-                    *_egress_limitations(records, self._connect_budget_ms(plan)),
+                    *_egress_limitations(
+                        records,
+                        self._connect_budget_ms(plan),
+                        policy=(
+                            outcome.policy
+                            if str(plan.task.network_profile) == "internet"
+                            and str(getattr(outcome.policy, "egress_mode", "")) == "broker"
+                            else None
+                        ),
+                        ipv6_ok=ipv6_available(),
+                    ),
                     *_refusal_limitations(refused),
                 ],
                 rule_set=self._rule_set(plan),
@@ -1003,6 +1027,46 @@ class _CancelSignal:
 #: Reasons the broker refuses after the bounded wait: a scan must report those as incomplete
 #: coverage, never as a closed port.
 CAPPED_REASONS = frozenset({"RATE_LIMITED", "CONCURRENCY_LIMITED"})
+
+
+#: Does this host have an IPv6 route the sandbox could use? `auto` asks the kernel (a UDP connect
+#: is a routing lookup, no packet is sent); a deployment declares it with `AEGIS_M06_IPV6`.
+ENV_IPV6 = "AEGIS_M06_IPV6"
+_IPV6_PROBE = ("2606:4700:4700::1111", 443)
+
+
+def ipv6_available() -> bool:
+    """Whether jobs may attempt IPv6 destinations on this deployment (item 169, condition 4)."""
+    configured = os.environ.get(ENV_IPV6, "auto").strip().lower()
+    if configured in {"1", "on", "yes", "true"}:
+        return True
+    if configured in {"0", "off", "no", "false"}:
+        return False
+    # An unknown value is treated like `auto`: the kernel is the authority, and a probe that says
+    # "no route" fails closed (IPv6 is never attempted, the coverage says so).
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as probe:
+            probe.connect(_IPV6_PROBE)
+        return True
+    except OSError:
+        return False
+
+
+def _ipv6_target(value: str) -> bool:
+    """Whether an input target names an IPv6 address (`ip:` or `service:` form)."""
+    text = value.strip().lower()
+    if text.startswith("ip:"):
+        host = text[len("ip:") :]
+    elif text.startswith("service:"):
+        body = text[len("service:") :]
+        host = body.rsplit(":", 1)[0] if ":" in body else body
+    else:
+        host = text
+    host = host.strip("[]")
+    try:
+        return isinstance(ipaddress.ip_address(host), ipaddress.IPv6Address)
+    except ValueError:
+        return False
 
 
 def _denied_destinations(records: Sequence[Mapping[str, Any]]) -> dict[tuple[str, int], str]:
@@ -1096,44 +1160,143 @@ def _refusal_limitations(labels: Sequence[str]) -> list[dict[str, Any]]:
 
 
 def _egress_limitations(
-    records: Sequence[Mapping[str, Any]], connect_budget_ms: int | None = None
+    records: Sequence[Mapping[str, Any]],
+    connect_budget_ms: int | None = None,
+    *,
+    policy: Any | None = None,
+    ipv6_ok: bool = True,
 ) -> list[dict[str, Any]]:
-    """Coverage limitations from the broker audit: a deny, or a wait the tool could not sit through.
+    """Coverage limitations from the broker audit: every unreached signed destination is named.
 
-    Two different silent false negatives exist, and both are reported here:
+    Three silent false negatives exist, and all are reported here with the host and port:
 
-    * a refusal (policy or a cap timeout) means the destination was never reached;
+    * a refusal (policy or a cap timeout) means the destination was never reached; a scanner reads
+      a refused CONNECT as "closed", so it must be a coverage limitation naming it (item 169);
     * a *paced* connection (G1.6 Decision A, item 83 trial) is one the broker admitted only after
       queuing it for the RoE caps. The broker allowed it, so no deny exists, but a tool whose own
       connect timeout is shorter than that wait had already given up: the port is unprobed, not
       closed. The wait comes from the audit (`waited_ms`) and the budget from the job's deployment
-      profile (`connectTimeoutMs`); without the budget the broker cannot judge it and says nothing.
+      profile (`connectTimeoutMs`);
+    * a signed destination the tool never attempted at all (the tool gave up on the host after a
+      proxy timeout, or the deployment cannot dial it - e.g. no IPv6 route). The expected set is
+      the signed target addresses x the signed ports, so `2 hosts x 12 ports` always has 24
+      outcomes: a decision in the audit, or a limitation naming it.
+
+    A targeted job with no policy (a lab job, or no target binding) reports only what the audit
+    shows.
     """
-    denied = [record for record in records if record.get("decision") == "deny"]
     limitations: list[dict[str, Any]] = []
-    capped = [record for record in denied if record.get("reason") in CAPPED_REASONS]
-    other = [record for record in denied if record.get("reason") not in CAPPED_REASONS]
-    if capped:
-        limitations.append(
-            {
-                "code": "EGRESS_CAPPED",
-                "message": (
-                    f"{len(capped)} connection(s) waited past the RoE per-host cap and were "
-                    "refused; the affected ports/hosts are unknown, not closed"
-                ),
-            }
-        )
-    if other:
-        limitations.append(
-            {
-                "code": "EGRESS_DENIED",
-                "message": (
-                    f"{len(other)} connection(s) were refused by the egress policy (see the job "
-                    "audit); the affected destinations were not reached"
-                ),
-            }
-        )
+    limitations.extend(_denied_limitations(records))
     limitations.extend(_paced_limitations(records, connect_budget_ms))
+    if policy is not None:
+        limitations.extend(_unprobed_limitations(records, policy, ipv6_ok=ipv6_ok))
+    return limitations
+
+
+def _audit_destination(record: Mapping[str, Any]) -> tuple[str, int] | None:
+    """The (dialled address, port) of a decision line; DNS/L3 lines and malformed rows are not."""
+    if record.get("kind") is not None:
+        return None
+    host = record.get("pinned") or record.get("host")
+    port = record.get("port")
+    if not isinstance(host, str) or not host:
+        return None
+    if not isinstance(port, int) or isinstance(port, bool):
+        return None
+    return denyset.host_key(host), port
+
+
+def _denied_limitations(records: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """One EGRESS_CAPPED/EGRESS_DENIED limitation per refused host, naming its ports."""
+    grouped: dict[tuple[str, str], dict[str, Any]] = {}
+    for record in records:
+        if record.get("decision") != "deny":
+            continue
+        destination = _audit_destination(record)
+        if destination is None:
+            continue
+        address, port = destination
+        reason = str(record.get("reason") or "DENY")
+        code = "EGRESS_CAPPED" if reason in CAPPED_REASONS else "EGRESS_DENIED"
+        requested = str(record.get("host") or address)
+        subject = _address_subject(address)
+        entry = grouped.setdefault(
+            (code, requested), {"ports": set(), "subject": subject, "reason": reason}
+        )
+        entry["ports"].add(port)
+    limitations: list[dict[str, Any]] = []
+    for code, host in sorted(grouped):
+        entry = grouped[(code, host)]
+        ports = sorted(entry["ports"])
+        shown = ", ".join(str(port) for port in ports[:20])
+        more = "" if len(ports) <= 20 else f" and {len(ports) - 20} more"
+        limitation: dict[str, Any] = {
+            "code": code,
+            "message": (
+                f"the broker refused {host} on port(s) {shown}{more} ({entry['reason']}); those "
+                "probes are unprobed, not closed"
+            )[:1000],
+        }
+        if entry["subject"]:
+            limitation["subjects"] = [entry["subject"]]
+        limitations.append(limitation)
+    return limitations
+
+
+def _unprobed_limitations(
+    records: Sequence[Mapping[str, Any]], policy: Any, *, ipv6_ok: bool
+) -> list[dict[str, Any]]:
+    """Limitations for signed address:port pairs the tool never attempted (or could not dial)."""
+    # A target-bound policy is the one with both signed target addresses and target ports; a
+    # source-only job (a passive enumerator) has no expected destination pairs.
+    if not getattr(policy, "target_ips", ()) or not getattr(policy, "target_ports", ()):
+        return []
+    expected: set[tuple[str, int]] = set()
+    for network in getattr(policy, "target_ips", ()) or ():
+        for port in getattr(policy, "target_ports", ()) or ():
+            expected.add((str(network.network_address), int(port)))
+    if not expected:
+        return []
+    attempted = {
+        destination
+        for record in records
+        if record.get("decision") in {"allow", "deny"}
+        for destination in (_audit_destination(record),)
+        if destination is not None
+    }
+    missing = sorted(expected - attempted)
+    if not missing:
+        return []
+    no_route = "IPV6_UNAVAILABLE"
+    grouped: dict[tuple[str, str], set[int]] = {}
+    for address, port in missing:
+        parsed = ipaddress.ip_address(address)
+        code = (
+            no_route
+            if isinstance(parsed, ipaddress.IPv6Address) and not ipv6_ok
+            else "EGRESS_UNPROBED"
+        )
+        grouped.setdefault((code, address), set()).add(port)
+    limitations: list[dict[str, Any]] = []
+    for code, address in sorted(grouped):
+        ports = sorted(grouped[(code, address)])
+        shown = ", ".join(str(port) for port in ports[:20])
+        more = "" if len(ports) <= 20 else f" and {len(ports) - 20} more"
+        if code == no_route:
+            message = (
+                f"{address} port(s) {shown}{more}: this deployment has no IPv6 route "
+                f"({ENV_IPV6}=auto|on|off), so they were not attempted; unprobed, not closed"
+            )
+        else:
+            message = (
+                f"{address} port(s) {shown}{more} were not attempted by the tool (the broker "
+                "audit has no decision for them); unprobed, not closed"
+            )
+        limitation: dict[str, Any] = {"code": code, "message": message[:1000]}
+        subject = _address_subject(address)
+        if subject:
+            limitation["subjects"] = [subject]
+        limitations.append(limitation)
     return limitations
 
 
