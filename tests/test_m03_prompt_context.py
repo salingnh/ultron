@@ -225,3 +225,86 @@ def test_a_covered_campaign_keeps_the_completion_sentence() -> None:
     )
     assert "none discovered yet" not in text
     assert "Next from the facts:" not in text
+
+
+def _service(
+    key: str,
+    *,
+    protocol: str = "https",
+    probe: str = "done",
+    tls: str = "none",
+    names: tuple[str, ...] = (),
+) -> dict[str, Any]:
+    return {
+        "key": key,
+        "protocol": protocol,
+        "fingerprint": "done",
+        "probe": probe,
+        "tls": tls,
+        "names": list(names),
+    }
+
+
+def test_a_probed_named_service_keeps_its_tls_step_visible() -> None:
+    """Item 171: the service block has no line when everything is probed; TLS needs its own.
+
+    The live model answered "this context carries no canonical service keys" and the per-name TLS
+    step never ran. The block names the exact service/name pairs, from the same inventory read.
+    """
+    service = _service("service:172.67.197.23:443/tcp", names=("dns:vl-nginx.salingnh.com",))
+    prompted = prompt.context_message(
+        objective_text="Read every https service's TLS certificate.",
+        objective_id=OBJECTIVE_ID,
+        cycle=3,
+        budget={"max_steps": 30, "tokens_remaining": 1000, "cost_remaining": 0.5},
+        capabilities=[],
+        observations=[],
+        pending_job_ids=[],
+        completed_objectives=[],
+        idle_cycles=0,
+        services=[service],
+    )
+    text = "\n".join(
+        str(block.get("text") or "")
+        for block in prompted.message["content"]
+        if block.get("type") == "text"
+    )
+    assert "Per-name TLS step available" in text
+    assert "service:172.67.197.23:443/tcp" in text
+    assert "dns:vl-nginx.salingnh.com" in text
+    assert "tls=none" in text
+
+
+def test_a_service_with_a_tls_result_is_not_offered_again() -> None:
+    service = _service(
+        "service:172.67.197.23:443/tcp", tls="done", names=("dns:vl-nginx.salingnh.com",)
+    )
+    text = context_text_for([service])
+    assert "Per-name TLS step available" not in text
+
+
+def test_a_probe_pending_or_nameless_service_is_not_a_tls_candidate() -> None:
+    pending = _service("service:172.67.197.24:443/tcp", probe="pending", names=("dns:a.example",))
+    nameless = _service("service:172.67.197.25:443/tcp")
+    text = context_text_for([pending, nameless])
+    assert "Per-name TLS step available" not in text
+
+
+def context_text_for(services: list[dict[str, Any]]) -> str:
+    prompted = prompt.context_message(
+        objective_text="Read every https service's TLS certificate.",
+        objective_id=OBJECTIVE_ID,
+        cycle=3,
+        budget={"max_steps": 30, "tokens_remaining": 1000, "cost_remaining": 0.5},
+        capabilities=[],
+        observations=[],
+        pending_job_ids=[],
+        completed_objectives=[],
+        idle_cycles=0,
+        services=services,
+    )
+    return "\n".join(
+        str(block.get("text") or "")
+        for block in prompted.message["content"]
+        if block.get("type") == "text"
+    )

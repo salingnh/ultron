@@ -25,7 +25,7 @@ import psycopg
 
 from aegis.m02_orchestrator.finalize import CONTEXT_TRUNCATED, finalize
 from aegis.m03_agent.config import SessionConfig
-from aegis.m03_agent.context import PostgresContextSource
+from aegis.m03_agent.context import PostgresContextSource, read_service_inventory
 from aegis.m03_agent.session import build_deps, run_session
 from aegis.m04_model.fake import FakeModelClient
 from aegis.m05_registry.mcp.session import PostgresSessionDirectory
@@ -311,3 +311,37 @@ def test_the_inventory_carries_the_names_that_resolve_to_a_service() -> None:
 
     assert [item["key"] for item in context.services] == [key]
     assert context.services[0]["names"] == [name]
+
+
+def test_the_inventory_carries_the_tls_state_per_service() -> None:
+    """Item 171: the TLS step needs the newest tls.fingerprint job of each service, not a guess.
+
+    A service with no TLS job is `none` (actionable when its probe is done); a successful TLS job
+    makes it `done` so the prompt does not offer the same work again.
+    """
+    key = "service:10.114.53.10:443/tcp"
+    with pipeline_database(jobs=2) as (dsn, jobs):
+        assets = [
+            asset(SEED_ASSET_KEY, "domain"),
+            asset(key, "service", discovered_from=(SEED_ASSET_KEY,)),
+        ]
+        observations = [
+            observation(key, "net.port_state", "open", evidence_refs=RAW_REF),
+            observation(key, "service.protocol", "https", evidence_refs=RAW_REF),
+        ]
+        ingest(dsn, jobs[0], assets=assets, observations=observations, coverage=[key])
+        with dict_connect(dsn) as connection:
+            before, _ = read_service_inventory(connection, CAMPAIGN_ID)
+        assert before[0]["tls"] == "none"
+
+        from tests.support_ingestion import seed_job
+
+        with tuple_connect(dsn) as connection:
+            tls_job = seed_job(
+                connection, "item171:tls", capability="tls.fingerprint", targets=[key]
+            )
+        with dict_connect(dsn) as connection:
+            after, _ = read_service_inventory(connection, CAMPAIGN_ID)
+        # A queued TLS job is `pending`; the same newest-job mapping as fingerprint/probe.
+        assert after[0]["tls"] == "pending"
+        assert after[0]["tls_job_id"] == tls_job

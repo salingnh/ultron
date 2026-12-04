@@ -323,6 +323,8 @@ SELECT a.canonical_key AS key,
        fp.error->>'code' AS fingerprint_error,
        pr.job_id AS probe_job_id, pr.status AS probe_status,
        pr.error->>'code' AS probe_error,
+       tls.job_id AS tls_job_id, tls.status AS tls_status,
+       tls.error->>'code' AS tls_error,
        count(*) OVER () AS total
   FROM latest_port lo
   JOIN asset a ON a.asset_id = lo.subject_asset_id
@@ -345,6 +347,15 @@ SELECT a.canonical_key AS key,
          ORDER BY created_at DESC, job_id DESC
          LIMIT 1
   ) pr ON true
+  LEFT JOIN LATERAL (
+        SELECT job_id, status, error
+          FROM scan_job
+         WHERE campaign_id = %s
+           AND capability = 'tls.fingerprint'
+           AND a.canonical_key = ANY(targets)
+         ORDER BY created_at DESC, job_id DESC
+         LIMIT 1
+  ) tls ON true
  WHERE lo.value = 'open'
  ORDER BY a.canonical_key
  LIMIT %s
@@ -367,6 +378,10 @@ def read_service_inventory(
     * `none`    - no job ever named it: the policy must propose one (and finalize refuses
       `objective_met`, item 122).
 
+    Item 171: the newest `tls.fingerprint` job naming the service is the `tls` state (same
+    none/pending/done/failed mapping). It is not a finalize gate; the prompt uses it to keep a
+    probed, named service actionable for the per-name TLS step.
+
     Item 137: a service whose address the campaign also knows by name carries `names` - the
     `dns:` assets whose current A/AAAA answer is that address (`common.service_names`, the same
     read M05 uses). A virtual-host probe is a (service, name) pair from that list; no other name
@@ -377,7 +392,8 @@ def read_service_inventory(
     caller compares `total` to detect it.
     """
     rows = connection.execute(
-        SERVICE_INVENTORY_SQL, (campaign_id, campaign_id, campaign_id, campaign_id, limit)
+        SERVICE_INVENTORY_SQL,
+        (campaign_id, campaign_id, campaign_id, campaign_id, campaign_id, limit),
     ).fetchall()
     # Item 137: the names the campaign resolved to each address, from the same read M05 uses to
     # validate a virtual-host probe. Attached per service so the agent can choose a (service, name)
@@ -392,6 +408,10 @@ def read_service_inventory(
         probe, probe_reason = surface_map.discovery_from_status(
             None if row["probe_status"] is None else str(row["probe_status"]),
             None if row["probe_error"] is None else str(row["probe_error"]),
+        )
+        tls, tls_reason = surface_map.discovery_from_status(
+            None if row["tls_status"] is None else str(row["tls_status"]),
+            None if row["tls_error"] is None else str(row["tls_error"]),
         )
         key = str(row["key"])
         item: dict[str, Any] = {
@@ -411,6 +431,11 @@ def read_service_inventory(
             item["probe_job_id"] = str(row["probe_job_id"])
         if probe_reason is not None:
             item["probe_reason"] = probe_reason[:200]
+        item["tls"] = tls
+        if row["tls_job_id"] is not None:
+            item["tls_job_id"] = str(row["tls_job_id"])
+        if tls_reason is not None:
+            item["tls_reason"] = tls_reason[:200]
         services.append(item)
     total = int(rows[0]["total"]) if rows else 0
     return services, total

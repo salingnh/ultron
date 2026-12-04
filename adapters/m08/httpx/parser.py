@@ -137,11 +137,11 @@ def parse(output_dir: Path, task: dict[str, Any], evidence: list[dict[str, Any]]
     order: list[str] = []
     groups: dict[str, dict[str, Any]] = {}
     for line_number, record in _records(Path(output_dir)):
-        service_key, virtual_host = _target_of(record, line_number, wires)
-        application_key = _application_key(record, line_number, service_key, virtual_host)
+        service_keys, virtual_host = _target_of(record, line_number, wires)
+        application_key = _application_key(record, line_number, service_keys, virtual_host)
         group = groups.get(application_key)
         if group is None:
-            group = {"service_key": service_key, "name": virtual_host, "records": []}
+            group = {"services": service_keys, "name": virtual_host, "records": []}
             groups[application_key] = group
             order.append(application_key)
         group["records"].append((line_number, record))
@@ -151,12 +151,14 @@ def parse(output_dir: Path, task: dict[str, Any], evidence: list[dict[str, Any]]
     relationships: list[dict[str, Any]] = []
     for application_key in order:
         group = groups[application_key]
-        service_key = str(group["service_key"])
+        service_keys = tuple(str(item) for item in group["services"])
         virtual_host = group["name"]
         records_here: list[tuple[int, dict[str, Any]]] = group["records"]
         # A virtual-host probe links the application to the service it answered on and to the name
-        # the campaign resolved for it (item 137); no edge is invented for an address probe.
-        discovered_from = [service_key]
+        # the campaign resolved for it (item 137); no edge is invented for an address probe. One
+        # name may be paired with several services (edges): the tool probes the wire once, the app
+        # is served by each of those services, and every SERVES edge is recorded (item 171).
+        discovered_from = [*service_keys]
         if isinstance(virtual_host, str):
             discovered_from.append(virtual_host)
         applications.append(
@@ -168,15 +170,16 @@ def parse(output_dir: Path, task: dict[str, Any], evidence: list[dict[str, Any]]
                 "evidence_refs": _evidence_refs(),
             }
         )
-        relationships.append(
-            {
-                "type": "SERVES",
-                "from": service_key,
-                "to": application_key,
-                "confidence": APP_CONFIDENCE,
-                "evidence_refs": _evidence_refs(),
-            }
-        )
+        for service_key in service_keys:
+            relationships.append(
+                {
+                    "type": "SERVES",
+                    "from": service_key,
+                    "to": application_key,
+                    "confidence": APP_CONFIDENCE,
+                    "evidence_refs": _evidence_refs(),
+                }
+            )
         base_line, base_record = _base_record(records_here)
         _emit_response_observations(observations, application_key, base_record, base_line)
         product = _service_product(records_here, base_record)
@@ -185,7 +188,7 @@ def parse(output_dir: Path, task: dict[str, Any], evidence: list[dict[str, Any]]
             # not to the shared edge service. One CDN address fronts many vhosts, so a service
             # subject would merge their products and attach every CVE to the edge; the address
             # target keeps the service subject because there the probe really is the service.
-            subject = application_key if isinstance(virtual_host, str) else service_key
+            subject = application_key if isinstance(virtual_host, str) else service_keys[0]
             observations.append(
                 _observation(subject, "service.product", product, PRODUCT_CONFIDENCE)
             )
@@ -194,7 +197,9 @@ def parse(output_dir: Path, task: dict[str, Any], evidence: list[dict[str, Any]]
         "observations": observations,
         "relationships": relationships,
         "findings": [],
-        "coverage_subjects": sorted({service for service, _name in wires.values()}),
+        "coverage_subjects": sorted(
+            {service for services, _name in wires.values() for service in services}
+        ),
     }
 
 
@@ -329,21 +334,32 @@ _DOMAIN = re.compile(
 )
 
 
-def _target_wires(task: dict[str, Any]) -> dict[str, tuple[str, str | None]]:
-    """`<wire value>` -> (service key, `dns:` name or None), the mapping M06 wrote to targets.txt.
+def _add_wire(
+    wires: dict[str, tuple[list[str], str | None]], wire: str, service: str, name: str | None
+) -> None:
+    services, current = wires.get(wire, ([], name))
+    if service not in services:
+        services.append(service)
+    wires[wire] = (services, name if name is not None else current)
+
+
+def _target_wires(task: dict[str, Any]) -> dict[str, tuple[tuple[str, ...], str | None]]:
+    """`<wire value>` -> (service keys, `dns:` name or None), the mapping M06 wrote to targets.txt.
 
     The service key stays the coverage identity; a `hosts` pair (item 137) makes the wire value
-    `name:port`, so the result is attributed to the same service while the application key carries
-    the name the campaign resolved. A name used here was validated by M05 and M06 (campaign asset,
-    current A/AAAA to the service address, signed `dns:` binding on the internet profile).
+    `name:port`, so the result is attributed to the services while the application key carries the
+    name the campaign resolved. One name may be paired with several services (edges): the tool
+    writes and probes the wire once, and the app is served by all of them (item 171). A name used
+    here was validated by M05 and M06 (campaign asset, current A/AAAA to the service address,
+    signed `dns:` binding on the internet profile).
     """
-    wires: dict[str, tuple[str, str | None]] = {}
+    wires: dict[str, tuple[list[str], str | None]] = {}
     for value in _input_targets(task):
         service_key = _service_key(value)
-        wires[_host_port(service_key)] = (service_key, None)
+        _add_wire(wires, _host_port(service_key), service_key, None)
     raw_hosts = (task.get("input") or {}).get("hosts")
     if raw_hosts is None:
-        return wires
+        return {wire: (tuple(services), name) for wire, (services, name) in wires.items()}
     if not isinstance(raw_hosts, list) or not all(isinstance(row, dict) for row in raw_hosts):
         raise ParserInputError("the approved task carries a malformed input.hosts")
     for row in raw_hosts:
@@ -354,14 +370,16 @@ def _target_wires(task: dict[str, Any]) -> dict[str, tuple[str, str | None]]:
             raise ParserInputError("input.hosts has an entry that is not (service key, dns name)")
         service_key = _service_key(service)
         host = name[len("dns:") :]
-        wires[f"{host}:{int(match.group('port'))}"] = (service_key, name)
-    return wires
+        _add_wire(wires, f"{host}:{int(match.group('port'))}", service_key, name)
+    return {wire: (tuple(services), name) for wire, (services, name) in wires.items()}
 
 
 def _target_of(
-    record: dict[str, Any], line_number: int, wires: dict[str, tuple[str, str | None]]
-) -> tuple[str, str | None]:
-    """The service (and virtual host) a result belongs to, from the `input` line it echoes."""
+    record: dict[str, Any],
+    line_number: int,
+    wires: dict[str, tuple[tuple[str, ...], str | None]],
+) -> tuple[tuple[str, ...], str | None]:
+    """The services (and virtual host) a result belongs to, from the `input` line it echoes."""
     raw = record.get("input")
     if not isinstance(raw, str) or not raw.strip():
         raise ParserInputError(f"{RESULT_FILE}:{line_number} has no input")
@@ -376,7 +394,7 @@ def _target_of(
 def _application_key(
     record: dict[str, Any],
     line_number: int,
-    service_key: str,
+    service_keys: tuple[str, ...],
     virtual_host: str | None,
 ) -> str:
     url = record.get("url")
@@ -391,7 +409,7 @@ def _application_key(
     host, port = _split_authority(match.group("authority").lower(), scheme, line_number)
     # Never mint an application key for a host this job did not target: a redirect to a foreign
     # name is not evidence about the campaign's own vhost, and the campaign did not resolve it.
-    expected = virtual_host[len("dns:") :] if virtual_host else _service_address(service_key)
+    expected = virtual_host[len("dns:") :] if virtual_host else _service_address(service_keys[0])
     if host != expected:
         raise ParserInputError(
             f"{RESULT_FILE}:{line_number} url {url!r} names {host!r}, but this job targeted "

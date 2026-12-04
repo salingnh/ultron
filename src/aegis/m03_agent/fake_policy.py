@@ -287,6 +287,12 @@ def bundle_services(bundle: ContextBundle) -> list[dict[str, Any]]:
             ),
             "probe": str(item.probe),
             "probe_job_id": (None if item.probe_job_id is None else str(plain(item.probe_job_id))),
+            # Item 171: the newest tls.fingerprint job naming the service, so the TLS step runs
+            # only for a probed service that has no TLS result yet.
+            "tls": str(getattr(item, "tls", None) or "none"),
+            "tls_job_id": (
+                None if getattr(item, "tls_job_id", None) is None else str(plain(item.tls_job_id))
+            ),
             # Item 137: the names the campaign resolved to the service address, the only source
             # for a virtual-host probe. `plain()` because the contract models are RootModels.
             "names": [str(plain(name)) for name in (item.names or ())],
@@ -619,9 +625,16 @@ class ScriptedLabPolicy:
             if fingerprint_job:
                 probe["depends_on"] = [fingerprint_job]
             return self._tool_call(request, PROBE_HTTP, ["web-probe"], probe)
-        tls = [job for job in jobs if job[0] == TLS_FINGERPRINT]
-        https = https_services(bundle)
-        if wants_tls and https and not tls:
+        # Item 171: the TLS step is for a probed https service with no TLS result, taken from the
+        # same inventory the bundle carries (a failed TLS job is shown but not automatically
+        # retried, mirroring the fingerprint/probe rule).
+        tls_services = {
+            str(item["key"]): item
+            for item in bundle_services(bundle)
+            if str(item.get("tls") or "none") == "none" and str(item.get("probe")) == "done"
+        }
+        https = [key for key in https_services(bundle) if key in tls_services]
+        if wants_tls and https:
             targets = https[:100]
             tls_input: dict[str, Any] = {
                 "targets": targets,

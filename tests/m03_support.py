@@ -454,13 +454,15 @@ def service_inventory_from_jobs(
         key = str(service["key"])
         fingerprint = coverage(key, "service.fingerprint")
         probe = coverage(key, "web.probe_http")
+        tls = coverage(key, "tls.fingerprint")
         item: dict[str, Any] = {
             "key": key,
             "protocol": str(service.get("protocol") or "tcp")[:32],
             "fingerprint": fingerprint[0],
             "probe": probe[0],
+            "tls": tls[0],
         }
-        for prefix, state in (("fingerprint", fingerprint), ("probe", probe)):
+        for prefix, state in (("fingerprint", fingerprint), ("probe", probe), ("tls", tls)):
             if state[1] is not None:
                 item[f"{prefix}_job_id"] = state[1]
             if state[2] is not None:

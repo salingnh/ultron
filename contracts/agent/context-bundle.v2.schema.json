@@ -137,6 +137,16 @@
           "probe_reason": {
             "type": "string",
             "maxLength": 200
+          },
+          "tls": {
+            "$ref": "#/$defs/ServiceCoverage"
+          },
+          "tls_job_id": {
+            "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+          },
+          "tls_reason": {
+            "type": "string",
+            "maxLength": 200
           }
 ,
           "names": {
