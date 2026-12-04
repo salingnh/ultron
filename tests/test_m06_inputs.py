@@ -133,3 +133,23 @@ def test_ipv6_targets_are_staged_only_when_the_deployment_has_a_route(
         manifest_name="manifest.httpx.yaml",
     )
     assert (tmp_path / "targets.txt").read_text(encoding="utf-8") == "\n"
+
+
+def test_one_name_paired_with_two_services_is_written_once(tmp_path: Path) -> None:
+    """Item 171: the tool probes a wire value once; two edges pair the name, not two scan lines."""
+    service_a = "service:172.67.197.23:443/tcp"
+    service_b = "service:104.21.92.182:443/tcp"
+    name = "dns:vl-nginx.salingnh.com"
+    _write(
+        tmp_path,
+        {
+            "targets": [service_a, service_b],
+            "ports": [443],
+            "hosts": [
+                {"service": service_a, "name": name},
+                {"service": service_b, "name": name},
+            ],
+        },
+        manifest_name="manifest.httpx.yaml",
+    )
+    assert (tmp_path / "targets.txt").read_text(encoding="utf-8") == "vl-nginx.salingnh.com:443\n"

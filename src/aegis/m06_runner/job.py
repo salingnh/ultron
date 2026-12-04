@@ -645,6 +645,7 @@ class JobRunner:
                 virtual_host = str(row.get("name") or "")
                 hosts_by_service.setdefault(service, []).append(virtual_host)
             values: list[str] = []
+            seen_values: set[str] = set()
             for item in targets:
                 if not ipv6_ok and _ipv6_target(item):
                     continue
@@ -657,9 +658,18 @@ class JobRunner:
                             f"virtual-host target {item!r} is not a service key",
                         )
                     port = int(match.group("port"))
-                    values.extend(specs.vhost_value(vhost, port) for vhost in virtual_hosts)
+                    # Item 171: one name may be paired with several services (edges); the tool
+                    # probes each wire value once, so write it once.
+                    for vhost in virtual_hosts:
+                        wire = specs.vhost_value(vhost, port)
+                        if wire not in seen_values:
+                            values.append(wire)
+                            seen_values.add(wire)
                     continue
-                values.append(specs.tool_target(item, name))
+                wire = specs.tool_target(item, name)
+                if wire not in seen_values:
+                    values.append(wire)
+                    seen_values.add(wire)
             targets_path = input_dir / "targets.txt"
             targets_path.write_text("\n".join(values) + "\n", encoding="utf-8")
             targets_path.chmod(0o644)

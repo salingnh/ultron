@@ -29,6 +29,7 @@ from aegis import validation
 from aegis.contracts_gen.agent.model_message_v2_schema import ModelMessage
 from aegis.m03_agent.mcp import ToolOutcome
 from aegis.m03_agent.surface import (
+    HTTP_PROTOCOLS,
     service_host,
     service_needs_work,
     services_missing_fingerprint,
@@ -213,6 +214,53 @@ def _service_block(
     return lines, {str(service.get("key")) for service in rendered}, hidden
 
 
+def _tls_block(services: Sequence[Mapping[str, Any]], room: int) -> tuple[list[str], int]:
+    """The per-name TLS step the model can still take, with the exact service/name pairs.
+
+    Item 171: once every service has a fingerprint and a probe result, the service block above has
+    no line for them - the live model then answered that it had no canonical service keys, and the
+    per-name TLS step never ran. A service whose probe is done, whose newest `tls.fingerprint` job
+    is absent or failed, and which has a campaign-resolved name is actionable: the model needs its
+    service key and name in one line to build `tls.fingerprint` with `hosts`. The bundle's
+    `services` array is the same read; this block never adds a second source.
+    """
+    candidates = [
+        service
+        for service in services
+        if str(service.get("probe")) == "done"
+        and str(service.get("tls") or "none") in {"none", "failed"}
+        and service.get("names")
+        and str(service.get("protocol")).lower() in HTTP_PROTOCOLS
+    ]
+    if not candidates:
+        return [], 0
+    lines = [
+        f"Per-name TLS step available: {len(candidates)} http(s) service(s) have a "
+        "campaign-resolved name and no TLS result; call tls.fingerprint with each service key and "
+        "its names as `hosts` pairs."
+    ]
+    rendered = 0
+    for service in candidates:
+        names = ",".join(str(name) for name in service.get("names") or ())
+        state = str(service.get("tls") or "none")
+        reason = service.get("tls_reason")
+        line = (
+            f"- {service.get('key')} protocol={service.get('protocol')} names={names} tls={state}"
+        )
+        if reason:
+            line += f" ({str(reason)[:80]})"
+        if len("\n".join([*lines, line])) > room:
+            break
+        lines.append(line)
+        rendered += 1
+    hidden = len(candidates) - rendered
+    if hidden:
+        tail = f"- ... {hidden} more (the bundle carries all {len(services)} services)"
+        if len("\n".join([*lines, tail])) <= room:
+            lines.append(tail)
+    return lines, hidden
+
+
 def _surface_block(
     surface: Sequence[Mapping[str, Any]],
     services: Sequence[Mapping[str, Any]],
@@ -369,8 +417,12 @@ def context_message(
     )
     if surface_lines:
         parts.append("\n".join(surface_lines))
+        room -= len("\n".join(surface_lines)) + 2
     if service_text:
         parts.append(service_text)
+    tls_lines, _hidden_tls = _tls_block(services, max(0, room))
+    if tls_lines:
+        parts.append("\n".join(tls_lines))
     if observations:
         window = list(observations[:30])
 

@@ -383,3 +383,68 @@ def test_an_application_key_with_a_name_is_a_valid_canonical_key() -> None:
     assert not checker.conforms("app:https://bad host:443", "aegis-canonical-key")
     # A name is not an address: the service key shape is unchanged.
     assert ipaddress.ip_address(ADDRESS)
+
+
+def test_one_name_paired_with_two_services_mints_one_app_with_two_serves(tmp_path: Path) -> None:
+    """Item 171: the tool probes the wire once; the app is served by both edges.
+
+    The old parser map kept one service per wire value (the last row), so the other edge's edge and
+    provenance silently disappeared; the app must carry both SERVES edges and both discovered_from
+    services, with one application asset (the name is the identity).
+    """
+    import json as json_module
+
+    from adapters.m08.httpx import parser as httpx_parser
+    from adapters.m08.tlsx import parser as tlsx_parser
+
+    service_a = "service:172.67.197.23:443/tcp"
+    service_b = "service:104.21.92.182:443/tcp"
+    hosts = [
+        {"service": service_a, "name": NAME},
+        {"service": service_b, "name": NAME},
+    ]
+    input_values = {"targets": [service_a, service_b], "ports": [443], "hosts": hosts}
+    app_key = f"app:https://{HOST}:443"
+
+    httpx_dir = tmp_path / "httpx-two"
+    httpx_dir.mkdir()
+    (httpx_dir / "result.jsonl").write_text(
+        json_module.dumps(
+            {"input": f"{HOST}:443", "url": f"https://{HOST}:443/", "status_code": 200}
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    http = httpx_parser.parse(httpx_dir, {"input": input_values}, [])
+    assert [item["canonical_key"] for item in http["assets"]] == [app_key]
+    assert sorted(http["assets"][0]["discovered_from"]) == sorted([service_a, service_b, NAME])
+    assert sorted(item["from"] for item in http["relationships"]) == sorted([service_a, service_b])
+    assert set(http["coverage_subjects"]) == {service_a, service_b}
+
+    tls_dir = tmp_path / "tlsx-two"
+    tls_dir.mkdir()
+    (tls_dir / "result.jsonl").write_text(
+        json_module.dumps(
+            {
+                "host": HOST,
+                "ip": ADDRESS,
+                "port": "443",
+                "probe_status": True,
+                "tls_version": "tls13",
+                "cipher": "TLS_AES_128_GCM_SHA256",
+                "not_before": "2026-11-01T11:03:18Z",
+                "not_after": "2027-01-30T12:02:07Z",
+                "subject_cn": "salingnh.com",
+                "subject_an": ["salingnh.com"],
+                "issuer_cn": "WE1",
+                "fingerprint_hash": {"sha256": "7" * 64},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    tls = tlsx_parser.parse(tls_dir, {"input": input_values}, [])
+    assert [item["canonical_key"] for item in tls["assets"]] == [app_key]
+    assert sorted(tls["assets"][0]["discovered_from"]) == sorted([service_a, service_b, NAME])
+    assert sorted(item["from"] for item in tls["relationships"]) == sorted([service_a, service_b])
+    assert set(tls["coverage_subjects"]) == {service_a, service_b}

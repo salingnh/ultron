@@ -20,6 +20,8 @@ and raises `ParserInputError`; nothing is attributed by guessing.
 
 Mapping (the manifest's `emits` block: service / `tls.certificate`, `tls.server`):
 
+  * one name may be paired with several services (edges): the wire is probed once and the app is
+    served by each of them, so the run declares the app once and a SERVES edge per service;
   * `tls.certificate` - the certificate the endpoint presented, in the shape the predicate registry
     documents: `{subject_cn, sans[], issuer, not_before, not_after, sha256}`.
     `subject_cn`/`issuer` are the tool's own CN fields (issuer falls back to the issuer DN when
@@ -89,35 +91,38 @@ def parse(output_dir: Path, task: dict[str, Any], evidence: list[dict[str, Any]]
     even when TLS runs before the HTTP probe.
     """
     wires = _target_wires(task)
-    services = sorted({service for service, _name in wires.values()})
+    targets = sorted({service for services, _name in wires.values() for service in services})
     observations: list[dict[str, Any]] = []
     assets: list[dict[str, Any]] = []
     relationships: list[dict[str, Any]] = []
     claimed: set[str] = set()
     for line_number, record in _records(Path(output_dir)):
-        wire, service_key, virtual_host = _record_target(record, line_number, wires)
+        wire, service_keys, virtual_host = _record_target(record, line_number, wires)
         if virtual_host is None:
-            subject = service_key
+            subject = service_keys[0]
         else:
             subject = _application_key(virtual_host, wire)
+            # Item 171: one name may be paired with several services (edges); the tool probes the
+            # wire once and the app is served by each of them.
             assets.append(
                 {
                     "kind": "application",
                     "canonical_key": subject,
-                    "discovered_from": [service_key, virtual_host],
+                    "discovered_from": [*service_keys, virtual_host],
                     "confidence": CERTIFICATE_CONFIDENCE,
                     "evidence_refs": [{"local_ref": RAW_REF}],
                 }
             )
-            relationships.append(
-                {
-                    "type": "SERVES",
-                    "from": service_key,
-                    "to": subject,
-                    "confidence": CERTIFICATE_CONFIDENCE,
-                    "evidence_refs": [{"local_ref": RAW_REF}],
-                }
-            )
+            for service_key in service_keys:
+                relationships.append(
+                    {
+                        "type": "SERVES",
+                        "from": service_key,
+                        "to": subject,
+                        "confidence": CERTIFICATE_CONFIDENCE,
+                        "evidence_refs": [{"local_ref": RAW_REF}],
+                    }
+                )
         if subject in claimed:
             # One handshake per endpoint: a second record for the same service/app means the tool
             # ran with a different argv (several ports per line) or the file was concatenated.
@@ -142,19 +147,28 @@ def parse(output_dir: Path, task: dict[str, Any], evidence: list[dict[str, Any]]
         "observations": observations,
         "relationships": relationships,
         "findings": [],
-        "coverage_subjects": services,
+        "coverage_subjects": targets,
     }
 
 
-def _target_wires(task: dict[str, Any]) -> dict[str, tuple[str, str | None]]:
-    """`host:port` the job wrote to targets.txt -> (service key, `dns:` name or None)."""
-    wires: dict[str, tuple[str, str | None]] = {}
+def _add_wire(
+    wires: dict[str, tuple[list[str], str | None]], wire: str, service: str, name: str | None
+) -> None:
+    services, current = wires.get(wire, ([], name))
+    if service not in services:
+        services.append(service)
+    wires[wire] = (services, name if name is not None else current)
+
+
+def _target_wires(task: dict[str, Any]) -> dict[str, tuple[tuple[str, ...], str | None]]:
+    """`host:port` the job wrote to targets.txt -> (service keys, `dns:` name or None)."""
+    wires: dict[str, tuple[list[str], str | None]] = {}
     for value in _input_targets(task):
         service_key = _service_key(value)
-        wires[_service_host_port(service_key)] = (service_key, None)
+        _add_wire(wires, _service_host_port(service_key), service_key, None)
     raw_hosts = (task.get("input") or {}).get("hosts")
     if raw_hosts is None:
-        return wires
+        return {wire: (tuple(services), name) for wire, (services, name) in wires.items()}
     if not isinstance(raw_hosts, list) or not all(isinstance(row, dict) for row in raw_hosts):
         raise ParserInputError("the approved task carries a malformed input.hosts")
     for row in raw_hosts:
@@ -164,15 +178,15 @@ def _target_wires(task: dict[str, Any]) -> dict[str, tuple[str, str | None]]:
         if match is None or not name.startswith("dns:"):
             raise ParserInputError("input.hosts has an entry that is not (service key, dns name)")
         service_key = _service_key(service)
-        wires[f"{name[len('dns:') :]}:{int(match.group('port'))}"] = (service_key, name)
-    return wires
+        _add_wire(wires, f"{name[len('dns:') :]}:{int(match.group('port'))}", service_key, name)
+    return {wire: (tuple(services), name) for wire, (services, name) in wires.items()}
 
 
 def _record_target(
     record: dict[str, Any],
     line_number: int,
-    wires: dict[str, tuple[str, str | None]],
-) -> tuple[str, str, str | None]:
+    wires: dict[str, tuple[tuple[str, ...], str | None]],
+) -> tuple[str, tuple[str, ...], str | None]:
     """The (wire value, service key, virtual host) a record proves, from tlsx's own `host`/`port`.
 
     tlsx echoes the input host in `host` (the name for a virtual-host target, the address for an
@@ -197,8 +211,8 @@ def _record_target(
         raise ParserInputError(
             f"{RESULT_FILE}:{line_number} reports {wire!r}, which this job did not target"
         )
-    service_key, virtual_host = found
-    return wire, service_key, virtual_host
+    service_keys, virtual_host = found
+    return wire, service_keys, virtual_host
 
 
 def _application_key(virtual_host: str, wire: str) -> str:
