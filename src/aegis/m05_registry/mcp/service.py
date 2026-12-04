@@ -230,12 +230,15 @@ class McpToolService:
         if rate_cap is not None:
             maximums["rate_limit"] = min(float(rate_cap), maximums.get("rate_limit", rate_cap))
         # Item 169: the campaign's own connection/packet caps are part of the published bound, the
-        # same values M05 refuses above; the broker would otherwise deny instead of pacing.
-        if connection_cap is not None:
+        # same values M05 refuses above; the broker would otherwise deny instead of pacing. Only a
+        # capability whose input is a count of target connections is bound (dnsx/subfinder query
+        # parallelism is not), the capability map is the one `campaign_input_maximums` uses.
+        bounded = caps.CAMPAIGN_INPUT_CAPS.get(capability, {})
+        if connection_cap is not None and "concurrency" in bounded:
             maximums["concurrency"] = min(
                 float(connection_cap), maximums.get("concurrency", connection_cap)
             )
-        if packet_cap is not None:
+        if packet_cap is not None and "packets_per_second" in bounded:
             maximums["packets_per_second"] = min(
                 float(packet_cap), maximums.get("packets_per_second", packet_cap)
             )

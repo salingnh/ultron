@@ -15,6 +15,7 @@ import pytest
 
 from aegis.m05_registry.caps import (
     CampaignPolicy,
+    apply_campaign_cap_from_roe,
     campaign_input_maximums,
     check_campaign_caps,
 )
@@ -99,5 +100,53 @@ def test_campaign_input_maximums_reads_only_known_rate_limits() -> None:
     # A boolean is not a number here, and a missing cap leaves the input alone.
     assert (
         campaign_input_maximums({"rate_limits": {"max_concurrent_connections_per_host": True}})
+        == {}
+    )
+
+
+def test_an_omitted_default_is_lowered_to_the_campaign_cap() -> None:
+    """The merged value is a platform default, not the caller's choice: derive it from the RoE.
+
+    The safety test on this head showed why this matters: naabu's schema default `concurrency: 4`
+    against a 1-connection RoE would otherwise refuse every scan before the target check runs.
+    """
+    record = m06_support.record("manifest.naabu.yaml")
+    policy = _policy(max_concurrent_connections_per_host=1)
+    derived = apply_campaign_cap_from_roe(
+        record,
+        {
+            "targets": ["ip:104.21.92.182"],
+            "ports": [80],
+            "concurrency": 4,
+            "packets_per_second": 100,
+        },
+        submitted={"targets": ["ip:104.21.92.182"], "ports": [80]},
+        policy=policy,
+    )
+    assert derived["concurrency"] == 1
+    # An explicit caller value is never silently lowered; the acceptance check refuses it.
+    explicit = apply_campaign_cap_from_roe(
+        record,
+        {"targets": ["ip:104.21.92.182"], "ports": [80], "concurrency": 4},
+        submitted={"targets": ["ip:104.21.92.182"], "ports": [80], "concurrency": 4},
+        policy=policy,
+    )
+    assert explicit["concurrency"] == 4
+
+
+def test_a_resolver_tool_is_not_bound_by_the_target_connection_cap() -> None:
+    """dnsx's `concurrency` is query parallelism, not connections to the target host."""
+    record = m06_support.record("manifest.dnsx.yaml")
+    derived = apply_campaign_cap_from_roe(
+        record,
+        {"targets": ["lab.aegis.test"], "concurrency": 8},
+        submitted={"targets": ["lab.aegis.test"]},
+        policy=_policy(max_concurrent_connections_per_host=1),
+    )
+    assert derived["concurrency"] == 8
+    assert (
+        campaign_input_maximums(
+            _policy(max_concurrent_connections_per_host=1).policy, "dns.resolve"
+        )
         == {}
     )

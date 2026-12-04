@@ -199,6 +199,9 @@ def test_the_campaign_connection_cap_bounds_the_published_concurrency() -> None:
     # min(contract, manifest, campaign): a looser campaign cap never exceeds the manifest's 4.
     service.policies = InMemoryCampaignPolicies({}, {}, connection_caps={CAMPAIGN_ID: 100})
     assert _input_properties(_tools(service)[DISCOVER])["concurrency"]["maximum"] == 4
+    # A resolver tool's concurrency is query parallelism, not target connections: unchanged.
+    service.policies = InMemoryCampaignPolicies({}, {}, connection_caps={CAMPAIGN_ID: 2})
+    assert _input_properties(_tools(service)[RESOLVE])["concurrency"]["maximum"] == 8
 
 
 def test_the_campaign_packet_cap_bounds_the_published_packet_rate() -> None:

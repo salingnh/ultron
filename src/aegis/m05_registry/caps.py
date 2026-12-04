@@ -37,6 +37,7 @@ __all__ = [
     "CAMPAIGN_INPUT_CAPS",
     "MAX_CAMPAIGN_TARGET_ADDRESSES",
     "MAX_CAMPAIGN_TARGET_PREFIXES",
+    "apply_campaign_cap_from_roe",
     "apply_rate_limit_from_cap",
     "campaign_input_maximums",
     "check_campaign_address_budget",
@@ -66,14 +67,20 @@ PROFILES = frozenset({"lab", "internet"})
 #: unconstrained beyond its contract schema.
 MANIFEST_INPUT_CAPS: Mapping[str, str] = {"concurrency": "maxConcurrency"}
 
-#: Capability inputs whose allowed maximum is the *campaign RoE's* rate limits (item 169):
-#: `input field -> rate_limits key`. A tool's own parallelism is a connection count, so it may not
-#: exceed the per-host connection cap the broker enforces; the packet rate is the RoE's own packet
-#: budget. `rate_limit` is handled by `apply_rate_limit_from_cap` / its own check because an
-#: omitted value is *derived* from the cap, not only refused above it.
-CAMPAIGN_INPUT_CAPS: Mapping[str, str] = {
-    "concurrency": "max_concurrent_connections_per_host",
-    "packets_per_second": "packets_per_second",
+#: Capability inputs whose allowed maximum is the *campaign RoE's* rate limits (item 169), per
+#: capability: `capability -> {input field -> rate_limits key}`. Only a capability whose
+#: `concurrency` is a count of **connections to the target** is bounded by the per-host connection
+#: cap the broker enforces; a resolver/enumeration tool's `concurrency` is query parallelism and
+#: does not open target connections. `rate_limit` is handled by `apply_rate_limit_from_cap` / its
+#: own check because an omitted value is *derived* from the cap, not only refused above it.
+CAMPAIGN_INPUT_CAPS: Mapping[str, Mapping[str, str]] = {
+    "network.discover_services": {
+        "concurrency": "max_concurrent_connections_per_host",
+        "packets_per_second": "packets_per_second",
+    },
+    "service.fingerprint": {"concurrency": "max_concurrent_connections_per_host"},
+    "web.probe_http": {"concurrency": "max_concurrent_connections_per_host"},
+    "tls.fingerprint": {"concurrency": "max_concurrent_connections_per_host"},
 }
 
 
@@ -216,17 +223,57 @@ def manifest_input_maximums(record: ManifestRecord) -> dict[str, int]:
     return maximums
 
 
-def campaign_input_maximums(policy: Mapping[str, Any]) -> dict[str, float]:
-    """The maximum of each campaign-capped input, from the RoE snapshot M05 signs against."""
+def campaign_input_maximums(
+    policy: Mapping[str, Any], capability: str | None = None
+) -> dict[str, float]:
+    """The maximum of each campaign-capped input for `capability`, from the RoE snapshot.
+
+    Without a capability (a whole-policy question) the fields of every target-connecting
+    capability are merged with the tightest cap, which is what a generic caller can use.
+    """
     rate_limits = policy.get("rate_limits")
     if not isinstance(rate_limits, Mapping):
         return {}
+    if capability is not None:
+        fields = CAMPAIGN_INPUT_CAPS.get(capability, {})
+    else:
+        fields = {
+            field_name: key
+            for per_capability in CAMPAIGN_INPUT_CAPS.values()
+            for field_name, key in per_capability.items()
+        }
     maximums: dict[str, float] = {}
-    for field_name, key in CAMPAIGN_INPUT_CAPS.items():
+    for field_name, key in fields.items():
         value = rate_limits.get(key)
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             maximums[field_name] = float(value)
     return maximums
+
+
+def apply_campaign_cap_from_roe(
+    record: ManifestRecord,
+    merged: Mapping[str, Any],
+    *,
+    submitted: Mapping[str, Any],
+    policy: CampaignPolicy,
+) -> dict[str, Any]:
+    """Lower an *omitted* capped input to the campaign cap; an explicit value is left to refuse.
+
+    The merged input carries schema/manifest defaults, not the caller's choice. A default above the
+    campaign cap (naabu's `concurrency: 4` against a 2-connection RoE) is the platform's own value,
+    so it is derived from the cap the same way `apply_rate_limit_from_cap` derives `rate_limit`; an
+    explicit caller value above the cap stays and `check_campaign_caps` refuses it, naming the
+    maximum. This never raises and never touches a field the caller submitted.
+    """
+    maximums = campaign_input_maximums(policy.policy, record.capability)
+    result = dict(merged)
+    for field_name, maximum in maximums.items():
+        if field_name in submitted:
+            continue
+        value = result.get(field_name)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > maximum:
+            result[field_name] = int(maximum)
+    return result
 
 
 def tighten_input_maximums(
@@ -372,7 +419,7 @@ def check_campaign_caps(
     # its packet rate may not exceed the RoE's packet budget). The broker would otherwise refuse
     # instead of pacing - a denied CONNECT the scanner reads as "closed". The refusal names the
     # allowed maximum, and `tools/list` publishes the same tightened bound.
-    for field_name, campaign_maximum in campaign_input_maximums(document).items():
+    for field_name, campaign_maximum in campaign_input_maximums(document, capability).items():
         input_value = merged_input.get(field_name)
         if (
             isinstance(input_value, (int, float))
