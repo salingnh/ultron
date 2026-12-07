@@ -298,12 +298,19 @@ def c1_duplicate_jobs(conn: Any, context: Context) -> list[Check]:
 
 def c2_result_duplicates(conn: Any, context: Context) -> list[Check]:
     """C2 every SUCCEEDED job has exactly one ingested envelope."""
+    # Set-based on purpose: `ingestion_inbox` has no index on `job_id` (the product never looks a
+    # result up by job, so it needs none), and a correlated `count(*)` per job seq-scanned the
+    # inbox once per SUCCEEDED job. On the 7-day soak that was 18-21 s at ~7,250 jobs and crossed
+    # `read_only_connection`'s 20 s statement timeout (the 2026-12-07 C2 violation); one GROUP BY
+    # over a hash join answers the same question in milliseconds.
     wrong = _n(
         conn,
         _run_campaigns()
-        + " SELECT count(*) AS n FROM soak c JOIN aegis.scan_job j USING (campaign_id)"
-        " WHERE j.status = 'SUCCEEDED'"
-        "   AND (SELECT count(*) FROM aegis.ingestion_inbox i WHERE i.job_id = j.job_id) <> 1",
+        + " SELECT count(*) AS n FROM ("
+        "   SELECT j.job_id FROM soak c JOIN aegis.scan_job j USING (campaign_id)"
+        "   LEFT JOIN aegis.ingestion_inbox i ON i.job_id = j.job_id"
+        "   WHERE j.status = 'SUCCEEDED'"
+        "   GROUP BY j.job_id HAVING count(i.event_id) <> 1) d",
         context.run_id,
     )
     return [
@@ -675,15 +682,14 @@ def c11_graph_and_projection(conn: Any, context: Context) -> list[Check]:
         conn, "SELECT count(*) AS n FROM aegis.relationship WHERE valid_to IS NULL"
     )
     types = ", ".join(f"'{name}'" for name in RELATIONSHIP_EDGE_TYPES)
-    graph_assets, assets_error = _graph_count("MATCH (a:Asset) RETURN count(a) AS n")
-    graph_edges, edges_error = _graph_count(
-        f"MATCH ()-[r]->() WHERE type(r) IN [{types}] RETURN count(r) AS n"
+    (counts, graph_error) = _graph_counts(
+        "CALL { MATCH (a:Asset) RETURN count(a) AS assets }"
+        f" CALL {{ MATCH ()-[r]->() WHERE type(r) IN [{types}] RETURN count(r) AS edges }}"
+        " CALL { MATCH ()-[f:HAS_FINDING]->() RETURN count(f) AS findings }"
+        " RETURN toString(assets) + ',' + toString(edges) + ',' + toString(findings) AS counts"
     )
+    graph_assets, graph_edges, graph_findings = counts if counts is not None else (-1, -1, -1)
     pg_findings = _n(conn, "SELECT count(*) AS n FROM aegis.finding")
-    graph_findings, findings_error = _graph_count(
-        "MATCH ()-[r:HAS_FINDING]->() RETURN count(r) AS n"
-    )
-    graph_error = assets_error or edges_error or findings_error
     # Exact equality is only meaningful once the projector reached the head: while it has work
     # left, `lag` itself is the measurement (the first check round of a fresh stack is one batch
     # behind and that is not a mismatch).
@@ -724,13 +730,26 @@ def c11_graph_and_projection(conn: Any, context: Context) -> list[Check]:
     ]
 
 
-def _graph_count(cypher: str) -> tuple[int, str | None]:
-    """One graph count and, when the read failed, why (a -1 with no reason is not evidence)."""
+def _graph_counts(cypher: str) -> tuple[tuple[int, int, int] | None, str | None]:
+    """Assets, relationship edges and HAS_FINDING edges in one graph read, or why it failed.
+
+    `support.neo4j_query` starts `cypher-shell` inside the Neo4j container: three separate counts
+    are three process launches (~3 s each under load), so C11 asks once and returns one string
+    column (`n,m,k`) - `cypher-shell --format plain` joins several columns into one cell, so a
+    multi-column RETURN is not an option here.
+    """
     try:
         rows = support.neo4j_query(cypher)
     except Exception as error:  # noqa: BLE001 - a graph that cannot be read is a mismatch
-        return -1, f"{type(error).__name__}: {error}"[:300]
-    return (int(rows[0]["n"]) if rows else 0), None
+        return None, f"{type(error).__name__}: {error}"[:300]
+    if not rows:
+        return None, "graph count returned no row"
+    raw = str(rows[0].get("counts", ""))
+    try:
+        assets, edges, findings = (int(part) for part in raw.split(","))
+    except ValueError:
+        return None, f"unexpected graph counts {raw!r}"[:300]
+    return (assets, edges, findings), None
 
 
 # --- C12: honesty canaries ---------------------------------------------------------------
@@ -828,15 +847,22 @@ def c13_stack_health(conn: Any, context: Context) -> list[Check]:
         problems_project = ["AEGIS_DEV_PROJECT is not set: container liveness was not checked"]
     else:
         problems_project = []
-    for name in ("pg", "neo4j", "seaweedfs", "temporal") if context.project else ():
-        container = f"{context.project}-{name}"
-        running = _podman("inspect", "--format", "{{.State.Running}} {{.State.Pid}}", container)
-        state, _, pid = running.partition(" ")
-        if state != "true":
-            containers[container] = "not running"
-            continue
-        alive = bool(pid) and pid != "0" and Path(f"/proc/{pid}").exists()
-        containers[container] = "alive" if alive else f"DEAD (pid {pid} gone)"
+        # One `podman ps` for all four containers: four `podman inspect` calls are four process
+        # launches (~0.3 s each), which alone pushed this check over 2 s on the loaded soak host.
+        listed = _podman("ps", "-a", "--format", "{{.Names}}\t{{.State}}\t{{.Pid}}")
+        states: dict[str, tuple[str, str]] = {}
+        for line in listed.splitlines():
+            name, _, rest = line.partition("\t")
+            state, _, pid = rest.partition("\t")
+            states[name] = (state, pid)
+        for name in ("pg", "neo4j", "seaweedfs", "temporal"):
+            container = f"{context.project}-{name}"
+            state, pid = states.get(container, ("", ""))
+            if state != "running":
+                containers[container] = "not running" if state else "not found"
+                continue
+            alive = bool(pid) and pid != "0" and Path(f"/proc/{pid}").exists()
+            containers[container] = "alive" if alive else f"DEAD (pid {pid} gone)"
     healthz: dict[str, Any] = {}
     try:
         healthz = _api("/healthz")
