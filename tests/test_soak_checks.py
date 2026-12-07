@@ -43,7 +43,11 @@ RUN = "g24-test"
 @pytest.fixture()
 def connection(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     # Neo4j is not part of the database test; the graph half of C11 is stubbed to "same as PG".
-    monkeypatch.setattr(checks.support, "neo4j_query", lambda cypher: [{"n": 0}])
+    monkeypatch.setattr(
+        checks,
+        "_graph_counts",
+        lambda edge_types: ({"assets": 0, "edges": 0, "findings": 0}, None),
+    )
     import psycopg
     from psycopg.rows import dict_row
 

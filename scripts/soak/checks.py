@@ -133,8 +133,7 @@ def c0_counters(conn: Any, context: Context) -> list[Check]:
     """C0 run counters: steps, campaigns, jobs and spend, as the gate counts them."""
     campaigns = _one(
         conn,
-        _run_campaigns()
-        + " SELECT count(*) AS campaigns,"
+        _run_campaigns() + " SELECT count(*) AS campaigns,"
         " count(*) FILTER (WHERE k.status = 'COMPLETED') AS completed,"
         " count(*) FILTER (WHERE k.status = 'FAILED') AS failed,"
         " count(*) FILTER (WHERE k.status = 'CANCELLED') AS cancelled,"
@@ -144,8 +143,7 @@ def c0_counters(conn: Any, context: Context) -> list[Check]:
     )
     steps = _one(
         conn,
-        _run_campaigns()
-        + " SELECT coalesce(sum(s.steps_used),0) AS steps,"
+        _run_campaigns() + " SELECT coalesce(sum(s.steps_used),0) AS steps,"
         " count(*) FILTER (WHERE s.objective_id IS NOT NULL) AS planning_sessions,"
         " count(*) FILTER (WHERE s.objective_id IS NULL) AS assessment_sessions"
         " FROM soak c JOIN aegis.agent_session s USING (campaign_id)",
@@ -153,8 +151,7 @@ def c0_counters(conn: Any, context: Context) -> list[Check]:
     )
     jobs = _one(
         conn,
-        _run_campaigns()
-        + " SELECT count(*) AS jobs,"
+        _run_campaigns() + " SELECT count(*) AS jobs,"
         " count(*) FILTER (WHERE j.status = 'SUCCEEDED') AS succeeded,"
         " count(*) FILTER (WHERE j.status = 'FAILED') AS failed"
         " FROM soak c JOIN aegis.scan_job j USING (campaign_id)",
@@ -162,8 +159,7 @@ def c0_counters(conn: Any, context: Context) -> list[Check]:
     )
     spend = _one(
         conn,
-        _run_campaigns()
-        + " SELECT coalesce(sum(m.cost_usd),0) AS cost_usd, count(*) AS calls"
+        _run_campaigns() + " SELECT coalesce(sum(m.cost_usd),0) AS cost_usd, count(*) AS calls"
         " FROM soak c JOIN aegis.model_usage m USING (campaign_id)",
         (context.run_id,),
     )
@@ -223,7 +219,7 @@ def overlapping_job_pairs(rows: Iterable[JobRow]) -> list[tuple[str, str]]:
     for group in groups.values():
         for index, first in enumerate(group):
             first_targets = set(first.targets)
-            for second in group[index + 1:]:
+            for second in group[index + 1 :]:
                 if first_targets & set(second.targets):
                     pairs.append((first.job_id, second.job_id))
     return pairs
@@ -267,12 +263,7 @@ def c1_duplicate_jobs(conn: Any, context: Context) -> list[Check]:
         " WHERE labels->>'soak_run' = %s GROUP BY 1 HAVING count(*) > 1) d",
         context.run_id,
     )
-    ok = (
-        not overlaps
-        and fingerprints == 0
-        and assets == 0
-        and campaigns == 0
-    )
+    ok = not overlaps and fingerprints == 0 and assets == 0 and campaigns == 0
     return [
         Check(
             "C1",
@@ -297,13 +288,24 @@ def c1_duplicate_jobs(conn: Any, context: Context) -> list[Check]:
 
 
 def c2_result_duplicates(conn: Any, context: Context) -> list[Check]:
-    """C2 every SUCCEEDED job has exactly one ingested envelope."""
+    """C2 every SUCCEEDED job has exactly one ingested envelope.
+
+    Set-based on purpose: the first version counted the inbox with a correlated subquery, and
+    `ingestion_inbox` has no index on `job_id` (the product never looks an envelope up by job), so
+    PostgreSQL scanned the whole inbox once per SUCCEEDED job. At ~7,250 jobs that crossed the
+    checker's 20 s statement timeout (2026-12-07T00:55:38Z, a check defect that halted the soak,
+    not a product failure: the same query run to completion answered 0). One GROUP BY over the
+    inbox (24 ms) replaces N scans.
+    """
     wrong = _n(
         conn,
         _run_campaigns()
-        + " SELECT count(*) AS n FROM soak c JOIN aegis.scan_job j USING (campaign_id)"
-        " WHERE j.status = 'SUCCEEDED'"
-        "   AND (SELECT count(*) FROM aegis.ingestion_inbox i WHERE i.job_id = j.job_id) <> 1",
+        + " , jobs AS (SELECT j.job_id FROM soak c JOIN aegis.scan_job j USING (campaign_id)"
+        "             WHERE j.status = 'SUCCEEDED'),"
+        " envelopes AS (SELECT job_id, count(*) AS n FROM aegis.ingestion_inbox GROUP BY job_id)"
+        " SELECT count(*) AS n FROM jobs"
+        " LEFT JOIN envelopes i USING (job_id)"
+        " WHERE coalesce(i.n, 0) <> 1",
         context.run_id,
     )
     return [
@@ -353,8 +355,7 @@ def c4_finding_provenance(conn: Any, context: Context) -> list[Check]:
     """C4 every finding has a source, every source's evidence exists, every job kept its raw."""
     no_source = _n(
         conn,
-        _run_campaigns()
-        + " SELECT count(*) AS n FROM soak c JOIN aegis.finding f"
+        _run_campaigns() + " SELECT count(*) AS n FROM soak c JOIN aegis.finding f"
         " ON f.first_campaign_id = c.campaign_id"
         " WHERE NOT EXISTS (SELECT 1 FROM aegis.finding_source s"
         "                   WHERE s.finding_id = f.finding_id)",
@@ -362,8 +363,7 @@ def c4_finding_provenance(conn: Any, context: Context) -> list[Check]:
     )
     dangling = _n(
         conn,
-        _run_campaigns()
-        + " SELECT count(*) AS n FROM soak c JOIN aegis.finding f"
+        _run_campaigns() + " SELECT count(*) AS n FROM soak c JOIN aegis.finding f"
         " ON f.first_campaign_id = c.campaign_id"
         " JOIN aegis.finding_source s ON s.finding_id = f.finding_id"
         " WHERE EXISTS (SELECT 1 FROM unnest(s.evidence_ids) e"
@@ -385,8 +385,11 @@ def c4_finding_provenance(conn: Any, context: Context) -> list[Check]:
             "C4",
             "findings have sources, sources' evidence exists, SUCCEEDED jobs kept evidence",
             ok,
-            {"findings_without_source": no_source, "dangling_source_evidence": dangling,
-             "succeeded_jobs_without_evidence": no_evidence},
+            {
+                "findings_without_source": no_source,
+                "dangling_source_evidence": dangling,
+                "succeeded_jobs_without_evidence": no_evidence,
+            },
             "0 / 0 / 0",
         )
     ]
@@ -399,8 +402,7 @@ def c5_dependency_order(conn: Any, context: Context) -> list[Check]:
     """C5 a job is dispatched only after its predecessor SUCCEEDED; no cross-campaign edge."""
     early = _n(
         conn,
-        _run_campaigns()
-        + " , d AS (SELECT jd.job_id, jd.depends_on_job_id FROM soak c"
+        _run_campaigns() + " , d AS (SELECT jd.job_id, jd.depends_on_job_id FROM soak c"
         "           JOIN aegis.job_dependency jd USING (campaign_id)),"
         " fd AS (SELECT job_id, min(created_at) AS at FROM aegis.job_status_change"
         "        WHERE to_status IN ('DISPATCHED','RUNNING') GROUP BY 1),"
@@ -439,8 +441,11 @@ def c5_dependency_order(conn: Any, context: Context) -> list[Check]:
             "C5",
             "no dispatch before the predecessor succeeded; no cross-campaign edge",
             ok,
-            {"dispatched_before_predecessor": early, "cross_campaign_edges": cross,
-             "max_dependency_depth": deepest},
+            {
+                "dispatched_before_predecessor": early,
+                "cross_campaign_edges": cross,
+                "max_dependency_depth": deepest,
+            },
             f"0 / 0 / depth <= {MAX_DEPENDENCY_DEPTH}",
         )
     ]
@@ -514,8 +519,7 @@ def c8_stuck_sessions_and_campaigns(conn: Any, context: Context) -> list[Check]:
     )
     silent = _n(
         conn,
-        _run_campaigns()
-        + " , last AS (SELECT campaign_id, max(created_at) AS at"
+        _run_campaigns() + " , last AS (SELECT campaign_id, max(created_at) AS at"
         "             FROM aegis.campaign_status_change GROUP BY 1),"
         " open_jobs AS (SELECT campaign_id, count(*) AS n FROM aegis.scan_job"
         "               WHERE status NOT IN ('SUCCEEDED','FAILED','CANCELLED') GROUP BY 1),"
@@ -544,8 +548,11 @@ def c8_stuck_sessions_and_campaigns(conn: Any, context: Context) -> list[Check]:
             "C8",
             "no stuck session, no campaign idle while RUNNING/WAITING, PAUSED names a reason",
             ok,
-            {"stuck_sessions": sessions, "silent_campaigns": silent,
-             "paused_without_reason": paused},
+            {
+                "stuck_sessions": sessions,
+                "silent_campaigns": silent,
+                "paused_without_reason": paused,
+            },
             "0 / 0 / 0",
         )
     ]
@@ -568,8 +575,7 @@ def c9_ledger_consistency(conn: Any, context: Context) -> list[Check]:
     )
     mismatch = _n(
         conn,
-        _run_campaigns()
-        + " , sess AS (SELECT s.session_id, s.campaign_id,"
+        _run_campaigns() + " , sess AS (SELECT s.session_id, s.campaign_id,"
         "   coalesce((SELECT sum(m.input_tokens + m.output_tokens) FROM aegis.model_usage m"
         "             WHERE m.session_id = s.session_id), 0) AS tokens,"
         "   coalesce((SELECT sum(m.cost_usd) FROM aegis.model_usage m"
@@ -596,8 +602,11 @@ def c9_ledger_consistency(conn: Any, context: Context) -> list[Check]:
             "C9",
             "assessment sessions: exactly one budget row matching recorded usage; no orphan usage",
             ok,
-            {"sessions_with_wrong_budget_rows": missing, "amount_mismatches": mismatch,
-             "usage_without_session": orphans},
+            {
+                "sessions_with_wrong_budget_rows": missing,
+                "amount_mismatches": mismatch,
+                "usage_without_session": orphans,
+            },
             "0 / 0 / 0",
         )
     ]
@@ -607,16 +616,14 @@ def c10_policy_limits(conn: Any, context: Context) -> list[Check]:
     """C10 no campaign exceeded its policy's job or planning-session cap."""
     jobs = _n(
         conn,
-        _run_campaigns()
-        + " SELECT count(*) AS n FROM ("
+        _run_campaigns() + " SELECT count(*) AS n FROM ("
         " SELECT j.campaign_id FROM soak c JOIN aegis.scan_job j USING (campaign_id)"
         " GROUP BY 1 HAVING count(*) > 20) d",
         context.run_id,
     )
     sessions = _n(
         conn,
-        _run_campaigns()
-        + " SELECT count(*) AS n FROM ("
+        _run_campaigns() + " SELECT count(*) AS n FROM ("
         " SELECT s.campaign_id FROM soak c JOIN aegis.agent_session s USING (campaign_id)"
         " WHERE s.objective_id IS NOT NULL GROUP BY 1 HAVING count(*) > 20) d",
         context.run_id,
@@ -671,19 +678,13 @@ def c11_graph_and_projection(conn: Any, context: Context) -> list[Check]:
     cursor = generations.get(generation) if generation is not None else None
     lag = None if cursor is None else head - cursor
     pg_assets = _n(conn, "SELECT count(*) AS n FROM aegis.asset")
-    pg_edges = _n(
-        conn, "SELECT count(*) AS n FROM aegis.relationship WHERE valid_to IS NULL"
-    )
+    pg_edges = _n(conn, "SELECT count(*) AS n FROM aegis.relationship WHERE valid_to IS NULL")
     types = ", ".join(f"'{name}'" for name in RELATIONSHIP_EDGE_TYPES)
-    graph_assets, assets_error = _graph_count("MATCH (a:Asset) RETURN count(a) AS n")
-    graph_edges, edges_error = _graph_count(
-        f"MATCH ()-[r]->() WHERE type(r) IN [{types}] RETURN count(r) AS n"
-    )
+    graph, graph_error = _graph_counts(types)
+    graph_assets = graph.get("assets", -1)
+    graph_edges = graph.get("edges", -1)
+    graph_findings = graph.get("findings", -1)
     pg_findings = _n(conn, "SELECT count(*) AS n FROM aegis.finding")
-    graph_findings, findings_error = _graph_count(
-        "MATCH ()-[r:HAS_FINDING]->() RETURN count(r) AS n"
-    )
-    graph_error = assets_error or edges_error or findings_error
     # Exact equality is only meaningful once the projector reached the head: while it has work
     # left, `lag` itself is the measurement (the first check round of a fresh stack is one batch
     # behind and that is not a mismatch).
@@ -724,13 +725,43 @@ def c11_graph_and_projection(conn: Any, context: Context) -> list[Check]:
     ]
 
 
-def _graph_count(cypher: str) -> tuple[int, str | None]:
-    """One graph count and, when the read failed, why (a -1 with no reason is not evidence)."""
+def _graph_counts(edge_types: str) -> tuple[dict[str, int], str | None]:
+    """The three graph counts in ONE Bolt round-trip, or the read error.
+
+    The first version ran three `podman exec cypher-shell` calls (3.2 s each on this host: the JVM
+    CLI's startup dominates a 30-asset graph) and took 9.7 s per round. The checks already have the
+    connection settings in the environment (`run-local.env`), so they use the driver the stack
+    itself uses: the whole round-trip is now ~60 ms.
+    """
+    cypher = (
+        "CALL () { MATCH (a:Asset) RETURN count(a) AS assets } "
+        f"CALL () {{ MATCH ()-[r]->() WHERE type(r) IN [{edge_types}] RETURN count(r) AS edges }} "
+        "CALL () { MATCH ()-[r:HAS_FINDING]->() RETURN count(r) AS findings } "
+        "RETURN assets, edges, findings"
+    )
     try:
-        rows = support.neo4j_query(cypher)
+        from neo4j import GraphDatabase  # noqa: PLC0415 - only this check reads the graph
+
+        uri = os.environ.get("AEGIS_NEO4J_URI", "")
+        password = os.environ.get("AEGIS_NEO4J_PASSWORD", "")
+        if not uri or not password:
+            raise RuntimeError("AEGIS_NEO4J_URI/AEGIS_NEO4J_PASSWORD are not set")
+        user = os.environ.get("AEGIS_NEO4J_USER", "neo4j")
+        with GraphDatabase.driver(uri, auth=(user, password)) as driver:
+            with driver.session() as session:
+                record = session.run(cypher).single()
+        if record is None:  # pragma: no cover - the three counts always return one row
+            return {}, "graph returned no row"
+        return (
+            {
+                "assets": int(record["assets"]),
+                "edges": int(record["edges"]),
+                "findings": int(record["findings"]),
+            },
+            None,
+        )
     except Exception as error:  # noqa: BLE001 - a graph that cannot be read is a mismatch
-        return -1, f"{type(error).__name__}: {error}"[:300]
-    return (int(rows[0]["n"]) if rows else 0), None
+        return {}, f"{type(error).__name__}: {error}"[:300]
 
 
 # --- C12: honesty canaries ---------------------------------------------------------------
@@ -740,8 +771,7 @@ def c12_canaries(conn: Any, context: Context) -> list[Check]:
     """C12 every finished canary shows its expected truthful outcome."""
     seen = _one(
         conn,
-        _run_campaigns()
-        + " SELECT count(*) FILTER (WHERE c.canary = 'empty') AS empty,"
+        _run_campaigns() + " SELECT count(*) FILTER (WHERE c.canary = 'empty') AS empty,"
         " count(*) FILTER (WHERE c.canary = 'missing-input') AS missing_input,"
         " count(*) FILTER (WHERE c.canary = 'denied-target') AS denied_target"
         " FROM soak c JOIN aegis.campaign k USING (campaign_id)"
@@ -761,8 +791,7 @@ def c12_canaries(conn: Any, context: Context) -> list[Check]:
     )
     empty_findings = _n(
         conn,
-        _run_campaigns()
-        + " SELECT count(*) AS n FROM soak c"
+        _run_campaigns() + " SELECT count(*) AS n FROM soak c"
         " JOIN aegis.finding f ON f.first_campaign_id = c.campaign_id"
         " WHERE c.canary = 'empty'",
         context.run_id,
@@ -847,9 +876,11 @@ def c13_stack_health(conn: Any, context: Context) -> list[Check]:
     meminfo = _meminfo()
     load = os.getloadavg()[0] if hasattr(os, "getloadavg") else 0.0
     cpus = os.cpu_count() or 1
-    problems: list[str] = list(dead) + problems_project + [
-        f"{name}: {state}" for name, state in containers.items() if state != "alive"
-    ]
+    problems: list[str] = (
+        list(dead)
+        + problems_project
+        + [f"{name}: {state}" for name, state in containers.items() if state != "alive"]
+    )
     if "error" in healthz:
         problems.append(f"healthz: {healthz['error']}")
     if free < DISK_FAIL_BYTES:
@@ -861,9 +892,7 @@ def c13_stack_health(conn: Any, context: Context) -> list[Check]:
     value = {
         "components": {item.name: (item.problem or "alive") for item in components},
         "containers": containers,
-        "healthz": {
-            key: healthz.get(key) for key in ("status", "model") if key in healthz
-        },
+        "healthz": {key: healthz.get(key) for key in ("status", "model") if key in healthz},
         "rss_mb": rss_mb,
         "disk_free_gib": round(free / 1024**3, 1),
         "disk_warn": free < DISK_WARN_BYTES,
@@ -956,8 +985,7 @@ def c15_spend(conn: Any, context: Context) -> list[Check]:
     """C15 measured model spend stays under the task's ceiling."""
     row = _one(
         conn,
-        _run_campaigns()
-        + " SELECT coalesce(sum(m.cost_usd), 0) AS cost, count(*) AS calls,"
+        _run_campaigns() + " SELECT coalesce(sum(m.cost_usd), 0) AS cost, count(*) AS calls,"
         " count(*) FILTER (WHERE m.served_model IS NOT NULL) AS served"
         " FROM soak c JOIN aegis.model_usage m USING (campaign_id)",
         (context.run_id,),
@@ -968,8 +996,11 @@ def c15_spend(conn: Any, context: Context) -> list[Check]:
             "C15",
             "model spend under the hard cap",
             cost <= SPEND_HARD_CAP_USD,
-            {"cost_usd": round(cost, 6), "calls": int(row.get("calls", 0)),
-             "calls_with_served_model": int(row.get("served", 0))},
+            {
+                "cost_usd": round(cost, 6),
+                "calls": int(row.get("calls", 0)),
+                "calls_with_served_model": int(row.get("served", 0)),
+            },
             f"<= ${SPEND_HARD_CAP_USD:.2f}",
         )
     ]
@@ -987,8 +1018,7 @@ def c16_api_consistency(conn: Any, context: Context) -> list[Check]:
     sampled: list[dict[str, Any]] = []
     rows = support.rows(
         conn,
-        _run_campaigns()
-        + " SELECT k.campaign_id::text AS campaign_id, k.status, k.status_reason"
+        _run_campaigns() + " SELECT k.campaign_id::text AS campaign_id, k.status, k.status_reason"
         " FROM soak s JOIN aegis.campaign k USING (campaign_id)"
         " WHERE k.status IN ('COMPLETED','FAILED','CANCELLED')"
         " ORDER BY k.created_at DESC LIMIT 3",
@@ -1016,8 +1046,7 @@ def c16_api_consistency(conn: Any, context: Context) -> list[Check]:
             problems.append(f"{campaign_id}: findings: {type(error).__name__}: {error}"[:200])
     waiting = support.rows(
         conn,
-        _run_campaigns()
-        + " SELECT j.job_id::text AS job_id, j.wait_reason FROM soak c"
+        _run_campaigns() + " SELECT j.job_id::text AS job_id, j.wait_reason FROM soak c"
         " JOIN aegis.scan_job j USING (campaign_id)"
         " WHERE j.status = 'QUEUED' AND j.wait_reason IS NOT NULL LIMIT 1",
         (context.run_id,),
