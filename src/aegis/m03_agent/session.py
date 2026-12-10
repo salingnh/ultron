@@ -13,8 +13,9 @@ and Configuration). The order is the card's acceptance:
    after the last node, before the result was written" case and is recorded, not re-run.
 3. **Finish once** - `agent_session.result` gets the contract `session-result.v2`,
    `steps_used`/`decision`/`stop_reason` are the row's status columns, and the ledger gets
-   `cycle_finished` (the outcome a retried call is answered from), `idle_cycle` (so M02's pause
-   threshold sees it), `stop_condition` and `budget`.
+   `cycle_finished` (the outcome a retried call is answered from), `idle_cycle` (when an idle
+   session reaches `idle_cycles_before_pause`, M03 ends it with `stop_reason=no_new_evidence`),
+   `stop_condition` and `budget`.
 4. **Cancel** - the campaign's cancel signal cancels this activity; the session row is finalised
    `CANCELLED`/`stop_reason=operator` from the last committed node state before the failure
    propagates (M02 waits for exactly that: `WAIT_CANCELLATION_COMPLETED`).
@@ -44,7 +45,7 @@ from aegis.contracts_gen.agent.session_result_v2_schema import (
 )
 from aegis.m02_orchestrator.types import SessionOutcome, SessionRequest
 from aegis.m03_agent.config import MAX_STEPS, SessionConfig
-from aegis.m03_agent.context import ContextSource
+from aegis.m03_agent.context import CampaignContext, ContextSource
 from aegis.m03_agent.ledger import CampaignLedger
 from aegis.m03_agent.ledger import connect as ledger_connect
 from aegis.m03_agent.mcp import ToolClient
@@ -187,7 +188,9 @@ async def run_session(
             # would lose the stop reason (this is why 02-nen-tang pins WAIT_CANCELLATION_COMPLETED).
             _finish_cancelled(deps, ref, nodes.last_state)
             raise
-    outcome, result = await asyncio.to_thread(_record, deps, request, ref, state)
+    outcome, result = await asyncio.to_thread(
+        _record, deps, request, ref, state, loaded=nodes._loaded
+    )
     return SessionRun(outcome=outcome, ref=ref, result=result, resumed=resumed, state=state)
 
 
@@ -254,10 +257,23 @@ def _record(
     request: SessionRequest,
     ref: SessionRef,
     state: Mapping[str, Any],
+    *,
+    loaded: CampaignContext | None = None,
 ) -> tuple[SessionOutcome, Mapping[str, Any]]:
     decision, stop_reason, steps, summary = _final_state(state)
     jobs = tuple(str(job) for job in state.get("jobs") or ())
     idle = decision == "wait" and not jobs
+    if idle:
+        ctx = (
+            loaded
+            if loaded is not None
+            else deps.context.load(request.campaign_id, cursor=request.cursor)
+        )
+        threshold = int(ctx.budget_item("idle_cycles_before_pause") or 3)
+        if ctx.idle_cycles + 1 >= threshold:
+            decision = "stop"
+            stop_reason = "no_new_evidence"
+            summary = f"no new evidence for {ctx.idle_cycles + 1} session(s)"
     cursor = int(state.get("graph_revision") or request.cursor)
     result = _session_result(
         ref, state, decision=decision, stop_reason=stop_reason, steps_used=steps, summary=summary
