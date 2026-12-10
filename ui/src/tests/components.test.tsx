@@ -1874,7 +1874,17 @@ describe('Ultron UI Reusable Components', () => {
       getResultSummaryBadges({
         counts: {},
         new_assets: {},
-        coverage: { complete: false, limitations: { total: 2, truncated: false, items: [] } },
+        coverage: {
+          complete: false,
+          limitations: {
+            total: 2,
+            truncated: false,
+            items: [
+              { code: 'EGRESS_DENIED', message: 'port 22 refused' },
+              { code: 'EGRESS_UNPROBED', message: 'port 80 not attempted' },
+            ],
+          },
+        },
         quarantined: 3,
       })
     ).toEqual({
@@ -1915,7 +1925,17 @@ describe('Ultron UI Reusable Components', () => {
       result_summary: {
         counts: { 'net.port_state': 3, 'http.technology': 2, 'tls.certificate': 1 },
         new_assets: { service: 3 },
-        coverage: { complete: false, limitations: { total: 2, truncated: false, items: [] } },
+        coverage: {
+          complete: false,
+          limitations: {
+            total: 2,
+            truncated: false,
+            items: [
+              { code: 'EGRESS_DENIED', message: 'port 22 refused' },
+              { code: 'EGRESS_UNPROBED', message: 'port 80 not attempted' },
+            ],
+          },
+        },
         quarantined: 4,
       },
     } as unknown as ScanJob;
