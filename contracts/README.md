@@ -19,6 +19,7 @@ Một schema chỉ được coi là đã phát hành khi biết ai phát và ai 
 | [common/ids.v2](common/ids.v2.schema.json), [common/error.v2](common/error.v2.schema.json) | dùng chung | mọi module | không phải event |
 | [campaign/campaign-create.v2](campaign/campaign-create.v2.schema.json) | UI/client → M26 | M01 | body REST, không mang actor (OI-10) |
 | [campaign/campaign.v2](campaign/campaign.v2.schema.json) | M26 (từ dữ liệu M01) | UI | read model |
+| [campaign/platform-limits.v2](campaign/platform-limits.v2.schema.json) | M26 (hằng số của M03/M05/M06) | UI | response GET /api/v2/limits: trần cố định và luật ủy quyền mục tiêu |
 | [campaign/roe-policy.v2](campaign/roe-policy.v2.schema.json) | M01 (qua `/campaigns/{id}/policy`) | M05 (trần tham số, `network_profile` lab\|internet ký vào task), M02 (budget), DDL `is_roe_policy_v2` | phản chiếu trong baseline, test so khớp |
 | [capabilities/dns/enumerate-subdomains.v2](capabilities/dns/enumerate-subdomains.v2.schema.json), [dns/resolve.v2](capabilities/dns/resolve.v2.schema.json) | M03 (input MCP) / người vận hành (job-submit) | M05, adapter M08 (Subfinder/DNSx) | |
 | [capabilities/network/discover-services.v2](capabilities/network/discover-services.v2.schema.json) | M03 (input MCP) / người vận hành (job-submit) | M05, adapter M09 (naabu v2.7.0) | egress target-bound (`targetBinding: required`); port set qua `/in/ports.txt` |
