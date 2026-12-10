@@ -358,6 +358,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/assets/{asset_id}/evidence-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: components["parameters"]["AssetId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Lịch sử quan sát tài sản theo quyền của người vận hành
+         * @description Chỉ trả các quan sát kiểm kê được duyệt của chiến dịch mà principal được cấp quyền. Giữ nguyên thời điểm quan sát, kể cả quan sát cũ, theo observed_at và observation_id giảm dần. Mỗi mã bằng chứng cần quyền riêng, cùng chiến dịch và job nguồn, và có phân loại PUBLIC hoặc INTERNAL.
+         */
+        get: operations["getOperatorAssetEvidenceHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/assets/{asset_id}/vulnerabilities": {
         parameters: {
             query?: never;
@@ -592,6 +614,42 @@ export interface components {
     schemas: {
         /** @enum {string} */
         VerificationTerminalReason: "CAMPAIGN_NOT_ACTIVE";
+        EvidenceHistoryPage: {
+            asset_id: components["schemas"]["Id"];
+            items: components["schemas"]["EvidenceHistoryObservation"][];
+            /** @description Null khi đã hết trang. */
+            next_cursor: string | null;
+        };
+        EvidenceHistoryObservation: {
+            observation_id: components["schemas"]["Id"];
+            campaign_id: components["schemas"]["Id"];
+            observed_at: components["schemas"]["Timestamp"];
+            provider: string | null;
+            provider_version: string | null;
+            /** @enum {unknown} */
+            polarity: "present" | "absent" | "negated";
+            evidence_ids: components["schemas"]["Id"][];
+            predicate: unknown;
+            value: unknown;
+        } & ({
+            /** @enum {unknown} */
+            predicate: "asset.seen" | "dns.resolves" | "dns.wildcard";
+            value: boolean;
+        } | {
+            /** @constant */
+            predicate: "net.port_state";
+            /** @enum {unknown} */
+            value: "open" | "closed" | "filtered";
+        } | {
+            /** @constant */
+            predicate: "web.discovered_by";
+            /** @enum {unknown} */
+            value: "crawl" | "archive" | "js" | "sitemap" | "robots";
+        } | {
+            /** @constant */
+            predicate: "http.status";
+            value: number;
+        });
         Asset: {
             asset_id: components["schemas"]["Id"];
             canonical_key: components["schemas"]["CanonicalKey"];
@@ -2817,6 +2875,45 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    getOperatorAssetEvidenceHistory: {
+        parameters: {
+            query?: {
+                /** @description Con trỏ next_cursor của trang trước. */
+                cursor?: string;
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                asset_id: components["parameters"]["AssetId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lịch sử quan sát được phép đọc */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceHistoryPage"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            /** @description Tài sản không có trong chiến dịch được cấp quyền */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["error.v2.schema"];
+                };
+            };
         };
     };
     listAssetVulnerabilities: {
