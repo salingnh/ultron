@@ -417,3 +417,28 @@ def test_datetimes_cross_the_contract_as_iso_strings() -> None:
     assert parameters["first_seen"] == MOMENT.isoformat()
     assert parameters["last_seen"] == MOMENT.isoformat()
     assert isinstance(parameters["revision"], int)
+
+
+def test_edge_op_carries_campaign_ids_from_sightings() -> None:
+    rel = RelationshipSnapshot(
+        relationship_id="rel-multi",
+        type="EXPOSES",
+        from_asset_id="asset-1",
+        to_asset_id="asset-2",
+        observed_at=MOMENT,
+        valid_from=MOMENT,
+        valid_to=None,
+        source_job_id=JOB,
+        confidence=1.0,
+        campaign_id=CAMPAIGN_A,
+        campaign_ids=(CAMPAIGN_A, CAMPAIGN_B),
+    )
+    planned = plan(
+        [asset_event("asset-1", "ip:10.0.0.1", 1)],
+        assets={"asset-1": snapshot("asset-1", "ip:10.0.0.1")},
+        relationships={"asset-1": (rel,)},
+    )
+    edge_ops = [op for op in planned.ops if op.entity == "relationship"]
+    assert len(edge_ops) == 1
+    assert edge_ops[0].parameters["campaign_ids"] == [CAMPAIGN_A, CAMPAIGN_B]
+    assert "$campaign_ids" in edge_ops[0].statement or "r.campaign_ids" in edge_ops[0].statement

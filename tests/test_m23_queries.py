@@ -276,6 +276,39 @@ def test_neighbors_never_walk_through_a_node_that_is_not_an_asset() -> None:
     assert result["edges"] == []
 
 
+def test_neighbors_include_rescan_campaign_via_edge_campaign_ids() -> None:
+    rescan = "01900000-0000-7000-8000-0000000c0010"
+    with graph_driver() as driver:
+        write_graph(
+            driver,
+            assets=[
+                asset("asset-a", "dns:a.test", campaign_ids=(CAMPAIGN_ID, rescan)),
+                asset("asset-b", "dns:b.test", campaign_ids=(CAMPAIGN_ID, rescan)),
+            ],
+            edges=[
+                RelationshipSnapshot(
+                    relationship_id="rel-rescan",
+                    type="SUBDOMAIN_OF",
+                    from_asset_id="asset-b",
+                    to_asset_id="asset-a",
+                    observed_at=datetime(2026, 12, 10, tzinfo=UTC),
+                    valid_from=datetime(2026, 12, 10, tzinfo=UTC),
+                    valid_to=None,
+                    source_job_id="01900000-0000-7000-8000-0000000000j1",
+                    confidence=1.0,
+                    campaign_id=CAMPAIGN_ID,
+                    campaign_ids=(CAMPAIGN_ID, rescan),
+                )
+            ],
+        )
+        result = queries.get_asset_neighbors(
+            driver, campaign_id=rescan, canonical_key="dns:a.test", max_hops=1, limit=10
+        )
+    validation.validate(NEIGHBORS_OUTPUT, result)
+    assert {node["canonical_key"] for node in result["nodes"]} == {"dns:a.test", "dns:b.test"}
+    assert len(result["edges"]) == 1
+
+
 def test_neighbors_are_limited_to_the_campaign() -> None:
     other = "01900000-0000-7000-8000-0000000c0009"
     with graph_driver() as driver:
