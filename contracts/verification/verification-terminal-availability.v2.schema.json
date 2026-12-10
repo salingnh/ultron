@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aegis.io/contracts/verification/verification-terminal-availability.v2.schema.json",
+  "title": "Trạng thái không khả dụng khi campaign đã kết thúc",
+  "description": "Hai trường trạng thái của một check xác minh khi campaign ở trạng thái COMPLETED, CANCELLED hoặc FAILED.",
+  "type": "object",
+  "required": [
+    "available",
+    "unavailable_reason"
+  ],
+  "properties": {
+    "available": {
+      "type": "boolean",
+      "const": false
+    },
+    "unavailable_reason": {
+      "$ref": "#/$defs/VerificationTerminalReason"
+    }
+  },
+  "$defs": {
+    "VerificationTerminalReason": {
+      "type": "string",
+      "enum": [
+        "CAMPAIGN_NOT_ACTIVE"
+      ]
+    }
+  }
+}
