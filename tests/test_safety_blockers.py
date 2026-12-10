@@ -10,7 +10,7 @@ from __future__ import annotations
 import ipaddress
 import json
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
@@ -407,57 +407,53 @@ def test_a_wildcard_zone_refuses_active_signing(monkeypatch: pytest.MonkeyPatch)
 # --- F3 guardrail 3: the campaign address budget pauses the campaign ----------------------
 
 
-def test_exceeding_the_campaign_address_budget_pauses_it(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+@requires_postgres
+def test_exceeding_the_campaign_address_budget_pauses_it() -> None:
+    import psycopg
+
     from aegis.m05_registry import caps
+    from tests.db_support import connect, migrated_database, seed_campaign
 
-    paused: list[dict[str, object]] = []
-
-    def fake_pause(connection: object, **kwargs: object) -> None:
-        paused.append(kwargs)
-
-    class FakeConnection:
-        def __init__(self, known: list[str]) -> None:
-            self.known = known
-
-        def execute(self, sql: str, params: object = None) -> Any:
-            if "jsonb_array_elements_text" in sql:
-                return self
-
-            raise AssertionError(sql)
-
-        def fetchall(self) -> list[tuple[str]]:
-            return [(value,) for value in self.known]
-
-    monkeypatch.setattr("aegis.m01_campaign.status.change_status", fake_pause)
     known = [f"93.184.216.{index}" for index in range(1, caps.MAX_CAMPAIGN_TARGET_ADDRESSES + 1)]
-    with pytest.raises(M05Error) as error:
+
+    def check(conn: psycopg.Connection[Any], campaign_id: str, addresses: list[str]) -> None:
         caps.check_campaign_address_budget(
-            cast(Any, FakeConnection(known)),
-            campaign_id="campaign-1",
-            addresses=["93.184.216.99"],
+            conn,
+            campaign_id=campaign_id,
+            addresses=addresses,
             actor={"kind": "module", "id": "M05"},
-            trace_id="trace-1",
+            trace_id="c" * 32,
         )
-    assert error.value.refusal.rule == "campaign_address_budget"
-    assert paused and paused[0]["action"] == "pause"
-    assert paused[0]["limit"] == {
-        "code": "CAMPAIGN_ADDRESS_BUDGET",
-        "addresses": caps.MAX_CAMPAIGN_TARGET_ADDRESSES + 1,
-        "max_addresses": caps.MAX_CAMPAIGN_TARGET_ADDRESSES,
-        "prefixes": 1,
-        "max_prefixes": caps.MAX_CAMPAIGN_TARGET_PREFIXES,
-    }
-    # The same address again, or a smaller set, does not trip the budget.
-    caps.check_campaign_address_budget(
-        cast(Any, FakeConnection(known[:10])),
-        campaign_id="campaign-1",
-        addresses=["93.184.216.99", "93.184.216.11"],
-        actor={"kind": "module", "id": "M05"},
-        trace_id="trace-1",
-    )
-    assert len(paused) == 1
+
+    def state(dsn: str, campaign_id: str) -> tuple[Any, ...]:
+        with connect(dsn) as conn:
+            row = conn.execute(
+                "SELECT status, status_limit FROM campaign WHERE campaign_id = %s", (campaign_id,)
+            ).fetchone()
+        assert row is not None
+        return tuple(row)
+
+    with migrated_database() as dsn:
+        campaign_id = seed_campaign(dsn).campaign_id
+        # A tuple-row connection, as M05 opens it: the real M01 pause reads its rows back on it.
+        with connect(dsn) as conn, conn.transaction():
+            check(conn, campaign_id, known)
+        assert state(dsn, campaign_id) == ("RUNNING", None)
+
+        with connect(dsn) as conn, conn.transaction():
+            with pytest.raises(M05Error) as error:
+                check(conn, campaign_id, [*known, "93.184.216.99"])
+        assert error.value.refusal.rule == "campaign_address_budget"
+        assert state(dsn, campaign_id) == (
+            "PAUSED",
+            {
+                "code": "CAMPAIGN_ADDRESS_BUDGET",
+                "addresses": caps.MAX_CAMPAIGN_TARGET_ADDRESSES + 1,
+                "max_addresses": caps.MAX_CAMPAIGN_TARGET_ADDRESSES,
+                "prefixes": 1,
+                "max_prefixes": caps.MAX_CAMPAIGN_TARGET_PREFIXES,
+            },
+        )
 
 
 # --- F3 guardrail 2: a CNAME outside the authorized suffixes stays passive-only ------------
