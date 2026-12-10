@@ -25,19 +25,26 @@ from __future__ import annotations
 
 import base64
 import binascii
-from datetime import datetime
-from typing import Annotated, Any
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Any, Literal
 
 import psycopg
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi import status as http_status
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from aegis import validation
+from aegis.contracts_gen.common.ids_v2_schema import Id, Timestamp
 from aegis.m23_graph import queries
 from aegis.m26_api.app import API_PREFIX
 from aegis.m26_api.db import ConnectionDep
 from aegis.m26_api.errors import INPUT_INVALID, ApiError
-from aegis.m26_api.operator import Principal, require_principal
+from aegis.m26_api.operator import (
+    EvidenceHistoryGrant,
+    EvidenceHistoryGrants,
+    Principal,
+    require_principal,
+)
 from aegis.m26_api.registry import RouterEntry, RouterRegistry
 from aegis.m26_api.tracing import TRACEPARENT_HEADER, current_trace_id, traceparent
 
@@ -55,7 +62,7 @@ ID_REFERENCE = "common/ids.v2.schema.json#/$defs/Id"
 NEIGHBORS_OUTPUT = "mcp/graph-queries.v2.schema.json#/$defs/get_asset_neighbors/properties/output"
 
 #: Operations this router implements; the conformance test compares it with the contract.
-ASSET_OPERATIONS = ("getAssetGraph", "getAssetHistory")
+ASSET_OPERATIONS = ("getAssetGraph", "getAssetHistory", "getOperatorAssetEvidenceHistory")
 
 _ERROR_400 = {"description": "Lỗi chuẩn (error.v2): tham số sai"}
 _ERROR_401 = {"description": "Lỗi chuẩn (error.v2): thiếu hoặc sai operator token"}
@@ -282,6 +289,179 @@ def get_asset_history(
             page[-1]["observed_at"], str(page[-1]["observation_id"])
         )
     return body
+
+
+class _EvidenceObservation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    observation_id: Id
+    campaign_id: Id
+    observed_at: Timestamp
+    provider: str | None
+    provider_version: str | None
+    polarity: Literal["present", "absent", "negated"]
+    evidence_ids: list[Id]
+
+
+class _BooleanObservation(_EvidenceObservation):
+    predicate: Literal["asset.seen", "dns.resolves", "dns.wildcard"]
+    value: StrictBool
+
+
+class _PortObservation(_EvidenceObservation):
+    predicate: Literal["net.port_state"]
+    value: Literal["open", "closed", "filtered"]
+
+
+class _DiscoveryObservation(_EvidenceObservation):
+    predicate: Literal["web.discovered_by"]
+    value: Literal["crawl", "archive", "js", "sitemap", "robots"]
+
+
+class _HttpStatusObservation(_EvidenceObservation):
+    predicate: Literal["http.status"]
+    value: Annotated[int, Field(strict=True, ge=100, le=599)]
+
+
+class EvidenceHistoryPage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    asset_id: Id
+    items: Annotated[
+        list[
+            Annotated[
+                _BooleanObservation
+                | _PortObservation
+                | _DiscoveryObservation
+                | _HttpStatusObservation,
+                Field(discriminator="predicate"),
+            ]
+        ],
+        Field(max_length=200),
+    ]
+    next_cursor: Annotated[str, Field(max_length=512)] | None
+
+
+def _require_evidence_history_grant(
+    request: Request, principal: Annotated[Principal, Depends(require_principal)]
+) -> EvidenceHistoryGrant:
+    grants = getattr(request.app.state, "evidence_history_grants", None)
+    grant = grants.root.get(principal.id) if isinstance(grants, EvidenceHistoryGrants) else None
+    if grant is None or not grant.campaign_ids:
+        raise ApiError(
+            http_status.HTTP_403_FORBIDDEN,
+            "POLICY_DENIED",
+            "no campaign access is configured for asset evidence history",
+            next_action="ESCALATE",
+        )
+    return grant
+
+
+# Filter authorization and the exact inventory value shapes before pagination. Only evidence IDs
+# with their own grant and matching source provenance are selected from the catalog.
+_EVIDENCE_HISTORY_SQL = """
+    WITH page AS MATERIALIZED (
+        SELECT o.observation_id, o.campaign_id, o.scan_id, o.observed_at,
+               NULLIF(o.provider, '') AS provider,
+               NULLIF(o.provider_version, '') AS provider_version,
+               o.predicate, o.value, o.polarity, o.evidence_ids
+          FROM observation o
+         WHERE o.subject_asset_id = %(asset)s
+           AND o.campaign_id = ANY(%(campaigns)s::uuid[])
+           AND o.predicate IN (
+               'asset.seen', 'dns.resolves', 'dns.wildcard',
+               'net.port_state', 'web.discovered_by', 'http.status'
+           )
+           AND CASE o.predicate
+               WHEN 'net.port_state' THEN o.value IN ('"open"', '"closed"', '"filtered"')
+               WHEN 'web.discovered_by' THEN o.value IN (
+                   '"crawl"', '"archive"', '"js"', '"sitemap"', '"robots"'
+               )
+               WHEN 'http.status' THEN o.value::text ~ '^[1-5][0-9]{2}$'
+               ELSE jsonb_typeof(o.value) = 'boolean'
+               END
+           AND (%(time)s::timestamptz IS NULL OR (o.observed_at, o.observation_id)
+                < (%(time)s::timestamptz, %(id)s::uuid))
+         ORDER BY o.observed_at DESC, o.observation_id DESC
+         LIMIT %(limit)s
+    )
+    SELECT p.observation_id::text, p.campaign_id::text, p.observed_at, p.provider,
+           p.provider_version, p.predicate, p.value, p.polarity,
+           ARRAY(
+               SELECT e.evidence_id::text
+                 FROM evidence e
+                WHERE e.evidence_id = ANY(%(evidence)s::uuid[])
+                  AND e.evidence_id = ANY(p.evidence_ids)
+                  AND e.campaign_id = p.campaign_id AND e.job_id = p.scan_id
+                  AND e.classification IN ('PUBLIC', 'INTERNAL')
+                ORDER BY e.evidence_id
+           ) AS evidence_ids
+      FROM page p
+     ORDER BY p.observed_at DESC, p.observation_id DESC
+"""
+
+
+@router.get(
+    "/assets/{asset_id}/evidence-history",
+    operation_id="getOperatorAssetEvidenceHistory",
+    summary="Lịch sử quan sát tài sản theo quyền của người vận hành",
+    responses={
+        400: _ERROR_400,
+        401: _ERROR_401,
+        403: {"description": "Lỗi chuẩn (error.v2): thiếu quyền đọc chiến dịch"},
+        404: {
+            "description": "Lỗi chuẩn (error.v2): tài sản không có trong chiến dịch được cấp quyền"
+        },
+    },
+)
+def get_operator_asset_evidence_history(
+    request: Request,
+    response: Response,
+    asset_id: str,
+    grant: Annotated[EvidenceHistoryGrant, Depends(_require_evidence_history_grant)],
+    db: ConnectionDep,
+    cursor: Annotated[str | None, Query(min_length=1, max_length=512)] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> EvidenceHistoryPage:
+    _trace(request, response)
+    response.headers["Cache-Control"] = "no-store"
+    if not _is_id(asset_id):
+        raise _not_found(asset_id)
+    after = decode_cursor(cursor) if cursor is not None else None
+    if after and (after[0].utcoffset() != timedelta(0) or cursor != encode_cursor(*after)):
+        raise _bad_request("cursor is not one this endpoint issued", "/cursor")
+    campaign_ids = [item.root for item in grant.campaign_ids]
+    if (
+        db.execute(
+            "SELECT 1 FROM asset_campaign WHERE asset_id = %s"
+            " AND campaign_id = ANY(%s::uuid[]) LIMIT 1",
+            (asset_id, campaign_ids),
+        ).fetchone()
+        is None
+    ):
+        raise _not_found(asset_id)
+    rows = db.execute(
+        _EVIDENCE_HISTORY_SQL,
+        {
+            "asset": asset_id,
+            "campaigns": campaign_ids,
+            "time": after[0] if after else None,
+            "id": after[1] if after else None,
+            "limit": limit + 1,
+            "evidence": [item.root for item in grant.evidence_ids],
+        },
+    ).fetchall()
+    page = rows[:limit]
+    next_cursor = (
+        encode_cursor(page[-1]["observed_at"], page[-1]["observation_id"])
+        if len(rows) > limit
+        else None
+    )
+    for observation in page:
+        observation["observed_at"] = observation["observed_at"].astimezone(UTC)
+    return EvidenceHistoryPage.model_validate(
+        {"asset_id": asset_id, "items": page, "next_cursor": next_cursor}
+    )
 
 
 def register(registry: RouterRegistry, *, prefix: str = API_PREFIX) -> RouterEntry:

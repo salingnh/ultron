@@ -35,7 +35,11 @@ from tests.m23_support import (
 
 pytestmark = requires_pipeline
 
-CONTRACT_PATHS = ("/assets/{asset_id}/graph", "/assets/{asset_id}/history")
+CONTRACT_PATHS = (
+    "/assets/{asset_id}/graph",
+    "/assets/{asset_id}/history",
+    "/assets/{asset_id}/evidence-history",
+)
 METHODS = frozenset({"get", "post", "put", "patch", "delete"})
 MISSING_ASSET = "01900000-0000-7000-8000-0000000c0fff"
 
@@ -140,6 +144,9 @@ def test_parameters_match_the_contract(client: TestClient) -> None:
     assert graph_contract == graph_app
     history_contract = names(contract_operations["getAssetHistory"][2], contract)
     assert history_contract == {"cursor", "limit"}
+    evidence_operation = "getOperatorAssetEvidenceHistory"
+    assert names(contract_operations[evidence_operation][2], contract) == {"cursor", "limit"}
+    assert names(app[evidence_operation][2], app_spec(client)) == {"cursor", "limit"}
 
 
 def test_documented_status_codes_cover_the_contract(client: TestClient) -> None:
@@ -415,7 +422,11 @@ def test_both_operations_require_an_operator_token(
 
 
 def test_the_module_exports_its_operation_ids() -> None:
-    assert ASSET_OPERATIONS == ("getAssetGraph", "getAssetHistory")
+    assert ASSET_OPERATIONS == (
+        "getAssetGraph",
+        "getAssetHistory",
+        "getOperatorAssetEvidenceHistory",
+    )
     assert graph.GRAPH_NODE_KEYS  # the module is imported for its side-effect-free tables
 
 

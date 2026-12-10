@@ -359,6 +359,8 @@ def test_every_mounted_operation_requires_the_operator_token(
         # G1.4b: the two locked graph reads (asset graph and its history).
         "getAssetGraph",
         "getAssetHistory",
+        # Item 100: campaign-scoped operator evidence history.
+        "getOperatorAssetEvidenceHistory",
         # G1.6 slice C: the candidate CVE read of one asset.
         "listAssetVulnerabilities",
         # G2 slice A: the findings read model, the operator lifecycle and the C07 assessment.
