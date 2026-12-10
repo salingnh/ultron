@@ -1948,6 +1948,11 @@ describe('Ultron UI Reusable Components', () => {
       expect(screen.getByText('Phủ sóng chưa đầy đủ (2)')).toBeInTheDocument();
       expect(screen.getByText('4 mục bị cách ly')).toBeInTheDocument();
 
+      const jobsTable = screen.getByRole('table', { name: 'Bảng chi tiết Job' });
+      expect(jobsTable).toHaveClass('jobs-table');
+      expect(jobsTable.querySelector('td[data-label="Trạng thái"]')).not.toBeNull();
+      expect(jobsTable.querySelector('td[data-label="Job & Công cụ"]')).not.toBeNull();
+
       fireEvent.click(screen.getByRole('button', { name: /Đồ thị Luồng/i }));
       expect(await screen.findByText('3 dịch vụ mở · 2 công nghệ · 1 chứng chỉ TLS')).toBeInTheDocument();
       expect(screen.getByText('Phủ sóng chưa đầy đủ')).toBeInTheDocument();
@@ -1960,5 +1965,26 @@ describe('Ultron UI Reusable Components', () => {
       findSpy.mockRestore();
       globalThis.ResizeObserver = origResizeObserver;
     }
+  });
+
+  it('shows Vietnamese explanation for POLICY_DENIED on /targets and keeps raw passive-only message under technical details', () => {
+    const rawMsg =
+      "target 'outside.org' is outside the authorized suffixes ['example.com']; it stays passive-only";
+    const error = {
+      code: 'POLICY_DENIED',
+      status: 403,
+      message: rawMsg,
+      field: '/targets',
+      next_action: 'REVIEW_ROE',
+    };
+
+    render(<ErrorDisplay error={error} />);
+
+    expect(screen.getByText(/ngoài danh sách hậu tố tên miền được ủy quyền/i)).toBeInTheDocument();
+    expect(screen.queryByText(rawMsg)).not.toBeInTheDocument();
+
+    const toggle = screen.getByRole('button', { name: /Xem chi tiết kỹ thuật/ });
+    fireEvent.click(toggle);
+    expect(screen.getByText(/outside\.org.*stays passive-only/)).toBeInTheDocument();
   });
 });

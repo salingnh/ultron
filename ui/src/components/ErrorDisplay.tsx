@@ -159,6 +159,16 @@ interface InlineFieldErrorProps {
 export const InlineFieldError: React.FC<InlineFieldErrorProps> = ({ clientError, serverError }) => {
   if (!clientError && !serverError) return null;
 
+  const serverSummary = serverError
+    ? summarizeOperatorError({
+        code: serverError.code,
+        message: serverError.message,
+        field: serverError.field,
+        next_action: serverError.next_action,
+        next_action_detail: serverError.next_action_detail,
+      }).summary
+    : '';
+
   return (
     <div
       role="alert"
@@ -184,7 +194,7 @@ export const InlineFieldError: React.FC<InlineFieldErrorProps> = ({ clientError,
               ({serverError.field})
             </span>
           )}{' '}
-          <span>{serverError.message}</span>
+          <span>{serverSummary}</span>
           <div style={{ color: 'var(--ink)', marginTop: 2 }}>
             <strong>Bước tiếp theo:</strong> {serverError.next_action}
             {serverError.next_action_detail ? ` — ${serverError.next_action_detail}` : ''}

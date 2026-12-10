@@ -323,6 +323,14 @@ test.describe('Ultron Operations UI - 390px Responsive Verification', () => {
 
       await page.goto(`/jobs?campaign_id=${campaignId}`);
       await expect(page.getByText('Kế hoạch & Luồng thực thi Job')).toBeVisible();
+      await page.getByRole('button', { name: /Danh sách Bảng/ }).click();
+      const mobileJobsTable = page.getByRole('table', { name: 'Bảng chi tiết Job' });
+      await expect(mobileJobsTable).toBeVisible();
+      const mobileJobsOverflow = await mobileJobsTable.locator('..').evaluate((el) => ({
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+      }));
+      expect(mobileJobsOverflow.scrollWidth).toBeLessThanOrEqual(mobileJobsOverflow.clientWidth + 2);
       await assertNoHorizontalOverflow(page);
       await page.getByRole('button', { name: 'Đồ thị Luồng (React Flow)' }).click();
       await expect(page.locator('.react-flow__renderer')).toBeVisible();

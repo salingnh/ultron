@@ -355,7 +355,7 @@ export const JobTableFlowScreen: React.FC = () => {
         <ExecutionFlowGraph model={executionFlowModel} />
       ) : (
         <div className="table-container">
-          <table className="data-table" aria-label="Bảng chi tiết Job">
+          <table className="data-table jobs-table" aria-label="Bảng chi tiết Job">
             <thead>
               <tr>
                 <th>Job & Công cụ</th>
@@ -370,14 +370,14 @@ export const JobTableFlowScreen: React.FC = () => {
             <tbody>
               {jobs.length === 0 ? (
                 <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', padding: 24, color: 'var(--muted)' }}>
+                  <td colSpan={7} className="jobs-empty-cell" style={{ textAlign: 'center', padding: 24, color: 'var(--muted)' }}>
                     Chưa có job nào trong chiến dịch này.
                   </td>
                 </tr>
               ) : (
                 jobs.map((job) => (
                   <tr key={job.job_id}>
-                    <td>
+                    <td data-label="Job & Công cụ" className="jobs-cell-primary">
                       <div style={{ fontWeight: 600, color: 'var(--ink)' }}>{job.capability}</div>
                       <div style={{ fontSize: 'var(--text-xs)', color: 'var(--muted)' }}>
                         Công cụ: <strong>{job.provider}</strong> ({job.provider_version || 'n/a'})
@@ -416,7 +416,7 @@ export const JobTableFlowScreen: React.FC = () => {
                         <CopyableId value={job.job_id} prefix="Job ID" />
                       </div>
                     </td>
-                    <td>
+                    <td data-label="Trạng thái">
                       <StatusChip status={job.status} kind="job" />
                       {job.error && (
                         <div style={{ marginTop: 4 }}>
@@ -434,19 +434,19 @@ export const JobTableFlowScreen: React.FC = () => {
                         </div>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Ưu tiên & Fencing">
                       <div style={{ fontSize: 'var(--text-xs)' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                           <span style={{ color: 'var(--muted)' }}>Ưu tiên:</span>
                           <strong className="tabular">{job.priority} / 100</strong>
                         </div>
-                        <div style={{ display: 'flex', gap: 4, marginTop: 4 }}>
+                        <div style={{ display: 'flex', gap: 4, marginTop: 4, flexWrap: 'wrap' }}>
                           <span className="brand-badge">Lần thử: #{job.attempt}</span>
                           <span className="brand-badge">Gen: G{job.generation}</span>
                         </div>
                       </div>
                     </td>
-                    <td>
+                    <td data-label="Lý do chờ / Chặn điều phối">
                       {/* Reason text only for a QUEUED job with a wait_reason; show '—' otherwise */}
                       {job.status === 'QUEUED' && job.wait_reason ? (
                         <div>
@@ -471,7 +471,7 @@ export const JobTableFlowScreen: React.FC = () => {
                                 </div>
                               )}
                               {job.wait_reason.blocking_job_ids?.length ? (
-                                <div style={{ marginTop: 4, fontSize: '10.5px', color: 'var(--muted)' }}>
+                                <div style={{ marginTop: 4, fontSize: '10.5px', color: 'var(--muted)', wordBreak: 'break-all' }}>
                                   Chặn bởi: {job.wait_reason.blocking_job_ids.join(', ')}
                                 </div>
                               ) : null}
@@ -484,7 +484,7 @@ export const JobTableFlowScreen: React.FC = () => {
                         <span style={{ color: 'var(--muted)', fontSize: 'var(--text-xs)' }}>—</span>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Phụ thuộc (depends_on)">
                       {job.depends_on?.length ? (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                           {job.depends_on.map((depId, idx) => (
@@ -495,7 +495,7 @@ export const JobTableFlowScreen: React.FC = () => {
                         <span style={{ color: 'var(--muted)', fontSize: 'var(--text-xs)' }}>Không phụ thuộc</span>
                       )}
                     </td>
-                    <td>
+                    <td data-label="Thời điểm">
                       <span className="mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--muted)' }}>
                         Tạo: {new Date(job.created_at).toLocaleTimeString('vi-VN')}
                       </span>
@@ -505,7 +505,7 @@ export const JobTableFlowScreen: React.FC = () => {
                         </div>
                       )}
                     </td>
-                    <td style={{ textAlign: 'right' }}>
+                    <td className="jobs-cell-actions" style={{ textAlign: 'right' }}>
                       {(job.status === 'QUEUED' || job.status === 'RUNNING') && (
                         <button
                           type="button"
