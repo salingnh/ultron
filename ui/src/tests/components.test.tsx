@@ -1852,7 +1852,7 @@ describe('Ultron UI Reusable Components', () => {
           'tls.certificate': 1,
         },
         new_assets: { service: 3 },
-        coverage: { complete: true, limitations: 0 },
+        coverage: { complete: true, limitations: { total: 0, truncated: false, items: [] } },
         quarantined: 0,
       })
     ).toBe('3 dịch vụ mở · 2 công nghệ · 1 chứng chỉ TLS');
@@ -1864,7 +1864,7 @@ describe('Ultron UI Reusable Components', () => {
           'custom.probe_x': 5,
         },
         new_assets: {},
-        coverage: { complete: true, limitations: 0 },
+        coverage: { complete: true, limitations: { total: 0, truncated: false, items: [] } },
         quarantined: 0,
       })
     ).toBe('5 custom.probe_x');
@@ -1874,7 +1874,7 @@ describe('Ultron UI Reusable Components', () => {
       getResultSummaryBadges({
         counts: {},
         new_assets: {},
-        coverage: { complete: false, limitations: 2 },
+        coverage: { complete: false, limitations: { total: 2, truncated: false, items: [] } },
         quarantined: 3,
       })
     ).toEqual({
@@ -1915,7 +1915,7 @@ describe('Ultron UI Reusable Components', () => {
       result_summary: {
         counts: { 'net.port_state': 3, 'http.technology': 2, 'tls.certificate': 1 },
         new_assets: { service: 3 },
-        coverage: { complete: false, limitations: 2 },
+        coverage: { complete: false, limitations: { total: 2, truncated: false, items: [] } },
         quarantined: 4,
       },
     } as unknown as ScanJob;

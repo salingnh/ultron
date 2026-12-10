@@ -98,7 +98,7 @@ export function getResultSummaryBadges(summary?: JobResultSummary | null): Resul
   }
   return {
     coverageIncomplete: summary.coverage?.complete === false,
-    limitationsCount: summary.coverage?.limitations ?? 0,
+    limitationsCount: summary.coverage?.limitations.total ?? 0,
     quarantinedCount: summary.quarantined ?? 0,
   };
 }

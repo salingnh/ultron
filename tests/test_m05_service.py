@@ -703,19 +703,35 @@ def test_a_job_read_carries_the_summary_of_its_current_envelope() -> None:
             job_id = submitted.job["job_id"]
             assert "result_summary" not in jobs.get_job(job_id)
 
+        # One limitation more than job.v2 publishes, so the read must say it cut the list.
+        limitations = [
+            {
+                "code": "EGRESS_UNPROBED",
+                "message": f"203.0.113.{index} port(s) 80 were not attempted by the tool",
+                "subjects": [f"ip:203.0.113.{index}"],
+                "destination": {
+                    "host": f"203.0.113.{index}",
+                    "address": f"203.0.113.{index}",
+                    "ports": [80],
+                    "ports_total": 1,
+                },
+            }
+            for index in range(1, 52)
+        ]
         summary = {
             "counts": {"net.port_state": 2, "service.protocol": 2},
             "new_assets": {"service": 2},
-            "coverage": {"complete": True, "limitations": 0},
+            "coverage": {"complete": False, "limitations": len(limitations)},
             "quarantined": 0,
         }
+        coverage = {"subjects": [], "complete": False, "limitations": limitations}
         event = str(uuid7())
         payload_hash = "a" * 64
         with connect(dsn) as connection:
             connection.execute(
                 "INSERT INTO ingestion_inbox (event_id, dedup_key, job_id, payload_hash,"
-                " hash_version, status, receipt, result_summary)"
-                " VALUES (%s, %s, %s, %s, 'aegis-c14n/1', 'accepted', %s, %s)",
+                " hash_version, status, receipt, result_summary, coverage)"
+                " VALUES (%s, %s, %s, %s, 'aegis-c14n/1', 'accepted', %s, %s, %s)",
                 (
                     event,
                     f"job:{job_id}:envelope",
@@ -729,6 +745,7 @@ def test_a_job_read_carries_the_summary_of_its_current_envelope() -> None:
                         }
                     ),
                     Jsonb(summary),
+                    Jsonb(coverage),
                 ),
             )
             connection.execute(
@@ -740,4 +757,10 @@ def test_a_job_read_carries_the_summary_of_its_current_envelope() -> None:
             read = jobs.get_job(job_id)
         validation.validate("capability/job.v2.schema.json", read)
         assert read["envelope_event_id"] == event
-        assert read["result_summary"] == summary
+        assert read["result_summary"] == {
+            **summary,
+            "coverage": {
+                "complete": False,
+                "limitations": {"total": 51, "truncated": True, "items": limitations[:50]},
+            },
+        }
