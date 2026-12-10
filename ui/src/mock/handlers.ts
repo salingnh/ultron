@@ -24,6 +24,7 @@ import type {
   CampaignEventsResponse,
   CapabilitiesResponse,
   CampaignActivityResponse,
+  PlatformLimits,
   ProvenanceDetail,
   CampaignStatus,
   JobStatus,
@@ -739,5 +740,42 @@ export const mockHandlers = {
     };
     idempotencyStore.set(storeKey, { fingerprint, response: job });
     return JSON.parse(JSON.stringify(job)) as ScanJob;
+  },
+
+  async getPlatformLimits(): Promise<PlatformLimits> {
+    await new Promise((r) => setTimeout(r, 40));
+    return {
+      campaign_target_budget: {
+        max_addresses: 64,
+        max_prefixes: 16,
+        ipv4_prefix_length: 24,
+        ipv6_prefix_length: 48,
+      },
+      agent_session: {
+        max_steps: 30,
+      },
+      decision_context: {
+        max_observations: 60,
+        max_services: 40,
+        max_surface_assets: 50,
+        max_service_names: 8,
+      },
+      target_authorization: {
+        max_authorized_suffixes: 16,
+        rules: [
+          { rule: 'authorization_missing', enforced_at: ['create'] },
+          { rule: 'target_passive_only', enforced_at: ['create'] },
+          { rule: 'target_cname_outside_authorization', enforced_at: ['create'] },
+          { rule: 'target_cname_lookup_failed', enforced_at: ['create'] },
+          { rule: 'wildcard_dns', enforced_at: ['create'] },
+          { rule: 'target_wildcard_unknown', enforced_at: ['create'] },
+          { rule: 'target_unresolvable', enforced_at: ['job'] },
+          { rule: 'target_lookup_failed', enforced_at: ['job'] },
+        ],
+      },
+      coverage: {
+        max_limitations_per_job: 50,
+      },
+    };
   },
 };

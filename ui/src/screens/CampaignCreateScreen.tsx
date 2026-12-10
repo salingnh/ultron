@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ChevronLeft, Plus, Shield, Target, Info } from 'lucide-react';
 import { ApiError, apiClient, generateIdempotencyKey, toUiError } from '../api/client';
-import type { AppError, CapabilityItem, CreateCampaignRequest, UiError } from '../api/types';
+import type { AppError, CapabilityItem, CreateCampaignRequest, PlatformLimits, UiError } from '../api/types';
 import { ErrorDisplay, InlineFieldError } from '../components/ErrorDisplay';
 import { RoEPolicyFields } from '../components/RoEPolicyFields';
 import { InternetConfirmModal } from '../components/InternetConfirmModal';
@@ -27,6 +27,7 @@ export const CampaignCreateScreen: React.FC = () => {
   const navigate = useNavigate();
   const [values, setValues] = useState<CampaignFormValues>(INITIAL_VALUES);
   const [capabilities, setCapabilities] = useState<CapabilityItem[]>([]);
+  const [limits, setLimits] = useState<PlatformLimits | null>(null);
   const [clientErrors, setClientErrors] = useState<Record<string, string>>({});
   const [serverErrors, setServerErrors] = useState<Record<string, AppError | undefined>>({});
   const [topError, setTopError] = useState<UiError | null>(null);
@@ -45,6 +46,14 @@ export const CampaignCreateScreen: React.FC = () => {
       })
       .catch(() => {
         // Capability quick-select chips are optional helper metadata
+      });
+    apiClient
+      .getPlatformLimits()
+      .then((res) => {
+        if (mounted) setLimits(res);
+      })
+      .catch(() => {
+        // Limits panel degrades gracefully if /limits is unavailable
       });
     return () => {
       mounted = false;
@@ -326,10 +335,61 @@ export const CampaignCreateScreen: React.FC = () => {
               clientErrors={clientErrors}
               serverErrors={serverErrors}
               capabilities={capabilities}
+              limits={limits}
               disabled={submitting}
             />
           </div>
         </div>
+
+        {limits && (
+          <div className="card" style={{ marginBottom: 16 }}>
+            <div className="card-title" style={{ marginBottom: 8, fontSize: 'var(--text-sm)' }}>
+              <Info size={16} style={{ color: 'var(--accent)' }} />
+              <span>Giới hạn nền tảng &amp; Ngữ cảnh phiên</span>
+            </div>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                gap: 12,
+                fontSize: 'var(--text-xs)',
+                color: 'var(--muted)',
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 600, color: 'var(--ink)', marginBottom: 2 }}>
+                  Ngân sách địa chỉ (tự động tạm dừng khi vượt)
+                </div>
+                <div>
+                  Tối đa <strong className="mono tabular" style={{ color: 'var(--ink)' }}>{limits.campaign_target_budget.max_addresses}</strong> địa chỉ ·{' '}
+                  <strong className="mono tabular" style={{ color: 'var(--ink)' }}>{limits.campaign_target_budget.max_prefixes}</strong> prefix{' '}
+                  (<span className="mono">/{limits.campaign_target_budget.ipv4_prefix_length}</span> IPv4,{' '}
+                  <span className="mono">/{limits.campaign_target_budget.ipv6_prefix_length}</span> IPv6)
+                </div>
+              </div>
+              <div>
+                <div style={{ fontWeight: 600, color: 'var(--ink)', marginBottom: 2 }}>
+                  Phiên agent &amp; Cắt ngữ cảnh
+                </div>
+                <div>
+                  Tối đa <strong className="mono tabular" style={{ color: 'var(--ink)' }}>{limits.agent_session.max_steps}</strong> bước/phiên ·{' '}
+                  <strong className="mono tabular" style={{ color: 'var(--ink)' }}>{limits.decision_context.max_observations}</strong> observation ·{' '}
+                  <strong className="mono tabular" style={{ color: 'var(--ink)' }}>{limits.decision_context.max_services}</strong> dịch vụ ·{' '}
+                  <strong className="mono tabular" style={{ color: 'var(--ink)' }}>{limits.decision_context.max_surface_assets}</strong> tài sản
+                </div>
+              </div>
+              <div>
+                <div style={{ fontWeight: 600, color: 'var(--ink)', marginBottom: 2 }}>
+                  Độ phân giải tên &amp; Phủ sóng
+                </div>
+                <div>
+                  Tối đa <strong className="mono tabular" style={{ color: 'var(--ink)' }}>{limits.decision_context.max_service_names}</strong> tên miền/IP ·{' '}
+                  <strong className="mono tabular" style={{ color: 'var(--ink)' }}>{limits.coverage.max_limitations_per_job}</strong> giới hạn phủ sóng/job
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         <div
           className="card"

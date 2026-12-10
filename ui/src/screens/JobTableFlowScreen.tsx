@@ -16,6 +16,7 @@ import { StatusChip } from '../components/StatusChip';
 import { CopyableId } from '../components/CopyableId';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { ExecutionFlowGraph } from '../components/ExecutionFlowGraph';
+import { JobLimitsAndCoverage } from '../components/JobLimitsAndCoverage';
 import { buildExecutionFlowModel } from '../utils/executionFlow';
 import { formatResultSummaryLine, getResultSummaryBadges } from '../utils/resultSummary';
 
@@ -506,16 +507,26 @@ export const JobTableFlowScreen: React.FC = () => {
                       )}
                     </td>
                     <td className="jobs-cell-actions" style={{ textAlign: 'right' }}>
-                      {(job.status === 'QUEUED' || job.status === 'RUNNING') && (
+                      <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                         <button
                           type="button"
-                          className="btn btn-sm btn-danger"
-                          onClick={() => handleCancelJob(job.job_id)}
-                          title="Hủy job này"
+                          className="btn btn-sm"
+                          onClick={() => setSelectedJob(job)}
+                          title="Xem chi tiết job, giới hạn và độ phủ"
                         >
-                          <XCircle size={13} /> Hủy Job
+                          Chi tiết
                         </button>
-                      )}
+                        {(job.status === 'QUEUED' || job.status === 'RUNNING') && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-danger"
+                            onClick={() => handleCancelJob(job.job_id)}
+                            title="Hủy job này"
+                          >
+                            <XCircle size={13} /> Hủy Job
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -560,6 +571,7 @@ export const JobTableFlowScreen: React.FC = () => {
                   </div>
                 </div>
               )}
+              <JobLimitsAndCoverage job={selectedJob} />
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
