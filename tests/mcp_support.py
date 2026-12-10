@@ -224,7 +224,8 @@ class FakeJobService:
     def list_jobs(
         self,
         *,
-        campaign_id: str,
+        campaign_id: str | None = None,
+        project_id: str | None = None,
         status: str | None = None,
         cursor: str | None = None,
         limit: int = 50,

@@ -650,12 +650,36 @@ def close_project_route(
     idempotency_key: Annotated[str, IDEMPOTENCY_HEADER],
     principal: Annotated[Principal, Depends(require_principal)],
     db: ConnectionDep,
-    body: Annotated[dict[str, Any] | None, Body()] = None,
+    body: Annotated[dict[str, Any], Body()],
 ) -> dict[str, Any]:
     trace_id = _trace(request, response)
     _require_project_id(project_id)
-    reason = str(body.get("reason") or "") if isinstance(body, dict) else None
-    digest = request_hash(body or {})
+    if not isinstance(body, dict):
+        raise ApiError(
+            http_status.HTTP_400_BAD_REQUEST,
+            INPUT_INVALID,
+            "body must be a JSON object",
+            next_action="FIX_INPUT",
+        )
+    extra_keys = set(body.keys()) - {"reason"}
+    if extra_keys:
+        raise ApiError(
+            http_status.HTTP_400_BAD_REQUEST,
+            INPUT_INVALID,
+            f"unknown fields: {', '.join(sorted(extra_keys))}",
+            next_action="FIX_INPUT",
+        )
+    raw_reason = body.get("reason")
+    if not isinstance(raw_reason, str) or len(raw_reason) > 2000:
+        raise ApiError(
+            http_status.HTTP_400_BAD_REQUEST,
+            INPUT_INVALID,
+            "reason must be a string up to 2000 characters",
+            next_action="FIX_INPUT",
+            field="/reason",
+        )
+    reason = raw_reason
+    digest = request_hash(body)
     scope = f"POST /projects/{project_id}/close"
     lock_key(db, scope=scope, key=idempotency_key)
     try:

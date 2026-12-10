@@ -42,7 +42,8 @@ from aegis.contracts_gen.agent.activity_v2_schema import (
     SessionFinished,
     SessionStarted,
 )
-from aegis.m01_campaign.campaigns import create_campaign, timestamp
+from aegis.m01_campaign.campaigns import get_campaign, timestamp
+from aegis.m01_campaign.projects import create_project
 from aegis.m01_campaign.status import apply_workflow_action
 from aegis.m03_agent.config import SessionConfig
 from aegis.m03_agent.ledger import PostgresCampaignLedger
@@ -218,19 +219,27 @@ def started_campaign(dsn: str, *, name: str) -> SeededCampaign:
         },
     )
     with psycopg.connect(dsn, row_factory=dict_row) as conn, conn.transaction():
-        created = create_campaign(
-            conn, body=body, actor=OPERATOR, trace_id=uuid7().replace("-", "")[:32]
-        ).as_response()
+        project = create_project(
+            conn,
+            body=body | {"start_now": True},
+            actor=OPERATOR,
+            trace_id=uuid7().replace("-", "")[:32],
+        )
+        open_campaign = project["open_campaign"]
+        assert open_campaign is not None
+        campaign_id = open_campaign["campaign_id"]
+        created = get_campaign(conn, campaign_id=campaign_id)
+        assert created is not None
         apply_workflow_action(
             conn,
-            campaign_id=created["campaign_id"],
+            campaign_id=campaign_id,
             action="start",
             reason="activity read model test campaign",
             actor=MODULE_ACTOR,
             trace_id=uuid7().replace("-", "")[:32],
         )
     return SeededCampaign(
-        campaign_id=created["campaign_id"],
+        campaign_id=campaign_id,
         policy_version=created["policy_version"],
         scope_id=created["scope_id"],
         seed_domain="internal.example",

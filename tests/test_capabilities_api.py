@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from psycopg.rows import dict_row
 
 from aegis.common.repo import repository_root
-from aegis.m01_campaign.campaigns import create_campaign
+from aegis.m01_campaign.projects import create_project
 from aegis.m01_campaign.status import apply_workflow_action
 from aegis.m05_registry.ids import uuid7
 from aegis.m05_registry.registry import PostgresManifestRegistry
@@ -74,21 +74,25 @@ def _get(client: TestClient, *, headers: dict[str, str] | None = None, **params:
 def _campaign_with_policy(dsn: str, policy: dict[str, Any]) -> str:
     """An M01 campaign whose current RoE is `policy` (created and started for real)."""
     with psycopg.connect(dsn, row_factory=dict_row) as conn, conn.transaction():
-        created = create_campaign(
+        project = create_project(
             conn,
-            body=support.campaign_body(name="catalogue campaign", policy=policy),
+            body=support.campaign_body(name="catalogue campaign", policy=policy)
+            | {"start_now": True},
             actor=OPERATOR,
             trace_id=uuid7().replace("-", "")[:32],
-        ).as_response()
+        )
+        open_campaign = project["open_campaign"]
+        assert open_campaign is not None
+        campaign_id = open_campaign["campaign_id"]
         apply_workflow_action(
             conn,
-            campaign_id=created["campaign_id"],
+            campaign_id=campaign_id,
             action="start",
             reason="capability catalogue test",
             actor={"kind": "module", "id": "M02"},
             trace_id=uuid7().replace("-", "")[:32],
         )
-    return str(created["campaign_id"])
+    return str(campaign_id)
 
 
 def _contract_schema() -> dict[str, Any]:

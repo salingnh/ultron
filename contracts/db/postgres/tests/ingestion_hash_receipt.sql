@@ -18,10 +18,16 @@ DECLARE
   blocked int := 0; shape int := 0; unversioned int := 0;
   stored_event text; stored_hash text; stored_version text; stored_revision text;
 BEGIN
+  INSERT INTO project (project_id,name,objective,status,on_expiry,created_by)
+    VALUES (camp,'Hash and receipt','C03 fixture','ACTIVE','skip_new_runs','{"kind":"operator","id":"fixture"}');
+  INSERT INTO project_target_version (project_id,version,targets,targets_hash,created_by)
+    VALUES (camp,1,'{"domains":["hash.example"]}',repeat('6',64),'{"kind":"operator","id":"fixture"}');
+  INSERT INTO project_policy (project_id,version,policy,policy_hash,created_by)
+    VALUES (camp,1,'{"network_profile":"lab","max_parallel_jobs":10,"max_duration_hours":168}',repeat('6',64),'{"kind":"operator","id":"fixture"}');
   INSERT INTO policy_snapshot VALUES ('roe-6',camp,'{"network_profile":"lab","max_parallel_jobs":10,"max_duration_hours":168}',repeat('6',64),'{"kind":"operator","id":"fixture"}');
   INSERT INTO scope_snapshot VALUES (scope,camp,'{"domains":["hash.example"]}');
-  INSERT INTO campaign (campaign_id,name,objective,current_policy_version,scope_id,created_by)
-    VALUES (camp,'Hash and receipt','C03 fixture','roe-6',scope,'{"kind":"operator","id":"fixture"}');
+  INSERT INTO campaign (campaign_id,name,objective,current_policy_version,scope_id,created_by,project_id,project_target_version,trigger)
+    VALUES (camp,'Hash and receipt','C03 fixture','roe-6',scope,'{"kind":"operator","id":"fixture"}',camp,1,'manual');
   INSERT INTO campaign_target VALUES (seed,scope,'domain','hash.example','dns:hash.example');
   INSERT INTO policy_decision (decision_id,campaign_id,capability,provider,targets,input,decision,rationale,requested_by,target_refs,policy_version,scope_id,idempotency_key,trace_id)
     VALUES ('01900000-0000-7000-8000-000000000231',camp,'dns.enumerate_subdomains','subfinder','{dns:hash.example}','{"targets":["hash.example"]}','approved','C03 job','{"kind":"operator","id":"fixture"}',jsonb_build_array(jsonb_build_object('seed_id',seed),jsonb_build_object('canonical_key','dns:hash.example')),'roe-6',scope,'c03:1',repeat('6',32));

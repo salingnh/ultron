@@ -21,7 +21,7 @@ from aegis.m05_registry.mcp.graph import UnavailableGraphQueries
 from aegis.m05_registry.mcp.service import McpToolService
 from aegis.m05_registry.mcp.session import PostgresSessionDirectory
 from aegis.m05_registry.signing import KeyRing
-from aegis.m26_api import campaigns, jobs
+from aegis.m26_api import campaigns, jobs, projects
 from aegis.m26_api.app import create_app
 from aegis.m26_api.operator import TokenAuthenticator
 from aegis.m26_api.registry import RouterRegistry
@@ -49,6 +49,7 @@ def _app(dsn: str) -> tuple[TestClient, Any]:
     service = jobs.build_job_service(dsn, key_ring=KeyRing.dev(), manifests=lambda: [manifest])
     routers = RouterRegistry()
     campaigns.register(routers)
+    projects.register(routers)
     jobs.register(routers)
     app = create_app(
         routers,
@@ -62,8 +63,8 @@ def _app(dsn: str) -> tuple[TestClient, Any]:
 def _running_campaign(dsn: str, http: TestClient) -> dict[str, Any]:
     body = campaign_support.campaign_body(targets={"ips": ADDRESSES})
     created = campaign_support.create_campaign(http, key="budget-campaign", body=body)
-    assert created.status_code == 202, created.text
-    payload: dict[str, Any] = created.json()
+    assert created.status_code == 201, created.text
+    payload: dict[str, Any] = campaign_support.open_campaign_from_project(http, created)
     with psycopg.connect(dsn) as conn, conn.transaction():
         apply_workflow_action(
             conn,
