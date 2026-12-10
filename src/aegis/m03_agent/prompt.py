@@ -65,8 +65,8 @@ MAX_TOOL_TEXT_CHARS = 8000
 MAX_CONTEXT_CHARS = 12_000
 
 #: The answer shape for a plan call that does not return a tool call. `stop` has one meaning in
-#: `session-result.v2`: the objective is met; anything else is `wait` (the campaign stays alive and
-#: M02's idle counter decides about pausing with a reason).
+#: `session-result.v2`: the objective is met; anything else is `wait` (M03 ends consecutive idle
+#: sessions as `no_new_evidence` once `idle_cycles_before_pause` is reached).
 #:
 #: Shape is deliberately inside OpenAI's strict structured-output subset (G1.6): that wire sends
 #: this schema as `response_format.json_schema` with `strict: true`, which requires every property

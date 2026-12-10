@@ -619,3 +619,34 @@ def test_a_session_records_the_objective_it_worked_on(single_step_config: Sessio
     assert session.result["session_id"] == session.ref.session_id
     assert session.ref.status == "SUCCEEDED"
     assert isinstance(session.ref, SessionRef)
+
+
+def test_idle_session_stays_wait_below_threshold_and_stops_at_threshold() -> None:
+    below = deps_for(
+        responses=[decision_response("wait", "waiting for more evidence")],
+        context=FakeContext(
+            policy={"budget": {"idle_cycles_before_pause": 3}},
+            idle_cycles=1,
+        ),
+    )
+    below_run = run(run_session(session_request(), below.deps))
+    assert below_run.result is not None
+    assert below_run.result["decision"] == "wait"
+    assert "stop_reason" not in below_run.result
+    assert below_run.outcome.stop_reason is None
+    assert below_run.outcome.idle is True
+
+    at_limit = deps_for(
+        responses=[decision_response("wait", "still nothing new")],
+        context=FakeContext(
+            policy={"budget": {"idle_cycles_before_pause": 3}},
+            idle_cycles=2,
+        ),
+    )
+    limit_run = run(run_session(session_request(), at_limit.deps))
+    assert limit_run.result is not None
+    assert limit_run.result["decision"] == "stop"
+    assert limit_run.result["stop_reason"] == "no_new_evidence"
+    assert limit_run.result["summary"] == "no new evidence for 3 session(s)"
+    assert limit_run.outcome.stop_reason == "no_new_evidence"
+    assert limit_run.outcome.detail == "no new evidence for 3 session(s)"
