@@ -277,15 +277,15 @@ def main(argv: list[str] | None = None) -> int:
         else "unset (keyless sources)",
     )
 
-    support.section("1. campaign (POST /campaigns, internet profile, conservative caps)")
+    support.section("1. project (POST /projects, internet profile, conservative caps)")
     created = support.api(
         "POST",
-        "/api/v2/campaigns",
-        payload=campaign_body(domain),
+        "/api/v2/projects",
+        payload={**campaign_body(domain), "start_now": True},
         token=support.operator_token(),
         headers={"Idempotency-Key": f"internet-smoke-{uuid.uuid4()}"},
     )
-    campaign_id = str(created["campaign_id"])
+    campaign_id = str(created["open_campaign"]["campaign_id"])
     support.line("campaign_id", campaign_id)
     support.line("policy", str(created.get("policy_version")))
     support.line("policy body", SMOKE_POLICY)

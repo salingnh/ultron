@@ -261,17 +261,15 @@ def _create_campaign(run: Run, index: int, *, live: bool) -> tuple[str, bool]:
     body = workload.campaign_for(index, run_id=run.run_id, live=live)
     created = support.api(
         "POST",
-        "/api/v2/campaigns",
-        payload=body,
+        "/api/v2/projects",
+        payload={**body, "start_now": True},
         token=support.operator_token(),
         headers={"Idempotency-Key": workload.idempotency_key(run.run_id, index)},
     )
-    if not isinstance(created, dict) or "campaign_id" not in created:
-        raise RuntimeError(f"POST /campaigns answered {created!r}")
-    # A replay is answered from the stored record; the driver cannot tell it apart from a first
-    # create in the body, and does not need to: the deterministic key makes a second campaign for
-    # the same index impossible, and C1 fails the run if one appears anyway.
-    return str(created["campaign_id"])
+    open_c = created.get("open_campaign") if isinstance(created, dict) else None
+    if not isinstance(open_c, dict) or "campaign_id" not in open_c:
+        raise RuntimeError(f"POST /projects answered {created!r}")
+    return str(open_c["campaign_id"])
 
 
 def _campaign_status(campaign_id: str) -> dict[str, Any]:

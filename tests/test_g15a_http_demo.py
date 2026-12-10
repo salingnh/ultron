@@ -94,20 +94,22 @@ def test_the_flow_and_the_event_stream_over_http(dsn: str) -> None:
         ) as client,
     ):
         created = client.post(
-            f"{API}/campaigns",
-            json=support.campaign_body(name="G1.5a demo"),
+            f"{API}/projects",
+            json={**support.campaign_body(name="G1.5a demo"), "start_now": True},
             headers={"Idempotency-Key": "g15a-demo-create"},
         )
-        assert created.status_code == 202, created.text
+        assert created.status_code == 201, created.text
+        cid = created.json()["open_campaign"]["campaign_id"]
+        camp = client.get(f"{API}/campaigns/{cid}").json()
         campaign = SeededCampaign(
-            campaign_id=created.json()["campaign_id"],
-            policy_version=created.json()["policy_version"],
-            scope_id=created.json()["scope_id"],
+            campaign_id=cid,
+            policy_version=camp["policy_version"],
+            scope_id=camp["scope_id"],
             seed_domain="internal.example",
             seed_ip="10.114.53.53",
             known_asset="",
         )
-        evidence["campaign"] = {"id": campaign.campaign_id, "created_by": "POST /campaigns"}
+        evidence["campaign"] = {"id": campaign.campaign_id, "created_by": "POST /projects"}
 
         with service(dsn) as jobs_service:
             first_id = accept_job(jobs_service, campaign)

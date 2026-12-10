@@ -23,6 +23,7 @@ from aegis.m26_api.app import create_app
 from aegis.m26_api.campaigns import register as register_campaigns
 from aegis.m26_api.jobs import register as register_jobs
 from aegis.m26_api.operator import TokenAuthenticator
+from aegis.m26_api.projects import register as register_projects
 from aegis.m26_api.registry import RouterRegistry
 from tests import campaign_support as support
 from tests.db_support import OPERATOR, SeededCampaign
@@ -219,6 +220,7 @@ def job_completed_payload(job: dict[str, Any], status: str) -> dict[str, Any]:
 def api_app(dsn: str) -> FastAPI:
     """The M26 app with the campaign/jobs/flow/events routers, as `main.build_registry` mounts."""
     registry = RouterRegistry()
+    register_projects(registry)
     register_campaigns(registry)
     register_jobs(registry)
     flow.register(registry)

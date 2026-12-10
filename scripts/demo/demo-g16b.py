@@ -73,12 +73,12 @@ def main(argv: list[str] | None = None) -> int:
     body["targets"] = {"domains": [support.LAB_ZONE]}
     created = support.api(
         "POST",
-        "/api/v2/campaigns",
-        payload=body,
+        "/api/v2/projects",
+        payload={**body, "start_now": True},
         token=support.operator_token(),
         headers={"Idempotency-Key": f"demo-g16b:{support.now()}"},
     )
-    campaign_id = str(created["campaign_id"])
+    campaign_id = str(created["open_campaign"]["campaign_id"])
     support.line("campaign_id", campaign_id)
     support.line("seeds", support.LAB_ZONE)
 
