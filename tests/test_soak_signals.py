@@ -17,6 +17,7 @@ import textwrap
 import time
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 REPO = Path(__file__).resolve().parents[1]
 SOAK = REPO / "scripts" / "soak"
@@ -175,3 +176,104 @@ def test_a_creation_is_recorded_before_the_request_and_reconciled(
     g24._reconcile_creating(run)
     assert run.campaigns["8"]["campaign_id"] == "01a22ccc-2222-2222-2222-222222222222"
     assert run.campaigns["8"]["creating"] is False
+
+
+def test_expired_run_writes_failed_verdict_without_a_round(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    run = _expired_run(monkeypatch, tmp_path)
+    run.state["violations"] = [{"id": "C1"}]
+    run.save_state()
+    checks = run.directory / "checks.jsonl"
+    checks.write_text('{"checks": []}\n')
+    monkeypatch.setattr(g24, "_connect", lambda: Mock())
+    monkeypatch.setattr(
+        g24,
+        "_counters",
+        lambda *_: dict.fromkeys(
+            (
+                "steps",
+                "campaigns",
+                "campaigns_open",
+                "jobs",
+                "jobs_failed",
+                "cost_usd",
+                "model_calls",
+                "planning_sessions",
+                "assessment_sessions",
+            ),
+            0,
+        ),
+    )
+    round_check = Mock()
+    monkeypatch.setattr(g24, "run_check_round", round_check)
+    workload_loop = Mock()
+    monkeypatch.setattr(g24, "bulk_loop", workload_loop)
+
+    assert g24.main(["run", "--run-id", run.run_id]) == 0
+    summary = json.loads((run.directory / "summary.json").read_text())
+    assert summary["window_complete"]
+    assert summary["verdict"] == "fail"
+    assert summary["check_failures"] == ["C1"]
+    assert checks.read_text() == '{"checks": []}\n'
+    round_check.assert_not_called()
+    workload_loop.assert_not_called()
+
+
+def test_expired_run_with_summary_does_not_connect_or_write(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    run = _expired_run(monkeypatch, tmp_path)
+    (run.directory / "summary.json").write_text('{"verdict": "fail"}\n')
+    (run.directory / "checks.jsonl").write_text('{"checks": []}\n')
+    before = {
+        path.name: (path.read_bytes(), path.stat().st_mtime_ns) for path in run.directory.iterdir()
+    }
+    connect = Mock(side_effect=RuntimeError("database unavailable"))
+    monkeypatch.setattr(g24, "_connect", connect)
+    load_env = Mock(side_effect=RuntimeError("stack environment unavailable"))
+    monkeypatch.setattr(g24.support, "load_demo_env", load_env)
+
+    assert g24.main(["run", "--run-id", run.run_id]) == 0
+    connect.assert_not_called()
+    load_env.assert_not_called()
+    assert {
+        path.name: (path.read_bytes(), path.stat().st_mtime_ns) for path in run.directory.iterdir()
+    } == before
+
+
+def test_expired_run_without_summary_exits_nonzero_on_connection_error(
+    monkeypatch: Any, tmp_path: Path, capsys: Any
+) -> None:
+    run = _expired_run(monkeypatch, tmp_path)
+    monkeypatch.setattr(g24, "_connect", Mock(side_effect=RuntimeError("database unavailable")))
+
+    assert g24.main(["run", "--run-id", run.run_id]) == 2
+    assert "database unavailable" in capsys.readouterr().err
+    assert not (run.directory / "summary.json").exists()
+
+
+def test_finalize_exits_zero_for_forced_failed_verdict(monkeypatch: Any, tmp_path: Path) -> None:
+    run = _expired_run(monkeypatch, tmp_path)
+    monkeypatch.setattr(g24, "_connect", lambda: Mock())
+    monkeypatch.setattr(g24, "run_check_round", lambda *_: [])
+    monkeypatch.setattr(g24, "render_report", lambda *_: "")
+    monkeypatch.setattr(g24, "_verdict", lambda *_: {"verdict": "pass", "check_failures": []})
+
+    assert g24.main(["finalize", "--run-id", run.run_id, "--verdict-fail"]) == 0
+    assert json.loads((run.directory / "summary.json").read_text()) == {
+        "verdict": "fail",
+        "forced_fail": True,
+        "check_failures": [],
+    }
+
+
+def _expired_run(monkeypatch: Any, tmp_path: Path) -> Any:
+    monkeypatch.setattr(g24, "STATE_ROOT", tmp_path)
+    monkeypatch.setattr(g24, "_now", lambda: 3600.0)
+    monkeypatch.setattr(g24, "install_stop_handlers", lambda: None)
+    monkeypatch.setattr(g24.support, "load_demo_env", lambda: None)
+    run = g24.load_run("expired", create=True, hours=1, live=0)
+    run.manifest.update(started_at=0.0, end_at=3600.0)
+    run.save_manifest()
+    return run
