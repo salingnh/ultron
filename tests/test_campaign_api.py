@@ -84,7 +84,7 @@ def test_create_campaign_writes_the_whole_aggregate(dsn: str, client: TestClient
     campaign = support.fetch_one(
         dsn, "SELECT * FROM aegis.campaign WHERE campaign_id = %s", (campaign_id,)
     )
-    assert campaign["name"] == body["name"]
+    assert campaign["name"] == f"{body['name']} · #1"
     assert campaign["objective"] == body["objective"]
     assert campaign["status"] == "CREATED"
     assert campaign["current_policy_version"] == payload["policy_version"]
@@ -186,7 +186,7 @@ def test_create_campaign_rejects_contract_violations(dsn: str, client: TestClien
     assert payload["field"] is not None and payload["field"].startswith("/policy")
 
     malformed = client.post(
-        f"{support.API}/campaigns",
+        f"{support.API}/projects",
         content="{not json",
         headers={
             **support.auth(),
@@ -202,11 +202,11 @@ def test_create_campaign_rejects_contract_violations(dsn: str, client: TestClien
 @requires_postgres
 def test_idempotency_key_header_is_required_and_bounded(client: TestClient) -> None:
     body = support.campaign_body()
-    missing = client.post(f"{support.API}/campaigns", json=body, headers=support.auth())
+    missing = client.post(f"{support.API}/projects", json=body, headers=support.auth())
     _assert_error(missing, 400, "INPUT_INVALID")
 
     short = client.post(
-        f"{support.API}/campaigns",
+        f"{support.API}/projects",
         json=body,
         headers={**support.auth(), "Idempotency-Key": "short"},
     )
@@ -217,14 +217,14 @@ def test_idempotency_key_header_is_required_and_bounded(client: TestClient) -> N
 def test_write_and_read_routes_require_a_verified_operator(client: TestClient) -> None:
     body = support.campaign_body()
     no_token = client.post(
-        f"{support.API}/campaigns", json=body, headers={"Idempotency-Key": "no-token-1"}
+        f"{support.API}/projects", json=body, headers={"Idempotency-Key": "no-token-1"}
     )
     payload = _assert_error(no_token, 401, "INPUT_INVALID")
     assert no_token.headers["www-authenticate"] == "Bearer"
     assert payload["next_action"] == "FIX_INPUT"
 
     wrong = client.post(
-        f"{support.API}/campaigns",
+        f"{support.API}/projects",
         json=body,
         headers={"Idempotency-Key": "wrong-token-1", "authorization": "Bearer not-configured"},
     )
@@ -240,17 +240,17 @@ def test_write_and_read_routes_require_a_verified_operator(client: TestClient) -
 def test_traceparent_is_echoed_and_recorded(client: TestClient, dsn: str) -> None:
     trace = uuid.uuid4().hex
     response = client.post(
-        f"{support.API}/campaigns",
-        json=support.campaign_body(name="traced campaign"),
+        f"{support.API}/projects",
+        json={**support.campaign_body(name="traced campaign"), "start_now": True},
         headers={
             **support.auth(),
             "Idempotency-Key": "traced-campaign-1",
             "traceparent": f"00-{trace}-{uuid.uuid4().hex[:16]}-01",
         },
     )
-    assert response.status_code == 202, response.text
+    assert response.status_code == 201, response.text
     assert response.headers["traceparent"].startswith(f"00-{trace}-")
-    campaign_id = response.json()["campaign_id"]
+    campaign_id = response.json()["open_campaign"]["campaign_id"]
     audit = support.fetch_one(
         dsn,
         "SELECT trace_id FROM aegis.audit_log"

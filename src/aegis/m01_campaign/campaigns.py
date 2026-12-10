@@ -34,7 +34,14 @@ __all__ = [
 ]
 
 CAMPAIGN_COLUMNS = """
-  c.campaign_id, c.name, c.objective, c.status, c.status_reason, c.status_limit,
+  c.campaign_id, c.project_id, c.project_target_version, c.trigger, c.scheduled_for,
+  (
+    SELECT count(*)::integer
+      FROM aegis.campaign c2
+     WHERE c2.project_id = c.project_id
+       AND (c2.created_at, c2.campaign_id) <= (c.created_at, c.campaign_id)
+  ) AS run_no,
+  c.name, c.objective, c.status, c.status_reason, c.status_limit,
   c.current_policy_version, c.scope_id, c.created_at, c.started_at, c.ended_at
 """
 
@@ -190,6 +197,10 @@ def _budget_of(row: Mapping[str, Any]) -> dict[str, Any]:
 def _row_to_wire(row: Mapping[str, Any], *, with_snapshots: bool) -> dict[str, Any]:
     campaign: dict[str, Any] = {
         "campaign_id": str(row["campaign_id"]),
+        "project_id": str(row["project_id"]),
+        "project_target_version": int(row["project_target_version"]),
+        "run_no": int(row["run_no"]),
+        "trigger": row["trigger"],
         "name": row["name"],
         "objective": row["objective"],
         "status": row["status"],
@@ -199,6 +210,8 @@ def _row_to_wire(row: Mapping[str, Any], *, with_snapshots: bool) -> dict[str, A
         "counters": _counters_of(row),
         "budget": _budget_of(row),
     }
+    if row["scheduled_for"] is not None:
+        campaign["scheduled_for"] = timestamp(row["scheduled_for"])
     if row["status_reason"] is not None:
         campaign["status_reason"] = row["status_reason"]
     if row["status_limit"] is not None:
@@ -220,6 +233,10 @@ def create_campaign(
     body: Mapping[str, Any],
     actor: Mapping[str, Any],
     trace_id: str,
+    project_id: str,
+    project_target_version: int = 1,
+    trigger: str = "manual",
+    scheduled_for: datetime | None = None,
     binder: TargetBinder | None = None,
 ) -> CreatedCampaign:
     """Insert the whole campaign aggregate for an already contract-validated body.
@@ -264,8 +281,8 @@ def create_campaign(
         """
         INSERT INTO aegis.campaign
           (campaign_id, name, objective, status, current_policy_version, scope_id,
-           labels, created_by)
-        VALUES (%s, %s, %s, 'CREATED', %s, %s, %s, %s)
+           labels, created_by, project_id, project_target_version, trigger, scheduled_for)
+        VALUES (%s, %s, %s, 'CREATED', %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             campaign_id,
@@ -275,6 +292,10 @@ def create_campaign(
             scope_id,
             Jsonb(dict(body.get("labels") or {})),
             Jsonb(dict(actor)),
+            project_id,
+            project_target_version,
+            trigger,
+            scheduled_for,
         ),
     )
     # The seed targets become assets in the same transaction (see `insert_seed_assets`), after the
@@ -362,6 +383,7 @@ def list_campaigns(
     connection: psycopg.Connection[Any],
     *,
     status: str | None,
+    project_id: str | None = None,
     limit: int,
     after: tuple[datetime, str] | None = None,
 ) -> tuple[list[dict[str, Any]], tuple[datetime, str] | None]:
@@ -375,6 +397,7 @@ def list_campaigns(
             FROM aegis.campaign c
             JOIN aegis.policy_snapshot p ON p.policy_version = c.current_policy_version
            WHERE (%(status)s::text IS NULL OR c.status = %(status)s::text)
+             AND (%(project_id)s::uuid IS NULL OR c.project_id = %(project_id)s::uuid)
              AND (
                %(after_at)s::timestamptz IS NULL
                OR (c.created_at, c.campaign_id) < (%(after_at)s::timestamptz, %(after_id)s::uuid)
@@ -390,6 +413,7 @@ def list_campaigns(
         """,
         {
             "status": status,
+            "project_id": project_id,
             "after_at": after_at,
             "after_id": after_id,
             "limit": limit + 1,

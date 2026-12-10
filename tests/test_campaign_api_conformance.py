@@ -27,6 +27,8 @@ from aegis.common.repo import repository_root
 from aegis.m26_api.app import API_PREFIX, create_app
 from aegis.m26_api.campaigns import CAMPAIGN_OPERATIONS, register
 from aegis.m26_api.operator import OPERATOR_TOKENS_FILE
+from aegis.m26_api.projects import PROJECT_OPERATIONS
+from aegis.m26_api.projects import register as register_projects
 from aegis.m26_api.registry import RouterRegistry
 
 from . import campaign_support as support
@@ -36,6 +38,16 @@ ERROR = "common/error.v2.schema.json"
 CAMPAIGN_READ = "campaign/campaign.v2.schema.json"
 
 CONTRACT_PATHS = (
+    "/projects",
+    "/projects/{project_id}",
+    "/projects/{project_id}/targets",
+    "/projects/{project_id}/policy",
+    "/projects/{project_id}/schedule",
+    "/projects/{project_id}/schedule/preview",
+    "/projects/{project_id}/pause",
+    "/projects/{project_id}/resume",
+    "/projects/{project_id}/close",
+    "/projects/{project_id}/campaigns",
     "/campaigns",
     "/campaigns/{campaign_id}",
     "/campaigns/{campaign_id}/policy",
@@ -67,6 +79,7 @@ def _contract_operations() -> dict[str, tuple[str, str, dict[str, Any]]]:
 
 def _app_spec() -> dict[str, Any]:
     registry = RouterRegistry()
+    register_projects(registry)
     register(registry)
     return create_app(registry).openapi()
 
@@ -95,8 +108,9 @@ def test_app_openapi_is_valid_openapi_31() -> None:
 def test_app_implements_exactly_the_campaign_operations() -> None:
     contract = _contract_operations()
     app = _app_operations(_app_spec())
-    assert set(contract) == set(CAMPAIGN_OPERATIONS)
-    assert set(app) == set(CAMPAIGN_OPERATIONS)
+    expected = set(CAMPAIGN_OPERATIONS) | set(PROJECT_OPERATIONS)
+    assert set(contract) == expected
+    assert set(app) == expected
     for operation_id, (method, path, _) in contract.items():
         assert app[operation_id][:2] == (method, path), operation_id
 
@@ -147,7 +161,7 @@ def test_parameters_match_the_contract() -> None:
     contract = _contract_operations()
     spec = _app_spec()
     app = _app_operations(spec)
-    for operation_id in ("createCampaign", "updateCampaignPolicy"):
+    for operation_id in ("createProject", "updateCampaignPolicy"):
         contract_parameter = _parameters(document, contract[operation_id][2])["Idempotency-Key"]
         app_parameter = _parameters(spec, app[operation_id][2])["Idempotency-Key"]
         assert contract_parameter["in"] == app_parameter["in"] == "header"
@@ -157,7 +171,7 @@ def test_parameters_match_the_contract() -> None:
 
     contract_list = _parameters(document, contract["listCampaigns"][2])
     app_list = _parameters(spec, app["listCampaigns"][2])
-    assert set(contract_list) == set(app_list) == {"cursor", "limit", "status"}
+    assert set(contract_list) == set(app_list) == {"cursor", "limit", "status", "project_id"}
     assert app_list["limit"]["schema"]["minimum"] == 1
     assert app_list["limit"]["schema"]["maximum"] == 200
     assert app_list["limit"]["schema"]["default"] == 50
@@ -182,24 +196,27 @@ def client(dsn: str) -> TestClient:
 @requires_postgres
 def test_live_responses_satisfy_the_published_schemas(client: TestClient) -> None:
     contract = _contract()
-    created = support.create_campaign(
-        client, key="conformance-create", body=support.campaign_body(name="conformance")
+    created = client.post(
+        f"{support.API}/projects",
+        json={**support.campaign_body(name="conformance"), "start_now": True},
+        headers={**support.auth(), "Idempotency-Key": "conformance-create"},
     )
-    assert created.status_code == 202, created.text
+    assert created.status_code == 201, created.text
 
-    inline_202 = contract["paths"]["/campaigns"]["post"]["responses"]["202"]["content"][
+    proj_201 = contract["paths"]["/projects"]["post"]["responses"]["201"]["content"][
         "application/json"
     ]["schema"]
-    assert list(support.validator(inline_202).iter_errors(created.json())) == []
+    assert list(support.validator(proj_201).iter_errors(created.json())) == []
 
     read = client.get(
-        f"{support.API}/campaigns/{created.json()['campaign_id']}", headers=support.auth()
+        f"{support.API}/campaigns/{created.json()['open_campaign']['campaign_id']}",
+        headers=support.auth(),
     )
     assert read.status_code == 200
     validation.validate(CAMPAIGN_READ, read.json())
 
     paused = client.post(
-        f"{support.API}/campaigns/{created.json()['campaign_id']}/pause",
+        f"{support.API}/campaigns/{created.json()['open_campaign']['campaign_id']}/pause",
         json={"reason": "conformance pause"},
         headers=support.auth(),
     )
@@ -207,7 +224,7 @@ def test_live_responses_satisfy_the_published_schemas(client: TestClient) -> Non
     validation.validate(CAMPAIGN_READ, paused.json())
 
     policy_response = client.post(
-        f"{support.API}/campaigns/{created.json()['campaign_id']}/policy",
+        f"{support.API}/campaigns/{created.json()['open_campaign']['campaign_id']}/policy",
         json={"policy": support.policy(), "reason": "conformance adopt"},
         headers={**support.auth(), "Idempotency-Key": "conformance-policy"},
     )
@@ -217,8 +234,8 @@ def test_live_responses_satisfy_the_published_schemas(client: TestClient) -> Non
     assert list(support.validator(inline_policy).iter_errors(policy_response.json())) == []
 
     conflict = client.post(
-        f"{support.API}/campaigns",
-        json=support.campaign_body(name="other body"),
+        f"{support.API}/projects",
+        json={**support.campaign_body(name="other body"), "start_now": True},
         headers={**support.auth(), "Idempotency-Key": "conformance-create"},
     )
     assert conflict.status_code == 409
@@ -260,9 +277,9 @@ def test_production_entrypoint_builds_the_campaign_app(
     listed = client.get(f"{API_PREFIX}/campaigns", headers=support.auth())
     assert listed.status_code == 200
     created = client.post(
-        f"{API_PREFIX}/campaigns",
-        json=support.campaign_body(name="entrypoint campaign"),
+        f"{API_PREFIX}/projects",
+        json={**support.campaign_body(name="entrypoint campaign"), "start_now": True},
         headers={**support.auth(), "Idempotency-Key": f"entrypoint-{uuid.uuid4().hex}"},
     )
-    assert created.status_code == 202, created.text
+    assert created.status_code == 201, created.text
     sys.modules.pop("aegis.m26_api.main", None)

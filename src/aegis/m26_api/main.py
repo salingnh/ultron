@@ -38,6 +38,7 @@ from aegis.m26_api import (
     intel,
     jobs,
     limits,
+    projects,
     reports,
     verifications,
     vulnerabilities,
@@ -77,6 +78,7 @@ def build_registry() -> RouterRegistry:
     findings and their lifecycle (G2 slice A), the JSON report snapshot/delta (G2 slice C), the
     intel status read model (item 80) and the ingestion endpoint M27 owns (G1.4a/G1.5c)."""
     registry = RouterRegistry()
+    projects.register(registry)
     register(registry)
     jobs.register(registry)
     flow.register(registry)

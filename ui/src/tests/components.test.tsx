@@ -396,7 +396,7 @@ describe('Ultron UI Reusable Components', () => {
     fireEvent.click(screen.getByRole('button', { name: /Quay lại chỉnh sửa/ }));
     fireEvent.click(labRadio);
 
-    vi.spyOn(apiClient, 'createCampaign').mockRejectedValueOnce(
+    vi.spyOn(apiClient, 'createProject').mockRejectedValueOnce(
       new ApiError(400, {
         code: 'INPUT_INVALID',
         message: 'request body does not satisfy campaign-create: bad domain seed',
@@ -644,6 +644,7 @@ describe('Ultron UI Reusable Components', () => {
   it('hides progress bars and remaining text on terminal campaigns while labeling used vs limit', async () => {
     const completedCampaign: Campaign = {
       campaign_id: '01934f6a-0000-7000-8000-000000000088',
+      project_id: '01934f6a-0000-7000-8000-000000001088',
       name: 'Chiến dịch đã hoàn thành',
       status: 'COMPLETED',
       policy_version: 'roe-1',
@@ -697,6 +698,7 @@ describe('Ultron UI Reusable Components', () => {
   it('never fabricates numbers when budget or counters fields are absent (F2)', async () => {
     const partialCampaign: Campaign = {
       campaign_id: '01934f6a-0000-7000-8000-000000000099',
+      project_id: '01934f6a-0000-7000-8000-000000001099',
       name: 'Chiến dịch thiếu trường ngân sách',
       status: 'CREATED',
       policy_version: 'roe-1',
@@ -792,7 +794,7 @@ describe('Ultron UI Reusable Components', () => {
 
   it('omits max_agent_sessions by default and shows capability-derived minimum hint (D4)', async () => {
     resetMockData();
-    const createSpy = vi.spyOn(apiClient, 'createCampaign');
+    const createSpy = vi.spyOn(apiClient, 'createProject');
 
     try {
       render(
@@ -1876,6 +1878,7 @@ describe('Ultron UI Reusable Components', () => {
   it('renders job result_summary line and coverage/quarantined chips in JobTableFlowScreen table and flow views', async () => {
     const campaign: Campaign = {
       campaign_id: '01934f6a-0000-7000-8000-000000000777',
+      project_id: '01934f6a-0000-7000-8000-000000001777',
       name: 'Chiến dịch có result_summary',
       status: 'COMPLETED',
       policy_version: 'roe-1',
@@ -2132,6 +2135,7 @@ describe('Ultron UI Reusable Components', () => {
       items: [
         {
           campaign_id: '01934f6a-0000-7000-8000-00000000c803',
+          project_id: '01934f6a-0000-7000-8000-000000001803',
           name: 'Blocker activity campaign',
           status: 'RUNNING',
           policy_version: 'roe-1',

@@ -50,14 +50,14 @@ def test_same_key_same_body_replays_the_stored_response(dsn: str, client: TestCl
     assert "Idempotent-Replayed" not in first.headers
     assert second.headers["Idempotent-Replayed"] == "true"
     assert support.count(dsn, "campaign") == campaigns_before + 1
-    assert support.count(dsn, "audit_log") == audit_before + 1
+    assert support.count(dsn, "audit_log") == audit_before + 2
     stored = support.fetch_one(
         dsn,
         "SELECT status_code, request_hash, response FROM aegis.idempotency_record"
-        " WHERE scope = 'POST /campaigns' AND key = 'idem-same-1'",
+        " WHERE scope = 'POST /projects' AND key = 'idem-same-1'",
     )
-    assert stored["status_code"] == 202
-    assert stored["response"] == first.json()
+    assert stored["status_code"] == 201
+    assert stored["response"]["open_campaign"]["campaign_id"] == first.json()["campaign_id"]
     assert len(stored["request_hash"]) == 64
 
 

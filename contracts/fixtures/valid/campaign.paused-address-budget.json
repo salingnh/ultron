@@ -1,5 +1,6 @@
 {
   "campaign_id": "01934f6a-0000-7000-8000-000000000001",
+  "project_id": "01934f6a-0000-7000-8000-000000000000",
   "name": "fixture",
   "status": "PAUSED",
   "status_reason": "campaign target budget exceeded: 65 addresses, 3 prefixes (max 64/16)",

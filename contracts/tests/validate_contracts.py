@@ -107,7 +107,10 @@ op_ids = [
 if len(op_ids) != len(set(op_ids)):
     fail("OpenAPI: operationId trùng")
 SPEC_ENDPOINTS = {
-    ("post", "/campaigns"),
+    ("post", "/projects"),
+    ("get", "/projects"),
+    ("get", "/projects/{project_id}"),
+    ("post", "/projects/{project_id}/campaigns"),
     ("get", "/campaigns/{campaign_id}"),
     ("post", "/campaigns/{campaign_id}/pause"),
     ("post", "/campaigns/{campaign_id}/resume"),
