@@ -16,7 +16,7 @@ from aegis.contracts_gen.capability.job_submit_v2_schema import JobSubmit
 from aegis.m05_registry.dependency import find_cycle
 from aegis.m05_registry.errors import M05Error
 from aegis.m05_registry.registry import PostgresManifestRegistry
-from aegis.m05_registry.service import PostgresJobService
+from aegis.m05_registry.service import MAX_JOB_LIMITATIONS, PostgresJobService
 from aegis.m05_registry.signing import KeyRing
 from aegis.m27_ingestion.ids import uuid7
 from tests.db_support import (
@@ -690,6 +690,12 @@ def test_an_explicit_rate_limit_is_checked_against_the_cap_not_overwritten() -> 
         assert signed["rate_limit"] == 2
 
 
+def test_the_limitation_bound_is_the_contract_bound() -> None:
+    schema = validation.document("capability/job.v2.schema.json")
+    items = schema["$defs"]["CoverageLimitations"]["properties"]["items"]
+    assert MAX_JOB_LIMITATIONS == items["maxItems"]
+
+
 def test_a_job_read_carries_the_summary_of_its_current_envelope() -> None:
     """Item 128: job.v2.result_summary reads the current accepted envelope, never invented."""
     with migrated_database() as dsn:
@@ -703,19 +709,35 @@ def test_a_job_read_carries_the_summary_of_its_current_envelope() -> None:
             job_id = submitted.job["job_id"]
             assert "result_summary" not in jobs.get_job(job_id)
 
+        # One limitation more than job.v2 publishes, so the read must say it cut the list.
+        limitations = [
+            {
+                "code": "EGRESS_UNPROBED",
+                "message": f"203.0.113.{index} port(s) 80 were not attempted by the tool",
+                "subjects": [f"ip:203.0.113.{index}"],
+                "destination": {
+                    "host": f"203.0.113.{index}",
+                    "address": f"203.0.113.{index}",
+                    "ports": [80],
+                    "ports_total": 1,
+                },
+            }
+            for index in range(1, MAX_JOB_LIMITATIONS + 2)
+        ]
         summary = {
             "counts": {"net.port_state": 2, "service.protocol": 2},
             "new_assets": {"service": 2},
-            "coverage": {"complete": True, "limitations": 0},
+            "coverage": {"complete": False, "limitations": len(limitations)},
             "quarantined": 0,
         }
+        coverage = {"subjects": [], "complete": False, "limitations": limitations}
         event = str(uuid7())
         payload_hash = "a" * 64
         with connect(dsn) as connection:
             connection.execute(
                 "INSERT INTO ingestion_inbox (event_id, dedup_key, job_id, payload_hash,"
-                " hash_version, status, receipt, result_summary)"
-                " VALUES (%s, %s, %s, %s, 'aegis-c14n/1', 'accepted', %s, %s)",
+                " hash_version, status, receipt, result_summary, coverage)"
+                " VALUES (%s, %s, %s, %s, 'aegis-c14n/1', 'accepted', %s, %s, %s)",
                 (
                     event,
                     f"job:{job_id}:envelope",
@@ -729,6 +751,7 @@ def test_a_job_read_carries_the_summary_of_its_current_envelope() -> None:
                         }
                     ),
                     Jsonb(summary),
+                    Jsonb(coverage),
                 ),
             )
             connection.execute(
@@ -740,4 +763,14 @@ def test_a_job_read_carries_the_summary_of_its_current_envelope() -> None:
             read = jobs.get_job(job_id)
         validation.validate("capability/job.v2.schema.json", read)
         assert read["envelope_event_id"] == event
-        assert read["result_summary"] == summary
+        assert read["result_summary"] == {
+            **summary,
+            "coverage": {
+                "complete": False,
+                "limitations": {
+                    "total": len(limitations),
+                    "truncated": True,
+                    "items": limitations[:MAX_JOB_LIMITATIONS],
+                },
+            },
+        }

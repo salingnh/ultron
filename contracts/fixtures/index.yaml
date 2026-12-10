@@ -1,4 +1,10 @@
 valid:
+  valid/job.coverage-limitations.json: capability/job.v2.schema.json
+  valid/result-envelope.coverage-limitations.json: ingestion/result-envelope.v2.schema.json
+  valid/campaign.paused-address-budget.json: campaign/campaign.v2.schema.json
+  valid/error.target-not-authorized.json: common/error.v2.schema.json
+  valid/activity.limit-blockers.json: agent/activity.v2.schema.json
+  valid/platform-limits.json: campaign/platform-limits.v2.schema.json
   valid/campaign-create.json: campaign/campaign-create.v2.schema.json
   valid/result-envelope.subfinder.json: ingestion/result-envelope.v2.schema.json
   valid/result-envelope.dnsx.json: ingestion/result-envelope.v2.schema.json
@@ -66,6 +72,12 @@ valid:
   valid/verification-run.observed.json: verification/verification-run.v2.schema.json
   valid/verification-result.json: verification/verification-result.v2.schema.json
 invalid:
+  invalid/job.result-summary-limitations-count.json: capability/job.v2.schema.json
+  invalid/result-envelope.limitation-destination-no-host.json: ingestion/result-envelope.v2.schema.json
+  invalid/campaign.status-limit-missing-cap.json: campaign/campaign.v2.schema.json
+  invalid/error.unknown-rule.json: common/error.v2.schema.json
+  invalid/activity.truncation-without-numbers.json: agent/activity.v2.schema.json
+  invalid/platform-limits.rule-without-stage.json: campaign/platform-limits.v2.schema.json
   invalid/result-envelope.bad-key.json: ingestion/result-envelope.v2.schema.json
   invalid/result-envelope.fake-keyword-asset.json: ingestion/result-envelope.v2.schema.json
   invalid/campaign-create.no-targets.json: campaign/campaign-create.v2.schema.json

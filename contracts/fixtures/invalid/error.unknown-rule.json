@@ -1,0 +1,7 @@
+{
+  "code": "POLICY_DENIED",
+  "message": "app.example.net resolves through cdn.example.org, outside the authorized suffixes ['example.net']; the target stays passive-only",
+  "next_action": "FIX_INPUT",
+  "field": "/targets",
+  "rule": "cname"
+}

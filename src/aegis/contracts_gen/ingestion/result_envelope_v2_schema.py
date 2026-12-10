@@ -26,34 +26,6 @@ class Status(StrEnum):
     cancelled = "cancelled"
 
 
-class Limitation(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    code: constr(pattern=r"^[A-Z][A-Z0-9_]{2,63}$")
-    message: constr(min_length=1, max_length=1000)
-    subjects: list[ids_v2_schema.CanonicalKey] | None = Field(None, max_length=1000)
-
-
-class Coverage(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    subjects: list[ids_v2_schema.CanonicalKey] = Field(..., max_length=100000)
-    rule_set: str | None = Field(
-        None,
-        description="Định danh bộ luật/mẫu đã chạy (vd nuclei-templates@<sha>, trivy-db@<date>).",
-    )
-    complete: bool | None = Field(
-        None, description="false nếu job dừng giữa chừng; khi đó không ghi seen=false."
-    )
-    limitations: list[Limitation] | None = Field(
-        None,
-        description="Những giới hạn khiến coverage không đầy đủ: job dừng giữa chừng, egress bị chặn hoặc quá hạn chờ do trần RoE. Mỗi phần tử nêu mã ổn định và chi tiết; `complete` phải là false khi mảng này không rỗng. Cổng scan không được coi một cổng bị chặn/quá hạn là 'đóng'.",
-        max_length=100,
-    )
-
-
 class Provenance(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -272,6 +244,36 @@ class Evidence(BaseModel):
     kind: Kind | None = None
 
 
+class Port(RootModel[conint(ge=0, le=65535)]):
+    root: conint(ge=0, le=65535)
+
+
+class LimitationDestination(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    host: constr(min_length=1, max_length=253) = Field(
+        ..., description="Tên hoặc địa chỉ tool đã yêu cầu."
+    )
+    address: constr(min_length=2, max_length=45) | None = Field(
+        None, description="Địa chỉ IP thực sự được dial (đã pin), khi broker biết."
+    )
+    ports: list[Port] = Field(
+        ...,
+        description="Cổng bị ảnh hưởng, tăng dần; cắt ở 100 phần tử.",
+        max_length=100,
+        min_length=1,
+    )
+    ports_total: conint(ge=1) = Field(
+        ...,
+        description="Tổng số cổng bị ảnh hưởng; lớn hơn độ dài `ports` nghĩa là danh sách đã bị cắt.",
+    )
+    reason: constr(pattern=r"^[A-Z][A-Z0-9_]{1,63}$") | None = Field(
+        None,
+        description="Mã quyết định của broker (vd RATE_LIMITED, CONCURRENCY_LIMITED, EGRESS_DISABLED, DENY_PRIVATE); chỉ có khi broker đã từ chối.",
+    )
+
+
 class Relationship(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -283,6 +285,35 @@ class Relationship(BaseModel):
     confidence: ids_v2_schema.Confidence
     attributes: dict[str, Any] | None = None
     evidence_refs: list[ids_v2_schema.EvidenceRef] | None = None
+
+
+class Limitation(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    code: constr(pattern=r"^[A-Z][A-Z0-9_]{2,63}$")
+    message: constr(min_length=1, max_length=1000)
+    subjects: list[ids_v2_schema.CanonicalKey] | None = Field(None, max_length=1000)
+    destination: LimitationDestination | None = None
+
+
+class Coverage(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    subjects: list[ids_v2_schema.CanonicalKey] = Field(..., max_length=100000)
+    rule_set: str | None = Field(
+        None,
+        description="Định danh bộ luật/mẫu đã chạy (vd nuclei-templates@<sha>, trivy-db@<date>).",
+    )
+    complete: bool | None = Field(
+        None, description="false nếu job dừng giữa chừng; khi đó không ghi seen=false."
+    )
+    limitations: list[Limitation] | None = Field(
+        None,
+        description="Những giới hạn khiến coverage không đầy đủ: job dừng giữa chừng, egress bị chặn hoặc quá hạn chờ do trần RoE. Mỗi phần tử nêu mã ổn định và chi tiết; `complete` phải là false khi mảng này không rỗng. Cổng scan không được coi một cổng bị chặn/quá hạn là 'đóng'.",
+        max_length=100,
+    )
 
 
 class Results(BaseModel):

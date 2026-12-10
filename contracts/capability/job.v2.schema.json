@@ -107,6 +107,10 @@
       "description": "Tổng kết những gì envelope hiện tại của job đã được M27 nhận (item 128): số fact theo predicate, số tài sản tạo lần đầu theo kind, coverage và số bản ghi bị cách ly. Chỉ có khi job có envelope được nhận và `scan_job.envelope_event_id` đang trỏ tới nó; vắng mặt nghĩa là chưa có kết quả, không phải kết quả rỗng.",
       "$ref": "#/$defs/ResultSummary"
     },
+    "effective_limits": {
+      "description": "Giá trị M05 đã ký vào input của tool cho job này (approved_task.input), sau khi áp trần RoE và manifest.",
+      "$ref": "#/$defs/EffectiveLimits"
+    },
     "evidence_ids": {
       "type": "array",
       "items": {
@@ -218,7 +222,7 @@
       }
     },
     "ResultSummary": {
-      "description": "Bản sao kết quả M27 đã nhận cho envelope hiện tại của job. Không có trường tự do: mọi giá trị là số đếm hoặc cờ coverage của envelope.",
+      "description": "Bản sao kết quả M27 đã nhận cho envelope hiện tại của job: số đếm, cờ coverage và các limitation đúng như envelope ghi.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -251,7 +255,7 @@
           }
         },
         "coverage": {
-          "description": "Kết luận coverage của envelope: complete + số mục limitations.",
+          "description": "Kết luận coverage của envelope: complete + danh sách limitations (có chặn trên).",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -263,9 +267,7 @@
               "type": "boolean"
             },
             "limitations": {
-              "description": "Số mục `coverage.limitations` của envelope.",
-              "type": "integer",
-              "minimum": 0
+              "$ref": "#/$defs/CoverageLimitations"
             }
           }
         },
@@ -273,6 +275,52 @@
           "description": "Số bản ghi của envelope bị cổng G1-G7 cách ly (độ dài receipt.quarantined).",
           "type": "integer",
           "minimum": 0
+        }
+      }
+    },
+    "CoverageLimitations": {
+      "description": "`coverage.limitations` của envelope đã nhận, theo thứ tự envelope. `items` bị cắt ở 50; khi đó `truncated` là true và `total` là tổng thật.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total",
+        "truncated",
+        "items"
+      ],
+      "properties": {
+        "total": {
+          "description": "Số limitation trong envelope.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "truncated": {
+          "description": "true khi `items` không chứa đủ `total` phần tử.",
+          "type": "boolean"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "../ingestion/result-envelope.v2.schema.json#/$defs/Limitation"
+          }
+        }
+      }
+    },
+    "EffectiveLimits": {
+      "description": "Chỉ có trường mà capability của job thực sự nhận; vắng mặt = tool không có tham số đó trong input đã ký.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "rate_limit": {
+          "description": "Số request mỗi giây tool được phép.",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "concurrency": {
+          "description": "Số kết nối/truy vấn song song tool được phép.",
+          "type": "integer",
+          "minimum": 1
         }
       }
     }

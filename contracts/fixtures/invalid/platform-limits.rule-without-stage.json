@@ -1,0 +1,76 @@
+{
+  "campaign_target_budget": {
+    "max_addresses": 64,
+    "max_prefixes": 16,
+    "ipv4_prefix_length": 24,
+    "ipv6_prefix_length": 48
+  },
+  "agent_session": {
+    "max_steps": 30
+  },
+  "decision_context": {
+    "max_observations": 30,
+    "max_services": 256,
+    "max_surface_assets": 256,
+    "max_service_names": 8
+  },
+  "target_authorization": {
+    "max_authorized_suffixes": 100,
+    "rules": [
+      {
+        "rule": "authorization_missing",
+        "enforced_at": []
+      },
+      {
+        "rule": "target_passive_only",
+        "enforced_at": [
+          "create",
+          "job"
+        ]
+      },
+      {
+        "rule": "target_cname_outside_authorization",
+        "enforced_at": [
+          "create",
+          "job"
+        ]
+      },
+      {
+        "rule": "target_cname_lookup_failed",
+        "enforced_at": [
+          "create",
+          "job"
+        ]
+      },
+      {
+        "rule": "wildcard_dns",
+        "enforced_at": [
+          "create",
+          "job"
+        ]
+      },
+      {
+        "rule": "target_wildcard_unknown",
+        "enforced_at": [
+          "create",
+          "job"
+        ]
+      },
+      {
+        "rule": "target_unresolvable",
+        "enforced_at": [
+          "job"
+        ]
+      },
+      {
+        "rule": "target_lookup_failed",
+        "enforced_at": [
+          "job"
+        ]
+      }
+    ]
+  },
+  "coverage": {
+    "max_limitations_per_job": 50
+  }
+}

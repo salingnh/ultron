@@ -109,6 +109,8 @@ JOB_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0
 NO_CAMPAIGN_WORK = frozenset({"COMPLETED", "FAILED", "CANCELLED"})
 TASK_SCHEMA = "capability/approved-task.v2.schema.json"
 JOB_SCHEMA = "capability/job.v2.schema.json"
+#: job.v2 `result_summary.coverage.limitations.items` maxItems.
+MAX_JOB_LIMITATIONS = 50
 DENIED_EVENT_SCHEMA = "events/policy.denied.v2.schema.json"
 
 
@@ -1191,7 +1193,8 @@ class PostgresJobService:
                    j.cancel_reason, j.wait_reason, j.job_fingerprint, j.scan_cycle,
                    j.policy_version, j.scope_id, j.target_refs, j.requested_by, j.proposed_by,
                    j.rationale, j.created_at, j.started_at, j.finished_at, j.envelope_event_id,
-                   j.error, j.priority, j.adapter_version, j.manifest_sha256, i.result_summary
+                   j.error, j.priority, j.adapter_version, j.manifest_sha256, i.result_summary,
+                   i.coverage
               FROM scan_job j
               LEFT JOIN ingestion_inbox i ON i.event_id = j.envelope_event_id
              WHERE j.job_id = %s
@@ -1237,7 +1240,7 @@ class PostgresJobService:
             "envelope_event_id": None if row[23] is None else str(row[23]),
             "error": row[24],
             "manifest_sha256": row[27],
-            "result_summary": row[28],
+            "result_summary": None if row[28] is None else _result_summary(row[28], row[29]),
         }
         if row[8] is not None:
             optional["cancel"] = {
@@ -1253,6 +1256,25 @@ class PostgresJobService:
         except validation.ContractViolation as error:
             raise RuntimeError(f"job {job_id} read model violates job.v2: {error}") from error
         return payload
+
+
+def _result_summary(stored: dict[str, Any], coverage: dict[str, Any] | None) -> dict[str, Any]:
+    """job.v2 `result_summary`: M27's stored summary, with the limitations it only counted.
+
+    The list is the accepted envelope's own (`ingestion_inbox.coverage`), cut at
+    `MAX_JOB_LIMITATIONS`; `total` stays the number M27 recorded, so a cut list says so.
+    """
+    verdict = stored["coverage"]
+    recorded = (coverage or {}).get("limitations") or []
+    items = recorded[:MAX_JOB_LIMITATIONS]
+    total = int(verdict["limitations"])
+    return {
+        **stored,
+        "coverage": {
+            "complete": verdict["complete"],
+            "limitations": {"total": total, "truncated": len(items) < total, "items": items},
+        },
+    }
 
 
 class _MissingBinder:

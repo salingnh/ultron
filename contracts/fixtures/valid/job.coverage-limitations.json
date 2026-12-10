@@ -1,0 +1,94 @@
+{
+  "job_id": "01934f6a-0000-7000-8000-00000000d101",
+  "campaign_id": "01934f6a-0000-7000-8000-000000000001",
+  "capability": "network.discover_services",
+  "provider": "naabu",
+  "provider_version": "v2.7.0",
+  "status": "SUCCEEDED",
+  "job_fingerprint": "b40410bc4028e0f824a02514e702e70dfe0e5f67fbcf250803c7403d1da8ca58",
+  "scan_cycle": "01934f6a-0000-7000-8000-00000000f102",
+  "policy_version": "roe-1",
+  "scope_id": "01934f6a-0000-7000-8000-0000000000a1",
+  "targets": [
+    {
+      "seed_id": "01934f6a-0000-7000-8000-0000000000b1"
+    }
+  ],
+  "requested_by": {
+    "kind": "operator",
+    "id": "fixture-operator"
+  },
+  "attempt": 1,
+  "generation": 1,
+  "created_at": "2026-11-15T03:00:00Z",
+  "started_at": "2026-11-15T03:00:05Z",
+  "finished_at": "2026-11-15T03:00:42Z",
+  "envelope_event_id": "01934f6a-0000-7000-8000-00000000e101",
+  "result_summary": {
+    "counts": {
+      "asset.seen": 7,
+      "net.port_state": 7,
+      "service.protocol": 7
+    },
+    "new_assets": {
+      "service": 7
+    },
+    "coverage": {
+      "complete": false,
+      "limitations": {
+        "total": 3,
+        "truncated": false,
+        "items": [
+          {
+            "code": "EGRESS_PACED",
+            "message": "2 port probe(s) on app.example.com (203.0.113.10) waited longer than the tool's 5000 ms connect budget for an RoE slot and the tool had already given up; they are unprobed, not closed (ports 80, 443)",
+            "subjects": [
+              "ip:203.0.113.10"
+            ],
+            "destination": {
+              "host": "app.example.com",
+              "address": "203.0.113.10",
+              "ports": [
+                80,
+                443
+              ],
+              "ports_total": 2
+            }
+          },
+          {
+            "code": "EGRESS_CAPPED",
+            "message": "the broker refused 203.0.113.11 on port(s) 22 (CONCURRENCY_LIMITED); those probes are unprobed, not closed",
+            "subjects": [
+              "ip:203.0.113.11"
+            ],
+            "destination": {
+              "host": "203.0.113.11",
+              "address": "203.0.113.11",
+              "ports": [
+                22
+              ],
+              "ports_total": 1,
+              "reason": "CONCURRENCY_LIMITED"
+            }
+          },
+          {
+            "code": "EGRESS_DENIED",
+            "message": "the broker refused 203.0.113.12 on port(s) 25 (PORT_NOT_ALLOWED); those probes are unprobed, not closed",
+            "subjects": [
+              "ip:203.0.113.12"
+            ]
+          }
+        ]
+      }
+    },
+    "quarantined": 0
+  },
+  "priority": 50,
+  "depends_on": [],
+  "adapter_version": "1.0.0",
+  "manifest_sha256": "b6f0d0d6a4b32f3f0f45e3a1f2b56a5c1f8c2c9e5b4a3c2d1e0f9a8b7c6d5e4f",
+  "effective_limits": {
+    "rate_limit": 1,
+    "concurrency": 2
+  }
+}

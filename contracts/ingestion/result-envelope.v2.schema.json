@@ -113,31 +113,7 @@
           "type": "array",
           "maxItems": 100,
           "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "code",
-              "message"
-            ],
-            "properties": {
-              "code": {
-                "type": "string",
-                "pattern": "^[A-Z][A-Z0-9_]{2,63}$"
-              },
-              "message": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 1000
-              },
-              "subjects": {
-                "type": "array",
-                "items": {
-                  "$ref": "../common/ids.v2.schema.json#/$defs/CanonicalKey"
-                },
-                "maxItems": 1000,
-                "uniqueItems": true
-              }
-            }
+            "$ref": "#/$defs/Limitation"
           }
         }
       }
@@ -624,6 +600,83 @@
             "log_excerpt",
             "other"
           ]
+        }
+      }
+    },
+    "Limitation": {
+      "description": "Một giới hạn coverage: mã ổn định, câu giải thích, asset liên quan và (khi giới hạn nói về một đích mạng) đích đó ở dạng có cấu trúc.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{2,63}$"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "subjects": {
+          "type": "array",
+          "items": {
+            "$ref": "../common/ids.v2.schema.json#/$defs/CanonicalKey"
+          },
+          "maxItems": 1000,
+          "uniqueItems": true
+        },
+        "destination": {
+          "$ref": "#/$defs/LimitationDestination"
+        }
+      }
+    },
+    "LimitationDestination": {
+      "description": "Đích mạng mà giới hạn nói tới, do M06 ghi từ chính audit của broker / task đã ký; không tách từ `message`. Vắng mặt khi giới hạn không nói về một đích duy nhất, hoặc kết quả được ghi trước khi có trường này.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "host",
+        "ports",
+        "ports_total"
+      ],
+      "properties": {
+        "host": {
+          "description": "Tên hoặc địa chỉ tool đã yêu cầu.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253
+        },
+        "address": {
+          "description": "Địa chỉ IP thực sự được dial (đã pin), khi broker biết.",
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 45
+        },
+        "ports": {
+          "description": "Cổng bị ảnh hưởng, tăng dần; cắt ở 100 phần tử.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535
+          },
+          "minItems": 1,
+          "maxItems": 100,
+          "uniqueItems": true
+        },
+        "ports_total": {
+          "description": "Tổng số cổng bị ảnh hưởng; lớn hơn độ dài `ports` nghĩa là danh sách đã bị cắt.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "reason": {
+          "description": "Mã quyết định của broker (vd RATE_LIMITED, CONCURRENCY_LIMITED, EGRESS_DISABLED, DENY_PRIVATE); chỉ có khi broker đã từ chối.",
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
         }
       }
     }

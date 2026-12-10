@@ -353,7 +353,7 @@
       }
     },
     "Blocker": {
-      "description": "Một đường bị chặn mà phiên ghi lại (campaign_ledger `blocker`), vd graph M23 không đọc được và context lấy từ hàng M27. Chỉ mã lỗi chuẩn và nhãn ngữ cảnh của module, không có văn bản do model sinh.",
+      "description": "Một đường bị chặn mà phiên hoặc M02 ghi lại (campaign_ledger `blocker`), vd graph M23 không đọc được, context bị cắt vì trần nền tảng, phiên hết số bước, hoặc dựng finding giữa chiến dịch lỗi. Chỉ mã và số đo, không có văn bản do model sinh.",
       "type": "object",
       "required": [
         "kind",
@@ -376,14 +376,77 @@
           "$ref": "../common/ids.v2.schema.json#/$defs/Id"
         },
         "code": {
-          "$ref": "../common/error.v2.schema.json#/$defs/ErrorCode"
+          "anyOf": [
+            {
+              "$ref": "../common/error.v2.schema.json#/$defs/ErrorCode"
+            },
+            {
+              "$ref": "#/$defs/LimitBlockerCode"
+            }
+          ]
         },
         "context": {
           "description": "Nhãn ngữ cảnh của module đã ghi blocker, vd 'context graph'.",
           "type": "string",
           "maxLength": 200
+        },
+        "truncation": {
+          "$ref": "#/$defs/ContextTruncation"
+        },
+        "step_limit": {
+          "$ref": "#/$defs/StepLimit"
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "CONTEXT_TRUNCATED"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "required": [
+              "truncation"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "truncation"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "STEP_LIMIT_REACHED"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "required": [
+              "step_limit"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "step_limit"
+              ]
+            }
+          }
+        }
+      ]
     },
     "Budget": {
       "description": "Ảnh chụp ngân sách sau một phiên (campaign_ledger `budget`): đã dùng bao nhiêu và còn lại bao nhiêu. Trần không đặt thì trường còn lại vắng mặt (không gửi null, không gửi 0).",
@@ -455,6 +518,73 @@
           "maxLength": 200
         },
         "calls": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "LimitBlockerCode": {
+      "description": "CONTEXT_TRUNCATED: context quyết định bị cắt (kèm `truncation`). STEP_LIMIT_REACHED: phiên dừng vì hết số bước (kèm `step_limit`). INCREMENTAL_FINDINGS_FAILED: M02 không dựng được finding giữa chiến dịch.",
+      "type": "string",
+      "enum": [
+        "CONTEXT_TRUNCATED",
+        "STEP_LIMIT_REACHED",
+        "INCREMENTAL_FINDINGS_FAILED"
+      ]
+    },
+    "ContextTruncation": {
+      "description": "Số mục phiên không nhìn thấy và trần đã áp. Chỉ `services_omitted`/`services_cap` bắt buộc: blocker ghi trước khi có surface map không có số của asset, và không được bịa.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "services_omitted",
+        "services_cap"
+      ],
+      "properties": {
+        "assets_omitted": {
+          "description": "Host asset vượt trần surface map.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "services_omitted": {
+          "description": "Dịch vụ mở vượt trần inventory.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "assets_hidden": {
+          "description": "Host asset còn việc nhưng bị loại khỏi prompt vì ngân sách ký tự.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "services_hidden": {
+          "description": "Dịch vụ còn việc nhưng bị loại khỏi prompt vì ngân sách ký tự.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "surface_cap": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "services_cap": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "StepLimit": {
+      "description": "Số bước phiên đã dùng và trần của phiên.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "steps_used",
+        "max_steps"
+      ],
+      "properties": {
+        "steps_used": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_steps": {
           "type": "integer",
           "minimum": 1
         }
