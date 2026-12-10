@@ -315,6 +315,22 @@ def _decision_entry(row: dict[str, Any]) -> dict[str, Any]:
     return entry
 
 
+TRUNCATION_FIELDS = (
+    "assets_omitted",
+    "services_omitted",
+    "assets_hidden",
+    "services_hidden",
+    "surface_cap",
+    "services_cap",
+)
+STEP_LIMIT_FIELDS = ("steps_used", "max_steps")
+
+
+def _numbers(payload: dict[str, Any], names: tuple[str, ...]) -> dict[str, int]:
+    """The numbers the producer recorded; a field an older row never had stays absent."""
+    return {name: int(payload[name]) for name in names if payload.get(name) is not None}
+
+
 def _ledger_entry(row: dict[str, Any]) -> dict[str, Any]:
     """`idle_cycle`/`blocker`/`budget` from the named payload fields; never the free-text ones."""
     kind = str(row["kind"])
@@ -333,6 +349,10 @@ def _ledger_entry(row: dict[str, Any]) -> dict[str, Any]:
         # `detail` is deliberately not published: it is free text built from a dependency's answer.
         entry["code"] = payload.get("code")
         entry["context"] = None if payload.get("context") is None else str(payload["context"])[:200]
+        if entry["code"] == "CONTEXT_TRUNCATED":
+            entry["truncation"] = _numbers(payload, TRUNCATION_FIELDS)
+        elif entry["code"] == "STEP_LIMIT_REACHED":
+            entry["step_limit"] = _numbers(payload, STEP_LIMIT_FIELDS)
     elif kind == "budget":
         entry["sent_tokens"] = int(payload.get("sent_tokens") or 0)
         entry["sent_cost_usd"] = float(payload.get("sent_cost_usd") or 0.0)

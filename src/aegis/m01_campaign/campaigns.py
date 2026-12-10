@@ -34,7 +34,7 @@ __all__ = [
 ]
 
 CAMPAIGN_COLUMNS = """
-  c.campaign_id, c.name, c.objective, c.status, c.status_reason,
+  c.campaign_id, c.name, c.objective, c.status, c.status_reason, c.status_limit,
   c.current_policy_version, c.scope_id, c.created_at, c.started_at, c.ended_at
 """
 
@@ -201,6 +201,8 @@ def _row_to_wire(row: Mapping[str, Any], *, with_snapshots: bool) -> dict[str, A
     }
     if row["status_reason"] is not None:
         campaign["status_reason"] = row["status_reason"]
+    if row["status_limit"] is not None:
+        campaign["status_limit"] = row["status_limit"]
     if row["started_at"] is not None:
         campaign["started_at"] = timestamp(row["started_at"])
     if row["ended_at"] is not None:

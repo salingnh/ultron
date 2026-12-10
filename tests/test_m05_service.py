@@ -640,6 +640,8 @@ def test_rate_limit_is_derived_from_the_campaign_cap_and_signed_in() -> None:
             dsn, "SELECT input FROM policy_decision WHERE decision_id = %s", (first.decision_id,)
         )[0][0]
         assert signed["rate_limit"] == 3
+        # Item 265: the job read shows the value that was signed.
+        assert first.job["effective_limits"]["rate_limit"] == 3
         with service(dsn) as jobs:
             again = jobs.submit(body(campaign), requested_by=OPERATOR, idempotency_key="rl-derive")
         assert again.replayed is True

@@ -33,6 +33,7 @@ from typing import Any, Protocol, runtime_checkable
 from aegis.common import dns_cname
 
 __all__ = [
+    "AUTHORIZATION_RULES",
     "ActiveProvenance",
     "DomainProvenance",
     "Network",
@@ -49,6 +50,21 @@ __all__ = [
 ]
 
 Network = ipaddress.IPv4Network | ipaddress.IPv6Network
+
+
+#: Every authorization rule and where it is enforced: `create` (M01, campaign create and RoE
+#: adopt) and/or `job` (M05, signing). Published by `GET /limits`. A seed name is not resolved at
+#: create, so an unresolvable one is accepted there and refused when a job is signed.
+AUTHORIZATION_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("authorization_missing", ("create", "job")),
+    ("target_passive_only", ("create", "job")),
+    ("target_cname_outside_authorization", ("create", "job")),
+    ("target_cname_lookup_failed", ("create", "job")),
+    ("wildcard_dns", ("create", "job")),
+    ("target_wildcard_unknown", ("create", "job")),
+    ("target_unresolvable", ("job",)),
+    ("target_lookup_failed", ("job",)),
+)
 
 
 class TargetNotAuthorized(Exception):

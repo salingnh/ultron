@@ -591,7 +591,8 @@ def test_0017_maps_legacy_stop_reasons_and_enforces_the_vocabulary() -> None:
     with throwaway_database() as dsn, psycopg.connect(dsn, autocommit=True) as connection:
         connection.execute("SET search_path = aegis, public")
         plan = contract_migrations()
-        before = tuple(migration for migration in plan if migration.path.name != seventeen)
+        upto = [migration.path.name for migration in plan].index(seventeen)
+        before, plan = plan[:upto], plan[: upto + 1]
         assert before and before[-1].path.name == "0016_job_result_summary.sql"
         apply_migrations(connection, before)
         seed_campaign(connection)
@@ -640,4 +641,47 @@ def test_0017_maps_legacy_stop_reasons_and_enforces_the_vocabulary() -> None:
             connection.execute(
                 "UPDATE agent_session SET stop_reason = 'POLICY_DENIED' WHERE session_id = %s",
                 (next(iter(seeded)),),
+            )
+
+
+@requires_postgres
+def test_0018_adds_a_status_limit_to_a_database_built_before_it() -> None:
+    """Upgrade check (item 265): old rows stay NULL, the shape is enforced, and the recreated
+    `cols_only` trigger allows the new column while still protecting the others.
+    """
+    from tests.support_ingestion import CAMPAIGN_ID, seed_campaign
+
+    eighteen = "0018_campaign_status_limit.sql"
+    with throwaway_database() as dsn, psycopg.connect(dsn, autocommit=True) as connection:
+        connection.execute("SET search_path = aegis, public")
+        plan = contract_migrations()
+        upto = [migration.path.name for migration in plan].index(eighteen)
+        before, plan = plan[:upto], plan[: upto + 1]
+        assert before and before[-1].path.name == "0017_agent_session_stop_reason.sql"
+        apply_migrations(connection, before)
+        seed_campaign(connection)
+        connection.execute(
+            "UPDATE campaign SET status_reason = 'paused before the upgrade'"
+            " WHERE campaign_id = %s",
+            (CAMPAIGN_ID,),
+        )
+
+        applied = apply_migrations(connection, plan)
+
+        assert [version.rsplit("/", 1)[-1] for version in applied.applied] == [eighteen]
+        row = connection.execute(
+            "SELECT status_limit, status_reason FROM campaign WHERE campaign_id = %s",
+            (CAMPAIGN_ID,),
+        ).fetchone()
+        assert row == (None, "paused before the upgrade")
+
+        update = "UPDATE campaign SET status_limit = %s WHERE campaign_id = %s"
+        invalid: tuple[object, ...] = ([1], {})
+        for refused in invalid:
+            with pytest.raises(psycopg.errors.CheckViolation):
+                connection.execute(update, (Jsonb(refused), CAMPAIGN_ID))
+        connection.execute(update, (Jsonb({"code": "CAMPAIGN_ADDRESS_BUDGET"}), CAMPAIGN_ID))
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            connection.execute(
+                "UPDATE campaign SET name = 'renamed' WHERE campaign_id = %s", (CAMPAIGN_ID,)
             )

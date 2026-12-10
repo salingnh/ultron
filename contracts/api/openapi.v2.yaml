@@ -1464,8 +1464,6 @@ paths:
       tags:
       - campaigns
       operationId: getPlatformLimits
-      x-aegis-status: deferred
-      x-aegis-reason: Hình dạng đã chốt (contract trước); backend phục vụ ở PR kế tiếp của item 265.
       summary: Trần cố định backend đang cưỡng chế và luật ủy quyền mục tiêu
       description: Read model chỉ đọc, giá trị lấy từ chính hằng số các module cưỡng chế; UI không
         hard-code. Trần theo chiến dịch (RoE, ngân sách) nằm ở GET /campaigns/{campaign_id}; giá trị

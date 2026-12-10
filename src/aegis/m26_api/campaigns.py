@@ -173,6 +173,7 @@ def _policy_denied(error: CampaignPolicyDenied) -> ApiError:
         error.message,
         next_action="FIX_INPUT",
         field=error.field,
+        rule=error.rule,
     )
 
 

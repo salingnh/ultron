@@ -15,7 +15,8 @@ from __future__ import annotations
 
 from typing import Any, cast
 
-from aegis.m06_runner.job import _egress_limitations
+from aegis import validation
+from aegis.m06_runner.job import MAX_DESTINATION_PORTS, REASON_CODE, _egress_limitations
 
 
 def _allow(host: str = "171.244.52.17", port: int = 22, waited_ms: int = 1200) -> dict[str, Any]:
@@ -279,3 +280,40 @@ def test_ipv6_is_reported_unavailable_instead_of_attempted() -> None:
     # With a route (or a deployment that declares one) the same pairs are merely unprobed.
     limitations = _egress_limitations([], None, policy=policy, ipv6_ok=True)
     assert [item["code"] for item in limitations] == ["EGRESS_UNPROBED"]
+
+
+def test_each_limitation_names_its_destination_in_fields() -> None:
+    """Item 265: host, address, ports and broker reason come from the audit, not the message."""
+    denied = _egress_limitations([_deny("203.0.113.10", 22), _deny("203.0.113.10", 80)])
+    assert [item["destination"] for item in denied] == [
+        {
+            "host": "203.0.113.10",
+            "address": "203.0.113.10",
+            "ports": [22, 80],
+            "ports_total": 2,
+            "reason": "CONCURRENCY_LIMITED",
+        }
+    ]
+
+    paced = _egress_limitations([_allow(port=443, waited_ms=9000)], 5000)
+    assert paced[0]["destination"] == {
+        "host": "171.244.52.17",
+        "address": "171.244.52.17",
+        "ports": [443],
+        "ports_total": 1,
+    }
+
+
+def test_a_long_port_list_is_cut_and_says_so() -> None:
+    limitation = _egress_limitations([_deny("203.0.113.10", port) for port in range(1, 151)])[0]
+    assert limitation["destination"]["ports"] == list(range(1, 101))
+    assert limitation["destination"]["ports_total"] == 150
+    validation.validate("ingestion/result-envelope.v2.schema.json#/$defs/Limitation", limitation)
+
+
+def test_the_destination_bounds_are_the_contract_bounds() -> None:
+    schema = validation.document("ingestion/result-envelope.v2.schema.json")
+    destination = schema["$defs"]["LimitationDestination"]["properties"]
+    assert MAX_DESTINATION_PORTS == destination["ports"]["maxItems"]
+    # The code uses `fullmatch`, the schema anchors the same expression.
+    assert f"^{REASON_CODE.pattern}$" == destination["reason"]["pattern"]

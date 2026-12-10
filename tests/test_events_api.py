@@ -353,6 +353,7 @@ def test_every_mounted_operation_requires_the_operator_token(
         "cancelJob",
         "getCampaignFlow",
         "getCampaignActivity",
+        "getPlatformLimits",
         "streamCampaignEvents",
         "listCapabilities",
         # G1.4b: the two locked graph reads (asset graph and its history).

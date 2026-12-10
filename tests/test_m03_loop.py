@@ -322,6 +322,15 @@ def test_the_step_limit_is_enforced_by_code() -> None:
     assert session.result["stop_reason"] == "step_limit"
     assert session.result["steps_used"] == 2
     assert deps.client.calls == []
+    # Item 265: the operator gets the cap that stopped the session as numbers.
+    blockers = [
+        entry["payload"]
+        for entry in deps.deps.ledger.entries(
+            session_request().campaign_id, kinds=("blocker",), limit=20
+        )
+        if entry["payload"]["code"] == "STEP_LIMIT_REACHED"
+    ]
+    assert [(item["steps_used"], item["max_steps"]) for item in blockers] == [(2, 2)]
 
 
 def test_an_idle_session_returns_idle_without_a_stop_reason(

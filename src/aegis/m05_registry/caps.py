@@ -37,6 +37,8 @@ __all__ = [
     "CAMPAIGN_INPUT_CAPS",
     "MAX_CAMPAIGN_TARGET_ADDRESSES",
     "MAX_CAMPAIGN_TARGET_PREFIXES",
+    "IPV4_PREFIX_LENGTH",
+    "IPV6_PREFIX_LENGTH",
     "apply_campaign_cap_from_roe",
     "apply_rate_limit_from_cap",
     "campaign_input_maximums",
@@ -54,6 +56,8 @@ __all__ = [
 #: pauses the campaign for the operator instead of continuing to scan a third-party surface.
 MAX_CAMPAIGN_TARGET_ADDRESSES = 64
 MAX_CAMPAIGN_TARGET_PREFIXES = 16
+IPV4_PREFIX_LENGTH = 24
+IPV6_PREFIX_LENGTH = 48
 
 #: The profile a campaign with no `network_profile` in its RoE runs on: the operator default is
 #: the internet profile; demo/CI set `lab` explicitly (G1.6).
@@ -460,7 +464,7 @@ def _prefixes(addresses: set[str]) -> set[str]:
             address = ipaddress.ip_address(value)
         except ValueError:
             continue
-        width = 24 if address.version == 4 else 48
+        width = IPV4_PREFIX_LENGTH if address.version == 4 else IPV6_PREFIX_LENGTH
         prefixes.add(str(ipaddress.ip_network(f"{address}/{width}", strict=False)))
     return prefixes
 
@@ -512,6 +516,13 @@ def check_campaign_address_budget(
             f"{len(prefixes)} prefixes (max {MAX_CAMPAIGN_TARGET_ADDRESSES}/"
             f"{MAX_CAMPAIGN_TARGET_PREFIXES})"
         ),
+        limit={
+            "code": "CAMPAIGN_ADDRESS_BUDGET",
+            "addresses": len(combined),
+            "max_addresses": MAX_CAMPAIGN_TARGET_ADDRESSES,
+            "prefixes": len(prefixes),
+            "max_prefixes": MAX_CAMPAIGN_TARGET_PREFIXES,
+        },
         actor=actor,
         trace_id=trace_id,
     )
