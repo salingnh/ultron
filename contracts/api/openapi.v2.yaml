@@ -1814,22 +1814,26 @@ components:
         predicate: {}
         value: {}
       oneOf:
-      - properties:
+      - required: [predicate, value]
+        properties:
           predicate:
             enum: [asset.seen, dns.resolves, dns.wildcard]
           value:
             type: boolean
-      - properties:
+      - required: [predicate, value]
+        properties:
           predicate:
             const: net.port_state
           value:
             enum: [open, closed, filtered]
-      - properties:
+      - required: [predicate, value]
+        properties:
           predicate:
             const: web.discovered_by
           value:
             enum: [crawl, archive, js, sitemap, robots]
-      - properties:
+      - required: [predicate, value]
+        properties:
           predicate:
             const: http.status
           value:
