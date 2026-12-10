@@ -71,43 +71,55 @@ def write_graph(
     from aegis.m23_graph.models import ASSET_EVENT, OutboxEvent
 
     moment = datetime(2026, 11, 24, 10, 0, tzinfo=UTC)
-    events = [
-        OutboxEvent(
-            seq=index + 1,
-            event_id=f"ev-{asset.asset_id}",
-            type=ASSET_EVENT,
-            dedup_key=f"{asset.asset_id}:1",
-            campaign_id=CAMPAIGN_ID,
-            payload={
-                "asset_id": asset.asset_id,
-                "canonical_key": asset.canonical_key,
-                "kind": asset.kind,
-                "revision": 1,
-                "causal_job_id": "01900000-0000-7000-8000-0000000c0003",
-                "campaign_id": CAMPAIGN_ID,
-                "discovered_from": [],
-                "first_seen": moment.isoformat(),
-            },
-            trace={},
-            occurred_at=moment,
-        )
-        for index, asset in enumerate(assets)
-    ]
     by_asset: dict[str, list[RelationshipSnapshot]] = {}
     for edge in edges:
         by_asset.setdefault(edge.from_asset_id, []).append(edge)
-    plan = plan_round(
-        events,
-        seen=set(),
-        assets={asset.asset_id: asset for asset in assets},
-        relationships=by_asset,
-        findings={},
-        evidence={},
-        partitions=partitions,
-    )
-    for phase, ops in plan.phases().items():
-        graph.apply_ops(driver, ops)
-        assert phase in (0, 1)
+    campaign_order: list[str] = []
+    for asset_item in assets:
+        for cid in asset_item.campaign_ids or (CAMPAIGN_ID,):
+            if cid not in campaign_order:
+                campaign_order.append(cid)
+    seq = 0
+    for rev, cid in enumerate(campaign_order, start=1):
+        events: list[OutboxEvent] = []
+        for asset_item in assets:
+            cids = asset_item.campaign_ids or (CAMPAIGN_ID,)
+            if cid not in cids:
+                continue
+            seq += 1
+            events.append(
+                OutboxEvent(
+                    seq=seq,
+                    event_id=f"ev-{asset_item.asset_id}-{cid}",
+                    type=ASSET_EVENT,
+                    dedup_key=f"{asset_item.asset_id}:{cid}:{rev}",
+                    campaign_id=cid,
+                    payload={
+                        "asset_id": asset_item.asset_id,
+                        "canonical_key": asset_item.canonical_key,
+                        "kind": asset_item.kind,
+                        "revision": rev,
+                        "causal_job_id": "01900000-0000-7000-8000-0000000c0003",
+                        "campaign_id": cid,
+                        "discovered_from": [],
+                        "first_seen": moment.isoformat(),
+                    },
+                    trace={},
+                    occurred_at=moment,
+                )
+            )
+        plan = plan_round(
+            events,
+            seen=set(),
+            assets={asset.asset_id: asset for asset in assets},
+            relationships=by_asset,
+            findings={},
+            evidence={},
+            partitions=partitions,
+        )
+        for phase, ops in plan.phases().items():
+            graph.apply_ops(driver, ops)
+            assert phase in (0, 1)
 
 
 def ident(name: str) -> str:
@@ -287,26 +299,35 @@ def test_neighbors_include_rescan_campaign_via_edge_campaign_ids() -> None:
             ],
             edges=[
                 RelationshipSnapshot(
-                    relationship_id="rel-rescan",
+                    relationship_id=ident("rel-rescan"),
                     type="SUBDOMAIN_OF",
-                    from_asset_id="asset-b",
-                    to_asset_id="asset-a",
+                    from_asset_id=ident("asset-b"),
+                    to_asset_id=ident("asset-a"),
                     observed_at=datetime(2026, 12, 10, tzinfo=UTC),
                     valid_from=datetime(2026, 12, 10, tzinfo=UTC),
                     valid_to=None,
-                    source_job_id="01900000-0000-7000-8000-0000000000j1",
+                    source_job_id="01900000-0000-7000-8000-0000000c0003",
                     confidence=1.0,
                     campaign_id=CAMPAIGN_ID,
                     campaign_ids=(CAMPAIGN_ID, rescan),
                 )
             ],
         )
-        result = queries.get_asset_neighbors(
+        result_rescan = queries.get_asset_neighbors(
             driver, campaign_id=rescan, canonical_key="dns:a.test", max_hops=1, limit=10
         )
-    validation.validate(NEIGHBORS_OUTPUT, result)
-    assert {node["canonical_key"] for node in result["nodes"]} == {"dns:a.test", "dns:b.test"}
-    assert len(result["edges"]) == 1
+        result_orig = queries.get_asset_neighbors(
+            driver, campaign_id=CAMPAIGN_ID, canonical_key="dns:a.test", max_hops=1, limit=10
+        )
+    validation.validate(NEIGHBORS_OUTPUT, result_rescan)
+    validation.validate(NEIGHBORS_OUTPUT, result_orig)
+    assert {node["canonical_key"] for node in result_rescan["nodes"]} == {
+        "dns:a.test",
+        "dns:b.test",
+    }
+    assert len(result_rescan["edges"]) == 1
+    assert {node["canonical_key"] for node in result_orig["nodes"]} == {"dns:a.test", "dns:b.test"}
+    assert len(result_orig["edges"]) == 1
 
 
 def test_neighbors_are_limited_to_the_campaign() -> None:
