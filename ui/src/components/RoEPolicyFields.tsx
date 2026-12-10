@@ -167,22 +167,40 @@ export const RoEPolicyFields: React.FC<RoEPolicyFieldsProps> = ({
             </div>
           </div>
 
-          <div className="form-field" style={{ marginBottom: 8 }}>
-            <label className="form-label" htmlFor={`${idPrefix}-auth-reference`}>
-              Tham chiếu bằng chứng ủy quyền (authorization.reference, ≥ 3 ký tự) *
-            </label>
-            <input
-              id={`${idPrefix}-auth-reference`}
-              type="text"
-              className="form-input"
-              maxLength={300}
-              placeholder="Ví dụ: Quyết định / Ticket #61 (2026-11-25)"
-              value={values.authReference}
-              disabled={disabled}
-              aria-invalid={Boolean(clientErrors.authReference || serverErrors.authReference)}
-              onChange={(e) => onChange({ authReference: e.target.value })}
-            />
-            <InlineFieldError clientError={clientErrors.authReference} serverError={serverErrors.authReference} />
+          <div className="form-grid-2">
+            <div className="form-field" style={{ marginBottom: 8 }}>
+              <label className="form-label" htmlFor={`${idPrefix}-auth-reference`}>
+                Tham chiếu bằng chứng ủy quyền (authorization.reference, ≥ 3 ký tự) *
+              </label>
+              <input
+                id={`${idPrefix}-auth-reference`}
+                type="text"
+                className="form-input"
+                maxLength={300}
+                placeholder="Ví dụ: Quyết định / Ticket #61 (2026-11-25)"
+                value={values.authReference}
+                disabled={disabled}
+                aria-invalid={Boolean(clientErrors.authReference || serverErrors.authReference)}
+                onChange={(e) => onChange({ authReference: e.target.value })}
+              />
+              <InlineFieldError clientError={clientErrors.authReference} serverError={serverErrors.authReference} />
+            </div>
+
+            <div className="form-field" style={{ marginBottom: 8 }}>
+              <label className="form-label" htmlFor={`${idPrefix}-auth-valid-until`}>
+                Ngày hết hạn ủy quyền (authorization.valid_until — tùy chọn)
+              </label>
+              <input
+                id={`${idPrefix}-auth-valid-until`}
+                type="date"
+                className="form-input tabular"
+                value={values.authValidUntil}
+                disabled={disabled}
+                aria-invalid={Boolean(clientErrors.authValidUntil || serverErrors.authValidUntil)}
+                onChange={(e) => onChange({ authValidUntil: e.target.value })}
+              />
+              <InlineFieldError clientError={clientErrors.authValidUntil} serverError={serverErrors.authValidUntil} />
+            </div>
           </div>
 
           <div className="form-field" style={{ marginBottom: 0 }}>

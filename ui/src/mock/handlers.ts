@@ -30,6 +30,15 @@ import type {
   JobStatus,
   CreateProjectRequest,
   Project,
+  ProjectStatus,
+  ProjectPage,
+  ProjectUpdateRequest,
+  UpdateProjectTargetsRequest,
+  UpdateProjectPolicyRequest,
+  UpdateProjectScheduleRequest,
+  SchedulePreviewResponse,
+  ProjectRunPage,
+  ProjectDiff,
   UpdateCampaignPolicyRequest,
   UpdateCampaignPolicyResponse,
   AppError,
@@ -50,6 +59,7 @@ import { buildBudgetFromPolicy } from '../utils/campaignStats';
 
 // In-memory clones for state mutation during interactive testing
 let campaigns: Campaign[] = JSON.parse(JSON.stringify(mockCampaigns));
+let mockProjects: Project[] = [];
 let jobs: ScanJob[] = JSON.parse(JSON.stringify(mockJobs));
 const flow: CampaignFlow = JSON.parse(JSON.stringify(mockCampaignFlow));
 let findings: Finding[] = JSON.parse(JSON.stringify(mockFindings));
@@ -244,8 +254,192 @@ export const mockHandlers = {
       created_at: nowIso,
       closed_at: null,
     };
+    mockProjects = [response, ...mockProjects];
     idempotencyStore.set(storeKey, { fingerprint, response });
     return response;
+  },
+
+  async listProjects(params?: {
+    cursor?: string;
+    limit?: number;
+    status?: ProjectStatus;
+  }): Promise<ProjectPage> {
+    let list = [...mockProjects];
+    if (params?.status) {
+      list = list.filter((p) => p.status === params.status);
+    }
+    return { items: list.slice(0, params?.limit ?? 50) };
+  },
+
+  async getProject(id: string): Promise<Project> {
+    const found = mockProjects.find((p) => p.project_id === id);
+    if (!found) {
+      throw makeError(404, 'INPUT_INVALID', `Project ${id} not found`, 'NONE');
+    }
+    return found;
+  },
+
+  async updateProject(id: string, payload: ProjectUpdateRequest): Promise<Project> {
+    const found = await this.getProject(id);
+    if (found.status === 'CLOSED') {
+      throw makeError(409, 'INPUT_INVALID', 'Project is CLOSED', 'NONE');
+    }
+    const updated: Project = {
+      ...found,
+      name: payload.name ?? found.name,
+      on_expiry: payload.on_expiry ?? found.on_expiry,
+      labels: payload.labels ?? found.labels,
+    };
+    mockProjects = mockProjects.map((p) => (p.project_id === id ? updated : p));
+    return updated;
+  },
+
+  async updateProjectTargets(
+    id: string,
+    payload: UpdateProjectTargetsRequest,
+    _idempotencyKey?: string
+  ): Promise<Project> {
+    const found = await this.getProject(id);
+    if (found.status === 'CLOSED') {
+      throw makeError(409, 'INPUT_INVALID', 'Project is CLOSED', 'NONE');
+    }
+    const updated: Project = {
+      ...found,
+      target_version: found.target_version + 1,
+      targets: JSON.parse(JSON.stringify(payload.targets)),
+    };
+    mockProjects = mockProjects.map((p) => (p.project_id === id ? updated : p));
+    return updated;
+  },
+
+  async updateProjectPolicy(
+    id: string,
+    payload: UpdateProjectPolicyRequest,
+    _idempotencyKey?: string
+  ): Promise<Project> {
+    const found = await this.getProject(id);
+    if (found.status === 'CLOSED') {
+      throw makeError(409, 'INPUT_INVALID', 'Project is CLOSED', 'NONE');
+    }
+    const updated: Project = {
+      ...found,
+      policy_version: found.policy_version + 1,
+      policy: JSON.parse(JSON.stringify(payload.policy)),
+    };
+    mockProjects = mockProjects.map((p) => (p.project_id === id ? updated : p));
+    return updated;
+  },
+
+  async updateProjectSchedule(
+    id: string,
+    payload: UpdateProjectScheduleRequest,
+    _idempotencyKey?: string
+  ): Promise<Project> {
+    const found = await this.getProject(id);
+    if (found.status === 'CLOSED') {
+      throw makeError(409, 'INPUT_INVALID', 'Project is CLOSED', 'NONE');
+    }
+    const updated: Project = {
+      ...found,
+      schedule_version: (found.schedule_version ?? 0) + 1,
+      schedule: payload.spec,
+    };
+    mockProjects = mockProjects.map((p) => (p.project_id === id ? updated : p));
+    return updated;
+  },
+
+  async previewProjectSchedule(id: string): Promise<SchedulePreviewResponse> {
+    await this.getProject(id);
+    return { next_fires: [] };
+  },
+
+  async pauseProject(id: string, reason?: string): Promise<Project> {
+    const found = await this.getProject(id);
+    const updated: Project = { ...found, status: 'PAUSED', status_reason: reason };
+    mockProjects = mockProjects.map((p) => (p.project_id === id ? updated : p));
+    return updated;
+  },
+
+  async resumeProject(id: string, reason?: string): Promise<Project> {
+    const found = await this.getProject(id);
+    const updated: Project = { ...found, status: 'ACTIVE', status_reason: reason };
+    mockProjects = mockProjects.map((p) => (p.project_id === id ? updated : p));
+    return updated;
+  },
+
+  async closeProject(id: string, reason?: string): Promise<Project> {
+    const found = await this.getProject(id);
+    const updated: Project = {
+      ...found,
+      status: 'CLOSED',
+      status_reason: reason,
+      closed_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    };
+    mockProjects = mockProjects.map((p) => (p.project_id === id ? updated : p));
+    return updated;
+  },
+
+  async startProjectCampaign(id: string, _idempotencyKey?: string): Promise<Campaign> {
+    const found = await this.getProject(id);
+    if (found.status === 'CLOSED') {
+      throw makeError(409, 'INPUT_INVALID', 'Project is CLOSED', 'NONE');
+    }
+    if (found.status !== 'ACTIVE') {
+      throw makeError(409, 'INPUT_INVALID', 'Project is PAUSED', 'NONE');
+    }
+    if (found.open_campaign) {
+      throw makeError(409, 'INPUT_INVALID', 'Project already has an open campaign', 'NONE');
+    }
+    campaignSeq += 1;
+    const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const newCampaign: Campaign = {
+      campaign_id: makeUuidV7(campaignSeq),
+      project_id: found.project_id,
+      project_target_version: found.target_version,
+      run_no: found.campaigns_total + 1,
+      trigger: 'manual',
+      name: `${found.name} · #${found.campaigns_total + 1}`,
+      objective: found.objective,
+      status: 'CREATED',
+      policy_version: `roe-${found.policy_version}`,
+      scope_id: makeUuidV7(1000 + campaignSeq),
+      created_at: nowIso,
+      policy: found.policy,
+      targets: found.targets,
+      counters: { jobs_by_status: {}, assets_by_kind: {} },
+      budget: buildBudgetFromPolicy(found.policy),
+    };
+    campaigns = [newCampaign, ...campaigns];
+    return newCampaign;
+  },
+
+  async listProjectCampaigns(
+    id: string,
+    _params?: { cursor?: string; limit?: number; include_skipped?: boolean }
+  ): Promise<ProjectRunPage> {
+    const items = campaigns
+      .filter((c) => c.project_id === id)
+      .map((c, idx) => ({
+        kind: 'campaign' as const,
+        at: c.created_at,
+        campaign: {
+          campaign_id: c.campaign_id,
+          run_no: c.run_no ?? idx + 1,
+          name: c.name,
+          status: c.status,
+          trigger: c.trigger,
+          project_target_version: c.project_target_version,
+          created_at: c.created_at,
+        },
+      }));
+    return { items };
+  },
+
+  async diffProjectCampaigns(
+    id: string,
+    _params?: { campaign_id?: string; base_campaign_id?: string }
+  ): Promise<ProjectDiff> {
+    throw makeError(400, 'INPUT_INVALID', `Diff not available in mock for ${id}`, 'FIX_INPUT');
   },
 
   async updateCampaignPolicy(

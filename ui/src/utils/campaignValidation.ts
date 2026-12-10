@@ -1,4 +1,4 @@
-import type { CreateCampaignRequest, RoEPolicy, Targets } from '../api/types';
+import type { CreateCampaignRequest, ProjectSchedule, RoEPolicy, Targets } from '../api/types';
 
 export interface FieldValidationResult {
   errors: Record<string, string>;
@@ -118,17 +118,36 @@ export interface PolicyFormValues {
   authOwner: string;
   authReference: string;
   authDate: string;
+  authValidUntil: string;
   authSuffixesText: string;
 }
 
-export interface CampaignFormValues extends PolicyFormValues {
+export interface ScheduleFormValues {
+  scheduleKind: 'none' | 'interval' | 'daily' | 'weekly';
+  scheduleTimezone: string;
+  scheduleEveryMinutes: string;
+  scheduleAt: string;
+  scheduleDaysOfWeek: number[];
+}
+
+export interface CampaignFormValues extends PolicyFormValues, Partial<ScheduleFormValues> {
   name: string;
   objective: string;
   authorizationLabel: string;
   domainsText: string;
   ipsText: string;
   keywordsText: string;
+  onExpiry?: 'skip_new_runs' | 'cancel_active';
+  startNow?: boolean;
 }
+
+export const DEFAULT_SCHEDULE_FORM_VALUES: ScheduleFormValues = {
+  scheduleKind: 'none',
+  scheduleTimezone: 'Asia/Ho_Chi_Minh',
+  scheduleEveryMinutes: '60',
+  scheduleAt: '02:00',
+  scheduleDaysOfWeek: [1],
+};
 
 export const SAFE_LAB_POLICY_DEFAULTS: PolicyFormValues = {
   networkProfile: 'lab',
@@ -148,6 +167,7 @@ export const SAFE_LAB_POLICY_DEFAULTS: PolicyFormValues = {
   authOwner: '',
   authReference: '',
   authDate: '',
+  authValidUntil: '',
   authSuffixesText: '',
 };
 
@@ -191,6 +211,7 @@ export function policyToFormValues(policy?: RoEPolicy): PolicyFormValues {
     authOwner: policy.authorization?.owner ?? '',
     authReference: policy.authorization?.reference ?? '',
     authDate: policy.authorization?.date ?? '',
+    authValidUntil: policy.authorization?.valid_until ?? '',
     authSuffixesText: (policy.authorization?.authorized_suffixes || []).join('\n'),
   };
 }
@@ -356,6 +377,13 @@ export function validatePolicyForm(values: PolicyFormValues): {
       errors.authDate = 'Ngày ủy quyền phải đúng định dạng YYYY-MM-DD.';
     }
 
+    const authValidUntil = values.authValidUntil.trim();
+    if (authValidUntil && !isValidIsoDate(authValidUntil)) {
+      errors.authValidUntil = 'Ngày hết hạn ủy quyền phải đúng định dạng YYYY-MM-DD.';
+    } else if (authValidUntil && isValidIsoDate(authDate) && authValidUntil < authDate) {
+      errors.authValidUntil = 'Ngày hết hạn ủy quyền phải lớn hơn hoặc bằng ngày ủy quyền.';
+    }
+
     const suffixes = parseLines(values.authSuffixesText);
     const suffixDups = findDuplicates(suffixes);
     if (suffixes.length === 0) {
@@ -371,12 +399,19 @@ export function validatePolicyForm(values: PolicyFormValues): {
       }
     }
 
-    if (!errors.authOwner && !errors.authReference && !errors.authDate && !errors.authSuffixesText) {
+    if (
+      !errors.authOwner &&
+      !errors.authReference &&
+      !errors.authDate &&
+      !errors.authValidUntil &&
+      !errors.authSuffixesText
+    ) {
       authPayload = {
         owner: authOwner,
         reference: authReference,
         date: authDate,
         authorized_suffixes: suffixes,
+        ...(authValidUntil ? { valid_until: authValidUntil } : {}),
       };
     }
   }
@@ -423,6 +458,66 @@ export function validatePolicyForm(values: PolicyFormValues): {
   }
 
   return { errors, policy };
+}
+
+export function scheduleToFormValues(schedule?: ProjectSchedule | null): ScheduleFormValues {
+  if (!schedule) return { ...DEFAULT_SCHEDULE_FORM_VALUES };
+  return {
+    scheduleKind: schedule.kind,
+    scheduleTimezone: schedule.timezone || 'Asia/Ho_Chi_Minh',
+    scheduleEveryMinutes:
+      schedule.every_minutes !== undefined ? String(schedule.every_minutes) : '60',
+    scheduleAt: schedule.at || '02:00',
+    scheduleDaysOfWeek:
+      schedule.days_of_week && schedule.days_of_week.length > 0 ? schedule.days_of_week : [1],
+  };
+}
+
+export function validateScheduleForm(values: ScheduleFormValues): {
+  errors: Record<string, string>;
+  schedule: ProjectSchedule | null;
+} {
+  const errors: Record<string, string> = {};
+  if (values.scheduleKind === 'none') {
+    return { errors, schedule: null };
+  }
+
+  const timezone = values.scheduleTimezone.trim() || 'Asia/Ho_Chi_Minh';
+  if (values.scheduleKind === 'interval') {
+    const num = Number(values.scheduleEveryMinutes.trim());
+    if (!Number.isInteger(num) || num < 15 || num > 10080) {
+      errors.scheduleEveryMinutes = 'Chu kỳ lặp phải là số nguyên từ 15 đến 10.080 phút.';
+      return { errors, schedule: null };
+    }
+    return {
+      errors,
+      schedule: { kind: 'interval', timezone, every_minutes: num },
+    };
+  }
+
+  const at = values.scheduleAt.trim();
+  if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(at)) {
+    errors.scheduleAt = 'Giờ chạy phải đúng định dạng HH:MM (00:00–23:59).';
+  }
+
+  if (values.scheduleKind === 'daily') {
+    if (Object.keys(errors).length > 0) return { errors, schedule: null };
+    return {
+      errors,
+      schedule: { kind: 'daily', timezone, at },
+    };
+  }
+
+  const days = Array.from(new Set(values.scheduleDaysOfWeek)).sort((a, b) => a - b);
+  if (days.length === 0 || days.some((d) => d < 1 || d > 7)) {
+    errors.scheduleDaysOfWeek = 'Cần chọn ít nhất một ngày trong tuần (Thứ 2 – Chủ nhật).';
+  }
+  if (Object.keys(errors).length > 0) return { errors, schedule: null };
+
+  return {
+    errors,
+    schedule: { kind: 'weekly', timezone, at, days_of_week: days },
+  };
 }
 
 export function validateCampaignForm(values: CampaignFormValues): {
@@ -497,6 +592,15 @@ export function validateCampaignForm(values: CampaignFormValues): {
   const policyValidation = validatePolicyForm(values);
   Object.assign(errors, policyValidation.errors);
 
+  const scheduleValidation = validateScheduleForm({
+    scheduleKind: values.scheduleKind ?? 'none',
+    scheduleTimezone: values.scheduleTimezone ?? 'Asia/Ho_Chi_Minh',
+    scheduleEveryMinutes: values.scheduleEveryMinutes ?? '60',
+    scheduleAt: values.scheduleAt ?? '02:00',
+    scheduleDaysOfWeek: values.scheduleDaysOfWeek ?? [1],
+  });
+  Object.assign(errors, scheduleValidation.errors);
+
   if (Object.keys(errors).length > 0 || !policyValidation.policy) {
     return { errors };
   }
@@ -511,7 +615,13 @@ export function validateCampaignForm(values: CampaignFormValues): {
     objective,
     targets: targetsObj as Targets,
     policy: policyValidation.policy,
+    on_expiry: values.onExpiry ?? 'skip_new_runs',
+    start_now: values.startNow ?? true,
   };
+
+  if (scheduleValidation.schedule) {
+    payload.schedule = scheduleValidation.schedule;
+  }
 
   if (authLabel) {
     payload.labels = { authorization: authLabel };
@@ -556,7 +666,12 @@ export function mapServerFieldToKey(field?: string): string | null {
   if (policyPath === '/authorization/owner') return 'authOwner';
   if (policyPath === '/authorization/reference') return 'authReference';
   if (policyPath === '/authorization/date') return 'authDate';
+  if (policyPath === '/authorization/valid_until') return 'authValidUntil';
   if (policyPath.startsWith('/authorization/authorized_suffixes')) return 'authSuffixesText';
+  if (clean === '/schedule/every_minutes') return 'scheduleEveryMinutes';
+  if (clean === '/schedule/at') return 'scheduleAt';
+  if (clean === '/schedule/days_of_week') return 'scheduleDaysOfWeek';
+  if (clean === '/schedule/timezone') return 'scheduleTimezone';
 
   return null;
 }

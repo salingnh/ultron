@@ -18,6 +18,15 @@ import type {
   UiError,
   CreateProjectRequest,
   Project,
+  ProjectStatus,
+  ProjectPage,
+  ProjectUpdateRequest,
+  UpdateProjectTargetsRequest,
+  UpdateProjectPolicyRequest,
+  UpdateProjectScheduleRequest,
+  SchedulePreviewResponse,
+  ProjectRunPage,
+  ProjectDiff,
   UpdateCampaignPolicyRequest,
   UpdateCampaignPolicyResponse,
   Finding,
@@ -284,6 +293,143 @@ export const apiClient = {
       headers: { 'Idempotency-Key': key },
       body: JSON.stringify(payload),
     });
+  },
+
+  async listProjects(params?: {
+    cursor?: string;
+    limit?: number;
+    status?: ProjectStatus;
+  }): Promise<ProjectPage> {
+    if (this.isMock) return (await getMockHandlers()).listProjects(params);
+    const query = new URLSearchParams();
+    if (params?.cursor) query.set('cursor', params.cursor);
+    if (params?.limit) query.set('limit', String(params.limit));
+    if (params?.status) query.set('status', params.status);
+    const qs = query.toString() ? `?${query.toString()}` : '';
+    return request<ProjectPage>(`/projects${qs}`);
+  },
+
+  async getProject(id: string): Promise<Project> {
+    if (this.isMock) return (await getMockHandlers()).getProject(id);
+    return request<Project>(`/projects/${encodeURIComponent(id)}`);
+  },
+
+  async updateProject(id: string, payload: ProjectUpdateRequest): Promise<Project> {
+    if (this.isMock) return (await getMockHandlers()).updateProject(id, payload);
+    return request<Project>(`/projects/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async updateProjectTargets(
+    id: string,
+    payload: UpdateProjectTargetsRequest,
+    options?: { idempotencyKey?: string }
+  ): Promise<Project> {
+    const key = options?.idempotencyKey || generateIdempotencyKey();
+    if (this.isMock) return (await getMockHandlers()).updateProjectTargets(id, payload, key);
+    return request<Project>(`/projects/${encodeURIComponent(id)}/targets`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': key },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async updateProjectPolicy(
+    id: string,
+    payload: UpdateProjectPolicyRequest,
+    options?: { idempotencyKey?: string }
+  ): Promise<Project> {
+    const key = options?.idempotencyKey || generateIdempotencyKey();
+    if (this.isMock) return (await getMockHandlers()).updateProjectPolicy(id, payload, key);
+    return request<Project>(`/projects/${encodeURIComponent(id)}/policy`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': key },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async updateProjectSchedule(
+    id: string,
+    payload: UpdateProjectScheduleRequest,
+    options?: { idempotencyKey?: string }
+  ): Promise<Project> {
+    const key = options?.idempotencyKey || generateIdempotencyKey();
+    if (this.isMock) return (await getMockHandlers()).updateProjectSchedule(id, payload, key);
+    return request<Project>(`/projects/${encodeURIComponent(id)}/schedule`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': key },
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async previewProjectSchedule(id: string): Promise<SchedulePreviewResponse> {
+    if (this.isMock) return (await getMockHandlers()).previewProjectSchedule(id);
+    return request<SchedulePreviewResponse>(`/projects/${encodeURIComponent(id)}/schedule/preview`);
+  },
+
+  async pauseProject(id: string, reason?: string): Promise<Project> {
+    if (this.isMock) return (await getMockHandlers()).pauseProject(id, reason);
+    return request<Project>(`/projects/${encodeURIComponent(id)}/pause`, {
+      method: 'POST',
+      body: JSON.stringify({ reason: reason || 'Tạm dừng dự án theo yêu cầu điều độ' }),
+    });
+  },
+
+  async resumeProject(id: string, reason?: string): Promise<Project> {
+    if (this.isMock) return (await getMockHandlers()).resumeProject(id, reason);
+    return request<Project>(`/projects/${encodeURIComponent(id)}/resume`, {
+      method: 'POST',
+      body: JSON.stringify({ reason: reason || 'Tiếp tục dự án' }),
+    });
+  },
+
+  async closeProject(id: string, reason?: string): Promise<Project> {
+    if (this.isMock) return (await getMockHandlers()).closeProject(id, reason);
+    return request<Project>(`/projects/${encodeURIComponent(id)}/close`, {
+      method: 'POST',
+      body: JSON.stringify({ reason: reason || 'Đóng dự án vĩnh viễn' }),
+    });
+  },
+
+  async startProjectCampaign(
+    id: string,
+    options?: { idempotencyKey?: string }
+  ): Promise<Campaign> {
+    const key = options?.idempotencyKey || generateIdempotencyKey();
+    if (this.isMock) return (await getMockHandlers()).startProjectCampaign(id, key);
+    return request<Campaign>(`/projects/${encodeURIComponent(id)}/campaigns`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': key },
+    });
+  },
+
+  async listProjectCampaigns(
+    id: string,
+    params?: { cursor?: string; limit?: number; include_skipped?: boolean }
+  ): Promise<ProjectRunPage> {
+    if (this.isMock) return (await getMockHandlers()).listProjectCampaigns(id, params);
+    const query = new URLSearchParams();
+    if (params?.cursor) query.set('cursor', params.cursor);
+    if (params?.limit) query.set('limit', String(params.limit));
+    if (params?.include_skipped !== undefined) {
+      query.set('include_skipped', params.include_skipped ? 'true' : 'false');
+    }
+    const qs = query.toString() ? `?${query.toString()}` : '';
+    return request<ProjectRunPage>(`/projects/${encodeURIComponent(id)}/campaigns${qs}`);
+  },
+
+  async diffProjectCampaigns(
+    id: string,
+    params?: { campaign_id?: string; base_campaign_id?: string }
+  ): Promise<ProjectDiff> {
+    if (this.isMock) return (await getMockHandlers()).diffProjectCampaigns(id, params);
+    const query = new URLSearchParams();
+    if (params?.campaign_id) query.set('campaign_id', params.campaign_id);
+    if (params?.base_campaign_id) query.set('base_campaign_id', params.base_campaign_id);
+    const qs = query.toString() ? `?${query.toString()}` : '';
+    return request<ProjectDiff>(`/projects/${encodeURIComponent(id)}/diff${qs}`);
   },
 
   async updateCampaignPolicy(

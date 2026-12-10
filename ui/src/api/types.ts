@@ -33,9 +33,36 @@ export type Project = Omit<
   components['schemas']['project.v2.schema'],
   '$defs' | 'policy' | 'targets'
 > & {
+  $defs?: unknown;
   policy: RoEPolicy;
   targets: Targets;
 };
+export type ProjectStatus = components['schemas']['ProjectStatus'];
+export type ProjectSchedule = components['schemas']['project-schedule.v2.schema'];
+export type ProjectFire = components['schemas']['ProjectFire'];
+export type ProjectRunItem = components['schemas']['ProjectRunItem'];
+export type ProjectRunPage = components['schemas']['ProjectRunPage'];
+export type CampaignSummary = components['schemas']['CampaignSummary'];
+export type ProjectPage = Omit<components['schemas']['ProjectPage'], 'items'> & {
+  items: Project[];
+};
+export type ProjectUpdateRequest = components['schemas']['project-update.v2.schema'];
+export type SchedulePreviewResponse =
+  operations['previewProjectSchedule']['responses'][200]['content']['application/json'];
+export type ProjectDiff = Omit<components['schemas']['project-diff.v2.schema'], '$defs'> & {
+  $defs?: unknown;
+};
+export type ProjectRule = components['schemas']['ProjectRule'];
+export type UpdateProjectTargetsRequest =
+  operations['updateProjectTargets']['requestBody']['content']['application/json'];
+export type UpdateProjectPolicyRequest = Omit<
+  operations['updateProjectPolicy']['requestBody']['content']['application/json'],
+  'policy'
+> & {
+  policy: RoEPolicy;
+};
+export type UpdateProjectScheduleRequest =
+  operations['updateProjectSchedule']['requestBody']['content']['application/json'];
 export type UpdateCampaignPolicyRequest = Omit<
   operations['updateCampaignPolicy']['requestBody']['content']['application/json'],
   'policy'
