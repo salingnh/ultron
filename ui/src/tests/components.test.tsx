@@ -1945,7 +1945,7 @@ describe('Ultron UI Reusable Components', () => {
     }
   });
 
-  it('shows Vietnamese explanation for POLICY_DENIED on /targets and keeps raw passive-only message under technical details', () => {
+  it('shows Vietnamese explanation for POLICY_DENIED on /targets and keeps raw message under technical details', () => {
     const rawMsg =
       "target 'outside.org' is outside the authorized suffixes ['example.com']; it stays passive-only";
     const error = {
@@ -1956,13 +1956,29 @@ describe('Ultron UI Reusable Components', () => {
       next_action: 'REVIEW_ROE',
     };
 
-    render(<ErrorDisplay error={error} />);
+    const { rerender } = render(<ErrorDisplay error={error} />);
 
-    expect(screen.getByText(/ngoài danh sách hậu tố tên miền được ủy quyền/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/không đáp ứng điều kiện ủy quyền cho profile internet/i)
+    ).toBeInTheDocument();
     expect(screen.queryByText(rawMsg)).not.toBeInTheDocument();
 
     const toggle = screen.getByRole('button', { name: /Xem chi tiết kỹ thuật/ });
     fireEvent.click(toggle);
     expect(screen.getByText(/outside\.org.*stays passive-only/)).toBeInTheDocument();
+
+    // Non-/targets POLICY_DENIED must not be rewritten by the /targets branch even if prose mentions passive-only
+    rerender(
+      <ErrorDisplay
+        error={{
+          code: 'POLICY_DENIED',
+          status: 403,
+          message: 'other policy refusal; passive-only',
+          field: '/policy',
+          next_action: 'FIX_INPUT',
+        }}
+      />
+    );
+    expect(screen.getByText('other policy refusal; passive-only')).toBeInTheDocument();
   });
 });
