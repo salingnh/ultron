@@ -4,6 +4,237 @@
  */
 
 export interface paths {
+    "/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Danh sách dự án */
+        get: operations["listProjects"];
+        put?: never;
+        /** Tạo dự án dài hạn kèm mục tiêu, RoE và lịch tùy chọn */
+        post: operations["createProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        /** Chi tiết dự án, cấu hình RoE/lịch hiện hành và lần chạy gần nhất */
+        get: operations["getProject"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Cập nhật tên, hành động khi hết hạn ủy quyền (on_expiry) hoặc labels của dự án
+         * @description Từ chối 409 (`INPUT_INVALID`, `rule=project_closed`) nếu dự án đã CLOSED.
+         */
+        patch: operations["updateProject"];
+        trace?: never;
+    };
+    "/projects/{project_id}/targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lưu phiên bản mục tiêu mới cho dự án (OQ-1; áp dụng từ lần chạy kế tiếp)
+         * @description Từ chối 409 (`INPUT_INVALID`, `rule=project_closed`) nếu dự án đã CLOSED.
+         */
+        post: operations["updateProjectTargets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lưu phiên bản RoE mới cho dự án và tùy chọn áp dụng cho lần chạy đang mở
+         * @description Từ chối 409 (`INPUT_INVALID`, `rule=project_closed`) nếu dự án đã CLOSED.
+         */
+        post: operations["updateProjectPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lưu hoặc tắt (spec=null) lịch chạy định kỳ của dự án
+         * @description Từ chối 409 (`INPUT_INVALID`, `rule=project_closed`) nếu dự án đã CLOSED.
+         */
+        post: operations["updateProjectSchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/schedule/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        /** Xem trước 5 thời điểm kích hoạt kế tiếp của lịch hiện hành */
+        get: operations["previewProjectSchedule"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tạm dừng lịch dự án (không ảnh hưởng lần chạy đang mở)
+         * @description Từ chối 409 (`INPUT_INVALID`, `rule=project_closed`) nếu dự án đã CLOSED.
+         */
+        post: operations["pauseProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tiếp tục lịch dự án từ hiện tại (không chạy bù các lần lỡ khi tạm dừng)
+         * @description Từ chối 409 (`INPUT_INVALID`, `rule=project_closed`) nếu dự án đã CLOSED.
+         */
+        post: operations["resumeProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Đóng vĩnh viễn dự án và hủy lần chạy đang mở (nếu có) */
+        post: operations["closeProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/campaigns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        /** Lịch sử các lần chạy và các lần kích hoạt bị bỏ qua của dự án */
+        get: operations["listProjectCampaigns"];
+        put?: never;
+        /**
+         * Chạy ngay một chiến dịch (lần chạy mới) thuộc dự án
+         * @description Chạy ngay một chiến dịch mới cho dự án. Từ chối 403 (`POLICY_DENIED` với `rule=authorization_expired` hoặc `TargetAuthorizationRule`) nếu ủy quyền hết hạn/không hợp lệ; từ chối 409 (`INPUT_INVALID`) với `rule` `project_run_active`, `project_not_active` hoặc `project_closed`.
+         */
+        post: operations["startProjectCampaign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        /** So sánh thay đổi giữa hai lần chạy của dự án */
+        get: operations["diffProjectCampaigns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/campaigns": {
         parameters: {
             query?: never;
@@ -230,7 +461,7 @@ export interface paths {
         };
         /**
          * Danh sách job (màn hình job lỗi)
-         * @description Danh sách job của một chiến dịch, khóa ở G1.1c cùng `/jobs`. Thứ tự keyset `(created_at, job_id)` tăng dần; `next_cursor` vắng = hết trang. `status` lọc theo JobStatus. Job trong danh sách mang cùng hình dạng job.v2 như `GET /jobs/{job_id}` (kể cả `wait_reason`), nên màn hình job lỗi không cần một endpoint thứ hai.
+         * @description Danh sách job của một chiến dịch hoặc dự án. Bắt buộc truyền đúng một trong hai tham số `campaign_id` hoặc `project_id` (trả về 400 `INPUT_INVALID` nếu thiếu cả hai hoặc truyền cả hai). Thứ tự keyset `(created_at, job_id)` tăng dần; `next_cursor` vắng = hết trang. `status` lọc theo JobStatus. Job trong danh sách mang cùng hình dạng job.v2 như `GET /jobs/{job_id}` (kể cả `wait_reason`), nên màn hình job lỗi không cần một endpoint thứ hai.
          */
         get: operations["listJobs"];
         put?: never;
@@ -350,6 +581,28 @@ export interface paths {
         };
         /** Dòng thời gian tài sản theo từng lần chạy (observation gắn scan_id) */
         get: operations["getAssetHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/assets/{asset_id}/evidence-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: components["parameters"]["AssetId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Lịch sử quan sát tài sản theo quyền của người vận hành
+         * @description Chỉ trả các quan sát kiểm kê được duyệt của chiến dịch mà principal được cấp quyền. Giữ nguyên thời điểm quan sát, kể cả quan sát cũ, theo observed_at và observation_id giảm dần. Mỗi mã bằng chứng cần quyền riêng, cùng chiến dịch và job nguồn, và có phân loại PUBLIC hoặc INTERNAL.
+         */
+        get: operations["getOperatorAssetEvidenceHistory"];
         put?: never;
         post?: never;
         delete?: never;
@@ -612,6 +865,42 @@ export interface components {
     schemas: {
         /** @enum {string} */
         VerificationTerminalReason: "CAMPAIGN_NOT_ACTIVE";
+        EvidenceHistoryPage: {
+            asset_id: components["schemas"]["Id"];
+            items: components["schemas"]["EvidenceHistoryObservation"][];
+            /** @description Null khi đã hết trang. */
+            next_cursor: string | null;
+        };
+        EvidenceHistoryObservation: {
+            observation_id: components["schemas"]["Id"];
+            campaign_id: components["schemas"]["Id"];
+            observed_at: components["schemas"]["Timestamp"];
+            provider: string | null;
+            provider_version: string | null;
+            /** @enum {unknown} */
+            polarity: "present" | "absent" | "negated";
+            evidence_ids: components["schemas"]["Id"][];
+            predicate: unknown;
+            value: unknown;
+        } & ({
+            /** @enum {unknown} */
+            predicate: "asset.seen" | "dns.resolves" | "dns.wildcard";
+            value: boolean;
+        } | {
+            /** @constant */
+            predicate: "net.port_state";
+            /** @enum {unknown} */
+            value: "open" | "closed" | "filtered";
+        } | {
+            /** @constant */
+            predicate: "web.discovered_by";
+            /** @enum {unknown} */
+            value: "crawl" | "archive" | "js" | "sitemap" | "robots";
+        } | {
+            /** @constant */
+            predicate: "http.status";
+            value: number;
+        });
         Asset: {
             asset_id: components["schemas"]["Id"];
             canonical_key: components["schemas"]["CanonicalKey"];
@@ -635,26 +924,75 @@ export interface components {
             items: components["schemas"]["campaign.v2.schema"][];
             next_cursor?: string;
         };
+        ProjectPage: {
+            items: components["schemas"]["project.v2.schema"][];
+            next_cursor?: string;
+        };
+        ProjectFire: {
+            scheduled_for: components["schemas"]["Timestamp"];
+            schedule_version: number;
+            /** @enum {string} */
+            outcome: "created" | "skipped";
+            /** @enum {string} */
+            reason?: "overlap" | "missed" | "authorization_expired" | "authorization_denied" | "policy_invalid";
+            campaign_id?: components["schemas"]["Id"];
+            blocking_campaign_id?: components["schemas"]["Id"];
+            created_at: components["schemas"]["Timestamp"];
+        } & (unknown & unknown);
+        ProjectRunItem: {
+            /** @enum {string} */
+            kind: "campaign" | "skipped_fire";
+            at: components["schemas"]["Timestamp"];
+            campaign?: components["schemas"]["CampaignSummary"];
+            fire?: components["schemas"]["ProjectFire"];
+        } & (unknown & unknown);
+        ProjectRunPage: {
+            items: components["schemas"]["ProjectRunItem"][];
+            next_cursor?: string;
+        };
+        /** @enum {string} */
+        ProjectStatus: "ACTIVE" | "PAUSED" | "CLOSED";
+        /** @description UUIDv7 dạng chuỗi chữ thường (sắp theo thời gian, sinh ở phía dịch vụ). */
+        Id: string;
         /**
          * @description Trạng thái M02.
          * @enum {string}
          */
         CampaignStatus: "CREATED" | "RUNNING" | "WAITING" | "PAUSED" | "COMPLETED" | "FAILED" | "CANCELLED";
-        /** @description UUIDv7 dạng chuỗi chữ thường (sắp theo thời gian, sinh ở phía dịch vụ). */
-        Id: string;
-        /** @description Mã giới hạn kèm số đo tại lúc vượt và trần áp dụng. */
-        StatusLimit: {
-            /** @constant */
-            code: "CAMPAIGN_ADDRESS_BUDGET";
-            /** @description Số địa chỉ đích phân biệt chiến dịch sẽ chạm tới. */
-            addresses: number;
-            max_addresses: number;
-            /** @description Số prefix phân biệt (/24 IPv4, /48 IPv6). */
-            prefixes: number;
-            max_prefixes: number;
+        /**
+         * Format: date-time
+         * @description RFC 3339, luôn UTC, có hậu tố Z.
+         */
+        Timestamp: string;
+        /**
+         * Format: aegis-ip-or-cidr
+         * @description Seed IP hoặc CIDR, giữ raw; M07 chuẩn hóa về sau. Không interface scope ID hoặc netmask dạng dotted.
+         */
+        IPOrCIDR: string;
+        ImageDigest: string;
+        /** @description Các loại seed hiện hỗ trợ; ít nhất một danh sách không rỗng. Loại input khác chỉ được thêm khi có contract tương ứng. `images` (G2-D) là digest do người vận hành cung cấp cho một campaign phân tích artifact: không crawl registry, không suy ra tag/repository từ digest. */
+        Targets: {
+            domains?: string[];
+            /** @description IP hoặc CIDR. */
+            ips?: components["schemas"]["IPOrCIDR"][];
+            urls?: string[];
+            emails?: string[];
+            keywords?: string[];
+            /** @description Digest OCI của image được phép phân tích (operator cung cấp; M06 chỉ lấy image đã có trong local store, không pull). */
+            images?: components["schemas"]["ImageDigest"][];
+        } | {
+            domains: unknown;
+        } | {
+            ips: unknown;
+        } | {
+            urls: unknown;
+        } | {
+            emails: unknown;
+        } | {
+            keywords: unknown;
+        } | {
+            images: unknown;
         };
-        /** @description Bản chụp RoE bất biến. Tăng toàn cục, không tái sử dụng. */
-        PolicyVersion: string;
         /** @description Capability cấp nghiệp vụ: <nhóm>.<động_từ_danh_từ>, vd dns.enumerate_subdomains. */
         CapabilityId: string;
         /**
@@ -691,7 +1029,7 @@ export interface components {
                 /** @description Giới hạn số phiên lập kế hoạch của agent; phiên chấm mức nghiêm trọng không tính, chúng bị giới hạn bởi ngân sách token/chi phí. */
                 max_agent_sessions?: number;
                 /**
-                 * @description Số chu kỳ liên tiếp không có bằng chứng mới hữu ích trước khi tạm dừng kèm lý do.
+                 * @description Số chu kỳ liên tiếp không có bằng chứng mới hữu ích trước khi kết thúc chiến dịch (no_new_evidence).
                  * @default 3
                  */
                 idle_cycles_before_pause: number;
@@ -704,49 +1042,214 @@ export interface components {
                 reference: string;
                 /** Format: date */
                 date: string;
+                /**
+                 * Format: date
+                 * @description Ngày hết hạn ủy quyền (YYYY-MM-DD, tùy chọn). Khi hết hạn, scheduler và Chạy ngay xử lý theo chính sách on_expiry của dự án.
+                 */
+                valid_until?: string;
                 authorized_suffixes: components["schemas"]["DomainTarget"][];
             };
         } & unknown;
         /**
-         * Format: aegis-ip-or-cidr
-         * @description Seed IP hoặc CIDR, giữ raw; M07 chuẩn hóa về sau. Không interface scope ID hoặc netmask dạng dotted.
+         * Lịch chạy định kỳ của dự án v2
+         * @description Lịch chạy định kỳ (interval / daily / weekly) cho dự án. Sàn tối thiểu 15 phút; trùng lặp (overlap) luôn bỏ qua khi dự án còn chiến dịch đang mở.
          */
-        IPOrCIDR: string;
-        ImageDigest: string;
-        /** @description Các loại seed hiện hỗ trợ; ít nhất một danh sách không rỗng. Loại input khác chỉ được thêm khi có contract tương ứng. `images` (G2-D) là digest do người vận hành cung cấp cho một campaign phân tích artifact: không crawl registry, không suy ra tag/repository từ digest. */
-        Targets: {
-            domains?: string[];
-            /** @description IP hoặc CIDR. */
-            ips?: components["schemas"]["IPOrCIDR"][];
-            urls?: string[];
-            emails?: string[];
-            keywords?: string[];
-            /** @description Digest OCI của image được phép phân tích (operator cung cấp; M06 chỉ lấy image đã có trong local store, không pull). */
-            images?: components["schemas"]["ImageDigest"][];
-        } | {
-            domains: unknown;
-        } | {
-            ips: unknown;
-        } | {
-            urls: unknown;
-        } | {
-            emails: unknown;
-        } | {
-            keywords: unknown;
-        } | {
-            images: unknown;
+        "project-schedule.v2.schema": {
+            /** @enum {string} */
+            kind: "interval" | "daily" | "weekly";
+            /**
+             * Format: aegis-iana-timezone
+             * @default Asia/Ho_Chi_Minh
+             */
+            timezone: string;
+            every_minutes?: number;
+            at?: string;
+            days_of_week?: number[];
+        } & (unknown & unknown & unknown);
+        CampaignSummary: {
+            campaign_id: components["schemas"]["Id"];
+            run_no: number;
+            name: string;
+            status: components["schemas"]["CampaignStatus"];
+            status_reason?: string;
+            /** @enum {string} */
+            trigger?: "manual" | "schedule";
+            scheduled_for?: components["schemas"]["Timestamp"];
+            project_target_version?: number;
+            verdict?: string;
+            created_at: components["schemas"]["Timestamp"];
+            started_at?: components["schemas"]["Timestamp"];
+            ended_at?: components["schemas"]["Timestamp"];
         };
         /**
-         * Format: date-time
-         * @description RFC 3339, luôn UTC, có hậu tố Z.
+         * Dự án v2 (đọc)
+         * @description Read model của GET /api/v2/projects/{id} và phần tử của GET /api/v2/projects.
          */
-        Timestamp: string;
+        "project.v2.schema": {
+            project_id: components["schemas"]["Id"];
+            name: string;
+            objective: string;
+            status: components["schemas"]["ProjectStatus"];
+            status_reason?: string;
+            target_version: number;
+            targets: components["schemas"]["Targets"];
+            policy_version: number;
+            policy: components["schemas"]["roe-policy.v2.schema"];
+            schedule_version?: number | null;
+            schedule?: components["schemas"]["project-schedule.v2.schema"] | null;
+            /** @enum {string} */
+            on_expiry: "skip_new_runs" | "cancel_active";
+            next_fire_at?: components["schemas"]["Timestamp"] | null;
+            open_campaign?: components["schemas"]["CampaignSummary"] | null;
+            latest_campaign?: components["schemas"]["CampaignSummary"] | null;
+            campaigns_total: number;
+            spend_to_date: {
+                llm_cost_usd: number;
+                llm_tokens: number;
+                jobs: number;
+            };
+            max_cost_per_day_usd: number | null;
+            max_tokens_per_day: number | null;
+            labels?: {
+                [key: string]: string;
+            };
+            created_at: components["schemas"]["Timestamp"];
+            closed_at?: components["schemas"]["Timestamp"] | null;
+            $defs: {
+                /** @enum {string} */
+                ProjectStatus: "ACTIVE" | "PAUSED" | "CLOSED";
+                CampaignSummary: {
+                    campaign_id: components["schemas"]["Id"];
+                    run_no: number;
+                    name: string;
+                    status: components["schemas"]["CampaignStatus"];
+                    status_reason?: string;
+                    /** @enum {string} */
+                    trigger?: "manual" | "schedule";
+                    scheduled_for?: components["schemas"]["Timestamp"];
+                    project_target_version?: number;
+                    verdict?: string;
+                    created_at: components["schemas"]["Timestamp"];
+                    started_at?: components["schemas"]["Timestamp"];
+                    ended_at?: components["schemas"]["Timestamp"];
+                };
+            };
+        };
+        /** @enum {string} */
+        ErrorCode: "INPUT_INVALID" | "OUT_OF_SCOPE" | "POLICY_DENIED" | "RATE_LIMITED" | "TOOL_UNAVAILABLE" | "DEPENDENCY_MISSING" | "NETWORK_TIMEOUT" | "EXECUTION_TIMEOUT" | "RESOURCE_LIMIT" | "OUTPUT_INVALID" | "EVIDENCE_INCOMPLETE" | "CANCELLED" | "IDEMPOTENCY_CONFLICT" | "INTERNAL_ERROR";
+        /**
+         * @description Bước tiếp theo máy đọc được; UI hiển thị kèm next_action_detail.
+         * @enum {string}
+         */
+        NextAction: "RETRY" | "RETRY_LATER" | "FIX_INPUT" | "WAIT_WINDOW" | "CHECK_PROVIDER" | "REVIEW_QUARANTINE" | "ESCALATE" | "NONE";
+        /**
+         * @description Luật ủy quyền mục tiêu của profile internet. authorization_missing: RoE thiếu authorization. target_passive_only: tên/địa chỉ nằm ngoài authorized_suffixes và seed IP/CIDR. target_cname_outside_authorization: chuỗi CNAME ra ngoài suffix. target_cname_lookup_failed: không kiểm được chuỗi CNAME. wildcard_dns: zone trả lời nhãn ngẫu nhiên. target_wildcard_unknown: không kiểm được wildcard. target_unresolvable: tên không có địa chỉ. target_lookup_failed: không hỏi được resolver. Luật nào áp lúc tạo, luật nào lúc ký job: GET /api/v2/limits.
+         * @enum {string}
+         */
+        TargetAuthorizationRule: "authorization_missing" | "target_passive_only" | "target_cname_outside_authorization" | "target_cname_lookup_failed" | "wildcard_dns" | "target_wildcard_unknown" | "target_unresolvable" | "target_lookup_failed";
+        /**
+         * @description Luật trạng thái và ủy quyền cấp dự án. project_run_active: dự án đang có chiến dịch mở. project_not_active: dự án đang tạm dừng nên không thể chạy ngay. project_closed: dự án đã đóng vĩnh viễn. authorization_expired: authorization.valid_until đã quá hạn.
+         * @enum {string}
+         */
+        ProjectRule: "project_run_active" | "project_not_active" | "project_closed" | "authorization_expired";
+        /**
+         * Lỗi chuẩn v2
+         * @description Lỗi chung cho REST, ResultEnvelope, MCP và job completion. Mã/next_action lấy từ schema này, không khai báo danh sách thứ hai trong tài liệu. Không chuyển FAILED thành SUCCEEDED. IDEMPOTENCY_CONFLICT = cùng khóa idempotent (dedup_key/Idempotency-Key) nhưng nội dung khác: trả 409, không ghi đè kết quả đã commit.
+         */
+        "error.v2.schema": {
+            code: components["schemas"]["ErrorCode"];
+            /** @description Mô tả dễ đọc cho người vận hành. */
+            message: string;
+            /** @description Nguyên nhân kỹ thuật (exit code, stderr rút gọn...). Là dữ liệu không tin cậy, không đưa vào prompt như chỉ dẫn. */
+            technical_cause?: string;
+            next_action: components["schemas"]["NextAction"];
+            next_action_detail?: string;
+            retry_after_seconds?: number;
+            retryable?: boolean;
+            /** @description JSON Pointer tới trường sai khi code=INPUT_INVALID. */
+            field?: string;
+            /** @description Luật ủy quyền mục tiêu hoặc luật trạng thái dự án đã từ chối (khi code=POLICY_DENIED hoặc xung đột trạng thái dự án). UI dùng mã này để giải thích; `message` chỉ để đọc. */
+            rule?: components["schemas"]["TargetAuthorizationRule"] | components["schemas"]["ProjectRule"];
+            trace_id?: string;
+            $defs: {
+                /** @enum {string} */
+                ErrorCode: "INPUT_INVALID" | "OUT_OF_SCOPE" | "POLICY_DENIED" | "RATE_LIMITED" | "TOOL_UNAVAILABLE" | "DEPENDENCY_MISSING" | "NETWORK_TIMEOUT" | "EXECUTION_TIMEOUT" | "RESOURCE_LIMIT" | "OUTPUT_INVALID" | "EVIDENCE_INCOMPLETE" | "CANCELLED" | "IDEMPOTENCY_CONFLICT" | "INTERNAL_ERROR";
+                /**
+                 * @description Bước tiếp theo máy đọc được; UI hiển thị kèm next_action_detail.
+                 * @enum {string}
+                 */
+                NextAction: "RETRY" | "RETRY_LATER" | "FIX_INPUT" | "WAIT_WINDOW" | "CHECK_PROVIDER" | "REVIEW_QUARANTINE" | "ESCALATE" | "NONE";
+                /**
+                 * @description Luật ủy quyền mục tiêu của profile internet. authorization_missing: RoE thiếu authorization. target_passive_only: tên/địa chỉ nằm ngoài authorized_suffixes và seed IP/CIDR. target_cname_outside_authorization: chuỗi CNAME ra ngoài suffix. target_cname_lookup_failed: không kiểm được chuỗi CNAME. wildcard_dns: zone trả lời nhãn ngẫu nhiên. target_wildcard_unknown: không kiểm được wildcard. target_unresolvable: tên không có địa chỉ. target_lookup_failed: không hỏi được resolver. Luật nào áp lúc tạo, luật nào lúc ký job: GET /api/v2/limits.
+                 * @enum {string}
+                 */
+                TargetAuthorizationRule: "authorization_missing" | "target_passive_only" | "target_cname_outside_authorization" | "target_cname_lookup_failed" | "wildcard_dns" | "target_wildcard_unknown" | "target_unresolvable" | "target_lookup_failed";
+                /**
+                 * @description Luật trạng thái và ủy quyền cấp dự án. project_run_active: dự án đang có chiến dịch mở. project_not_active: dự án đang tạm dừng nên không thể chạy ngay. project_closed: dự án đã đóng vĩnh viễn. authorization_expired: authorization.valid_until đã quá hạn.
+                 * @enum {string}
+                 */
+                ProjectRule: "project_run_active" | "project_not_active" | "project_closed" | "authorization_expired";
+            };
+        };
+        /**
+         * Yêu cầu tạo dự án v2
+         * @description Body của POST /api/v2/projects. Bắt buộc header Idempotency-Key. Server gán created_by từ principal đã xác minh.
+         */
+        "project-create.v2.schema": {
+            name: string;
+            objective: string;
+            targets: components["schemas"]["Targets"];
+            policy: components["schemas"]["roe-policy.v2.schema"];
+            schedule?: components["schemas"]["project-schedule.v2.schema"] | null;
+            /**
+             * @description Hành động khi ủy quyền (authorization.valid_until) hết hạn.
+             * @default skip_new_runs
+             * @enum {string}
+             */
+            on_expiry: "skip_new_runs" | "cancel_active";
+            /** @default true */
+            start_now: boolean;
+            labels?: {
+                [key: string]: string;
+            };
+        };
+        /**
+         * Cập nhật thông tin dự án v2
+         * @description Body của PATCH /api/v2/projects/{id}. Cho phép cập nhật tên, hành động khi hết hạn ủy quyền (on_expiry) và labels.
+         */
+        "project-update.v2.schema": {
+            name?: string;
+            /** @enum {string} */
+            on_expiry?: "skip_new_runs" | "cancel_active";
+            labels?: {
+                [key: string]: string;
+            };
+        };
+        /** @description Mã giới hạn kèm số đo tại lúc vượt và trần áp dụng. */
+        StatusLimit: {
+            /** @constant */
+            code: "CAMPAIGN_ADDRESS_BUDGET";
+            /** @description Số địa chỉ đích phân biệt chiến dịch sẽ chạm tới. */
+            addresses: number;
+            max_addresses: number;
+            /** @description Số prefix phân biệt (/24 IPv4, /48 IPv6). */
+            prefixes: number;
+            max_prefixes: number;
+        };
+        /** @description Bản chụp RoE bất biến. Tăng toàn cục, không tái sử dụng. */
+        PolicyVersion: string;
         /**
          * Chiến dịch v2 (đọc)
          * @description Response của GET /api/v2/campaigns/{id}; rút gọn (không counters/budget) là response 202 của POST.
          */
         "campaign.v2.schema": {
             campaign_id: components["schemas"]["Id"];
+            project_id?: components["schemas"]["Id"];
+            project_target_version?: number;
+            run_no?: number;
+            /** @enum {string} */
+            trigger?: "manual" | "schedule";
+            scheduled_for?: components["schemas"]["Timestamp"];
             name: string;
             objective?: string;
             status: components["schemas"]["CampaignStatus"];
@@ -826,49 +1329,159 @@ export interface components {
             };
         };
         /** @enum {string} */
-        ErrorCode: "INPUT_INVALID" | "OUT_OF_SCOPE" | "POLICY_DENIED" | "RATE_LIMITED" | "TOOL_UNAVAILABLE" | "DEPENDENCY_MISSING" | "NETWORK_TIMEOUT" | "EXECUTION_TIMEOUT" | "RESOURCE_LIMIT" | "OUTPUT_INVALID" | "EVIDENCE_INCOMPLETE" | "CANCELLED" | "IDEMPOTENCY_CONFLICT" | "INTERNAL_ERROR";
+        AssetKind: "domain" | "ip" | "service" | "application" | "url" | "email" | "oci_image" | "repo" | "repo_snapshot" | "artifact" | "package" | "cloud_resource" | "k8s_workload";
+        SubjectDiffItem: {
+            canonical_key: string;
+            kind: components["schemas"]["AssetKind"];
+            /** @enum {string} */
+            tag?: "first_time" | "returned";
+        };
+        /** @enum {string} */
+        Severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO" | "UNRATED";
         /**
-         * @description Bước tiếp theo máy đọc được; UI hiển thị kèm next_action_detail.
+         * Trạng thái finding v2
          * @enum {string}
          */
-        NextAction: "RETRY" | "RETRY_LATER" | "FIX_INPUT" | "WAIT_WINDOW" | "CHECK_PROVIDER" | "REVIEW_QUARANTINE" | "ESCALATE" | "NONE";
+        "finding-status.v2.schema": "CANDIDATE" | "CORROBORATED" | "VERIFIED" | "FALSE_POSITIVE" | "ACCEPTED_RISK" | "FIXED" | "REGRESSED";
+        DiffSide: {
+            campaign_id: components["schemas"]["Id"];
+            run_no: number;
+            status: components["schemas"]["CampaignStatus"];
+            status_reason?: string;
+            target_version: number;
+            created_at: components["schemas"]["Timestamp"];
+            started_at?: components["schemas"]["Timestamp"];
+            ended_at?: components["schemas"]["Timestamp"];
+        };
+        SideCoverage: {
+            jobs_succeeded: number;
+            jobs_incomplete: number;
+            subjects_covered: number;
+        };
+        SymmetricBucket: {
+            new: components["schemas"]["SubjectDiffItem"][];
+            base_uncovered: components["schemas"]["SubjectDiffItem"][];
+            gone: components["schemas"]["SubjectDiffItem"][];
+            uncovered: components["schemas"]["SubjectDiffItem"][];
+            counts: {
+                new: number;
+                base_uncovered: number;
+                gone: number;
+                uncovered: number;
+            };
+        };
+        VersionChange: {
+            canonical_key: string;
+            predicate: string;
+            previous?: string | null;
+            current: string;
+        };
+        FindingDiffItem: {
+            finding_id: components["schemas"]["Id"];
+            rule_id: string;
+            asset_key: string;
+            title?: string;
+            severity: components["schemas"]["Severity"];
+            status: components["schemas"]["finding-status.v2.schema"];
+            /** @enum {string} */
+            tag?: "first_time" | "returned";
+        };
         /**
-         * @description Luật ủy quyền mục tiêu của profile internet. authorization_missing: RoE thiếu authorization. target_passive_only: tên/địa chỉ nằm ngoài authorized_suffixes và seed IP/CIDR. target_cname_outside_authorization: chuỗi CNAME ra ngoài suffix. target_cname_lookup_failed: không kiểm được chuỗi CNAME. wildcard_dns: zone trả lời nhãn ngẫu nhiên. target_wildcard_unknown: không kiểm được wildcard. target_unresolvable: tên không có địa chỉ. target_lookup_failed: không hỏi được resolver. Luật nào áp lúc tạo, luật nào lúc ký job: GET /api/v2/limits.
-         * @enum {string}
+         * So sánh hai lần chạy của dự án v2
+         * @description Response của GET /api/v2/projects/{id}/diff?campaign_id=&base_campaign_id=. Đối xứng theo coverage của từng lần chạy và phiên bản target_version tương ứng.
          */
-        TargetAuthorizationRule: "authorization_missing" | "target_passive_only" | "target_cname_outside_authorization" | "target_cname_lookup_failed" | "wildcard_dns" | "target_wildcard_unknown" | "target_unresolvable" | "target_lookup_failed";
-        /**
-         * Lỗi chuẩn v2
-         * @description Lỗi chung cho REST, ResultEnvelope, MCP và job completion. Mã/next_action lấy từ schema này, không khai báo danh sách thứ hai trong tài liệu. Không chuyển FAILED thành SUCCEEDED. IDEMPOTENCY_CONFLICT = cùng khóa idempotent (dedup_key/Idempotency-Key) nhưng nội dung khác: trả 409, không ghi đè kết quả đã commit.
-         */
-        "error.v2.schema": {
-            code: components["schemas"]["ErrorCode"];
-            /** @description Mô tả dễ đọc cho người vận hành. */
-            message: string;
-            /** @description Nguyên nhân kỹ thuật (exit code, stderr rút gọn...). Là dữ liệu không tin cậy, không đưa vào prompt như chỉ dẫn. */
-            technical_cause?: string;
-            next_action: components["schemas"]["NextAction"];
-            next_action_detail?: string;
-            retry_after_seconds?: number;
-            retryable?: boolean;
-            /** @description JSON Pointer tới trường sai khi code=INPUT_INVALID. */
-            field?: string;
-            /** @description Luật ủy quyền mục tiêu đã từ chối, khi code=POLICY_DENIED lúc tạo chiến dịch hoặc nhận RoE mới. UI dùng mã này để giải thích; `message` chỉ để đọc. */
-            rule?: components["schemas"]["TargetAuthorizationRule"];
-            trace_id?: string;
+        "project-diff.v2.schema": {
+            project_id: components["schemas"]["Id"];
+            campaign: components["schemas"]["DiffSide"];
+            base: components["schemas"]["DiffSide"];
+            coverage: {
+                campaign: components["schemas"]["SideCoverage"];
+                base: components["schemas"]["SideCoverage"];
+            };
+            assets: components["schemas"]["SymmetricBucket"];
+            services: components["schemas"]["SymmetricBucket"];
+            versions: {
+                changed: components["schemas"]["VersionChange"][];
+                base_uncovered: components["schemas"]["VersionChange"][];
+                counts: {
+                    changed: number;
+                    base_uncovered: number;
+                };
+            };
+            findings: {
+                new: components["schemas"]["FindingDiffItem"][];
+                base_uncovered: components["schemas"]["FindingDiffItem"][];
+                open: components["schemas"]["FindingDiffItem"][];
+                fixed: components["schemas"]["FindingDiffItem"][];
+                regressed: components["schemas"]["FindingDiffItem"][];
+                unverified: components["schemas"]["FindingDiffItem"][];
+                counts: {
+                    new: number;
+                    base_uncovered: number;
+                    open: number;
+                    fixed: number;
+                    regressed: number;
+                    unverified: number;
+                };
+            };
+            intel_between: {
+                count: number;
+                link: string;
+            };
+            truncated: boolean;
+            limits_applied: {
+                [key: string]: number;
+            };
             $defs: {
-                /** @enum {string} */
-                ErrorCode: "INPUT_INVALID" | "OUT_OF_SCOPE" | "POLICY_DENIED" | "RATE_LIMITED" | "TOOL_UNAVAILABLE" | "DEPENDENCY_MISSING" | "NETWORK_TIMEOUT" | "EXECUTION_TIMEOUT" | "RESOURCE_LIMIT" | "OUTPUT_INVALID" | "EVIDENCE_INCOMPLETE" | "CANCELLED" | "IDEMPOTENCY_CONFLICT" | "INTERNAL_ERROR";
-                /**
-                 * @description Bước tiếp theo máy đọc được; UI hiển thị kèm next_action_detail.
-                 * @enum {string}
-                 */
-                NextAction: "RETRY" | "RETRY_LATER" | "FIX_INPUT" | "WAIT_WINDOW" | "CHECK_PROVIDER" | "REVIEW_QUARANTINE" | "ESCALATE" | "NONE";
-                /**
-                 * @description Luật ủy quyền mục tiêu của profile internet. authorization_missing: RoE thiếu authorization. target_passive_only: tên/địa chỉ nằm ngoài authorized_suffixes và seed IP/CIDR. target_cname_outside_authorization: chuỗi CNAME ra ngoài suffix. target_cname_lookup_failed: không kiểm được chuỗi CNAME. wildcard_dns: zone trả lời nhãn ngẫu nhiên. target_wildcard_unknown: không kiểm được wildcard. target_unresolvable: tên không có địa chỉ. target_lookup_failed: không hỏi được resolver. Luật nào áp lúc tạo, luật nào lúc ký job: GET /api/v2/limits.
-                 * @enum {string}
-                 */
-                TargetAuthorizationRule: "authorization_missing" | "target_passive_only" | "target_cname_outside_authorization" | "target_cname_lookup_failed" | "wildcard_dns" | "target_wildcard_unknown" | "target_unresolvable" | "target_lookup_failed";
+                DiffSide: {
+                    campaign_id: components["schemas"]["Id"];
+                    run_no: number;
+                    status: components["schemas"]["CampaignStatus"];
+                    status_reason?: string;
+                    target_version: number;
+                    created_at: components["schemas"]["Timestamp"];
+                    started_at?: components["schemas"]["Timestamp"];
+                    ended_at?: components["schemas"]["Timestamp"];
+                };
+                SideCoverage: {
+                    jobs_succeeded: number;
+                    jobs_incomplete: number;
+                    subjects_covered: number;
+                };
+                SubjectDiffItem: {
+                    canonical_key: string;
+                    kind: components["schemas"]["AssetKind"];
+                    /** @enum {string} */
+                    tag?: "first_time" | "returned";
+                };
+                SymmetricBucket: {
+                    new: components["schemas"]["SubjectDiffItem"][];
+                    base_uncovered: components["schemas"]["SubjectDiffItem"][];
+                    gone: components["schemas"]["SubjectDiffItem"][];
+                    uncovered: components["schemas"]["SubjectDiffItem"][];
+                    counts: {
+                        new: number;
+                        base_uncovered: number;
+                        gone: number;
+                        uncovered: number;
+                    };
+                };
+                VersionChange: {
+                    canonical_key: string;
+                    predicate: string;
+                    previous?: string | null;
+                    current: string;
+                };
+                FindingDiffItem: {
+                    finding_id: components["schemas"]["Id"];
+                    rule_id: string;
+                    asset_key: string;
+                    title?: string;
+                    severity: components["schemas"]["Severity"];
+                    status: components["schemas"]["finding-status.v2.schema"];
+                    /** @enum {string} */
+                    tag?: "first_time" | "returned";
+                };
             };
         };
         /**
@@ -977,8 +1590,6 @@ export interface components {
          * @description Khóa định danh chuẩn (tab Dữ liệu mục 2). Mỗi tiền tố ứng với một AssetKind. M07 là nơi duy nhất sinh khóa; adapter dùng thư viện chuẩn hóa chung. Bắt buộc kiểm format aegis-canonical-key theo contracts/validation.py; regex chỉ kiểm cấu trúc.
          */
         CanonicalKey: string & (unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown | unknown);
-        /** @enum {string} */
-        AssetKind: "domain" | "ip" | "service" | "application" | "url" | "email" | "oci_image" | "repo" | "repo_snapshot" | "artifact" | "package" | "cloud_resource" | "k8s_workload";
         /**
          * Payload asset.discovered.v2
          * @description Bên phát: M27 (tài sản job tìm thêm, có `causal_job_id`) và M01 (seed của campaign, `revision` 0 và không có `causal_job_id` vì seed do chính campaign phát hiện, không do job nào). Khóa khử trùng của consumer: asset_id + revision (seed thêm campaign_id). Bên nhận: M23 (projector đồ thị), M26 (UI).
@@ -1059,13 +1670,6 @@ export interface components {
             impacted_ids: string[];
             change_kinds?: ("new_vuln" | "kev_added" | "kev_removed" | "epss_changed" | "cvss_changed" | "affected_range_changed" | "withdrawn")[];
         };
-        /**
-         * Trạng thái finding v2
-         * @enum {string}
-         */
-        "finding-status.v2.schema": "CANDIDATE" | "CORROBORATED" | "VERIFIED" | "FALSE_POSITIVE" | "ACCEPTED_RISK" | "FIXED" | "REGRESSED";
-        /** @enum {string} */
-        Severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO" | "UNRATED";
         /**
          * Payload finding.changed.v2
          * @description Payload finding.changed.v2. Bên phát: M20|M21|M24|M26 (M26 = endpoint chuyển trạng thái của người vận hành, changed_by là principal đã xác minh). Bên nhận: M25 (alert), M26 (UI). Khóa khử trùng của consumer: finding_id+transition_seq.
@@ -2445,12 +3049,23 @@ export interface components {
                 "application/json": components["schemas"]["campaign.v2.schema"];
             };
         };
+        /** @description Trạng thái dự án hiện tại sau thao tác */
+        ProjectState: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["project.v2.schema"];
+            };
+        };
     };
     parameters: {
         IdempotencyKey: string;
         Cursor: string;
         Limit: number;
         CampaignId: components["schemas"]["Id"];
+        ProjectId: components["schemas"]["Id"];
+        ProjectIdQuery: components["schemas"]["Id"];
         JobId: components["schemas"]["Id"];
         AssetId: components["schemas"]["Id"];
         FindingId: components["schemas"]["Id"];
@@ -2470,6 +3085,344 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    listProjects: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+                status?: components["schemas"]["ProjectStatus"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectPage"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+        };
+    };
+    createProject: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["project-create.v2.schema"];
+            };
+        };
+        responses: {
+            /** @description Đã tạo dự án */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["project.v2.schema"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    getProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["ProjectState"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    updateProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["project-update.v2.schema"];
+            };
+        };
+        responses: {
+            200: components["responses"]["ProjectState"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    updateProjectTargets: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    targets: components["schemas"]["Targets"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["ProjectState"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    updateProjectPolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    policy: components["schemas"]["roe-policy.v2.schema"];
+                    /** @default true */
+                    apply_to_open_campaign?: boolean;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["ProjectState"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    updateProjectSchedule: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    spec: components["schemas"]["project-schedule.v2.schema"] | null;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["ProjectState"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    previewProjectSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        next_fires: components["schemas"]["Timestamp"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    pauseProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["ReasonRequest"];
+        responses: {
+            200: components["responses"]["ProjectState"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    resumeProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["ReasonRequest"];
+        responses: {
+            200: components["responses"]["ProjectState"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    closeProject: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["ReasonRequest"];
+        responses: {
+            200: components["responses"]["ProjectState"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    listProjectCampaigns: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["Cursor"];
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectRunPage"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    startProjectCampaign: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Đã nhận; chiến dịch mới được khởi tạo cho dự án */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["campaign.v2.schema"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    diffProjectCampaigns: {
+        parameters: {
+            query?: {
+                campaign_id?: components["schemas"]["Id"];
+                base_campaign_id?: components["schemas"]["Id"];
+            };
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["project-diff.v2.schema"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
     listCampaigns: {
         parameters: {
             query?: {
@@ -2798,8 +3751,9 @@ export interface operations {
     };
     listJobs: {
         parameters: {
-            query: {
-                campaign_id: components["schemas"]["Id"];
+            query?: {
+                campaign_id?: components["schemas"]["Id"];
+                project_id?: components["parameters"]["ProjectIdQuery"];
                 status?: components["schemas"]["JobStatus"];
                 cursor?: components["parameters"]["Cursor"];
                 limit?: components["parameters"]["Limit"];
@@ -2950,6 +3904,7 @@ export interface operations {
         parameters: {
             query?: {
                 campaign_id?: components["schemas"]["Id"];
+                project_id?: components["parameters"]["ProjectIdQuery"];
                 kind?: components["schemas"]["AssetKind"];
                 /** @description Tiền tố canonical_key hoặc alias */
                 q?: string;
@@ -3049,6 +4004,45 @@ export interface operations {
             404: components["responses"]["Error"];
         };
     };
+    getOperatorAssetEvidenceHistory: {
+        parameters: {
+            query?: {
+                /** @description Con trỏ next_cursor của trang trước. */
+                cursor?: string;
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                asset_id: components["parameters"]["AssetId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lịch sử quan sát được phép đọc */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceHistoryPage"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            /** @description Tài sản không có trong chiến dịch được cấp quyền */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["error.v2.schema"];
+                };
+            };
+        };
+    };
     listAssetVulnerabilities: {
         parameters: {
             query?: {
@@ -3085,6 +4079,7 @@ export interface operations {
         parameters: {
             query?: {
                 campaign_id?: components["schemas"]["Id"];
+                project_id?: components["parameters"]["ProjectIdQuery"];
                 asset_id?: components["schemas"]["Id"];
                 status?: components["schemas"]["finding-status.v2.schema"][];
                 severity?: components["schemas"]["Severity"][];
@@ -3443,6 +4438,7 @@ export interface operations {
                 /** @description Thời điểm của ảnh chụp (mặc định hiện tại). */
                 as_of?: string;
                 campaign_id?: components["schemas"]["Id"];
+                project_id?: components["parameters"]["ProjectIdQuery"];
             };
             header?: never;
             path?: never;
@@ -3487,6 +4483,7 @@ export interface operations {
                 from: string;
                 to: string;
                 campaign_id?: components["schemas"]["Id"];
+                project_id?: components["parameters"]["ProjectIdQuery"];
             };
             header?: never;
             path?: never;

@@ -1,0 +1,439 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aegis.io/contracts/project/project-diff.v2.schema.json",
+  "title": "So sánh hai lần chạy của dự án v2",
+  "description": "Response của GET /api/v2/projects/{id}/diff?campaign_id=&base_campaign_id=. Đối xứng theo coverage của từng lần chạy và phiên bản target_version tương ứng.",
+  "type": "object",
+  "required": [
+    "project_id",
+    "campaign",
+    "base",
+    "coverage",
+    "assets",
+    "services",
+    "versions",
+    "findings",
+    "intel_between",
+    "truncated",
+    "limits_applied"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "project_id": {
+      "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+    },
+    "campaign": {
+      "$ref": "#/$defs/DiffSide"
+    },
+    "base": {
+      "$ref": "#/$defs/DiffSide"
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "campaign",
+        "base"
+      ],
+      "properties": {
+        "campaign": {
+          "$ref": "#/$defs/SideCoverage"
+        },
+        "base": {
+          "$ref": "#/$defs/SideCoverage"
+        }
+      }
+    },
+    "assets": {
+      "$ref": "#/$defs/SymmetricBucket"
+    },
+    "services": {
+      "$ref": "#/$defs/SymmetricBucket"
+    },
+    "versions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "changed",
+        "base_uncovered",
+        "counts"
+      ],
+      "properties": {
+        "changed": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/VersionChange"
+          }
+        },
+        "base_uncovered": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/VersionChange"
+          }
+        },
+        "counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "changed",
+            "base_uncovered"
+          ],
+          "properties": {
+            "changed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "base_uncovered": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "findings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "new",
+        "base_uncovered",
+        "open",
+        "fixed",
+        "regressed",
+        "unverified",
+        "counts"
+      ],
+      "properties": {
+        "new": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/FindingDiffItem"
+          }
+        },
+        "base_uncovered": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/FindingDiffItem"
+          }
+        },
+        "open": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/FindingDiffItem"
+          }
+        },
+        "fixed": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/FindingDiffItem"
+          }
+        },
+        "regressed": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/FindingDiffItem"
+          }
+        },
+        "unverified": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/FindingDiffItem"
+          }
+        },
+        "counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "new",
+            "base_uncovered",
+            "open",
+            "fixed",
+            "regressed",
+            "unverified"
+          ],
+          "properties": {
+            "new": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "base_uncovered": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "open": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "fixed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "regressed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unverified": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "intel_between": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "count",
+        "link"
+      ],
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "link": {
+          "type": "string"
+        }
+      }
+    },
+    "truncated": {
+      "type": "boolean"
+    },
+    "limits_applied": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 1
+      }
+    }
+  },
+  "$defs": {
+    "DiffSide": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "campaign_id",
+        "run_no",
+        "status",
+        "target_version",
+        "created_at"
+      ],
+      "properties": {
+        "campaign_id": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+        },
+        "run_no": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "status": {
+          "$ref": "../campaign/campaign.v2.schema.json#/$defs/CampaignStatus"
+        },
+        "status_reason": {
+          "type": "string"
+        },
+        "target_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "created_at": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Timestamp"
+        },
+        "started_at": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Timestamp"
+        },
+        "ended_at": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Timestamp"
+        }
+      }
+    },
+    "SideCoverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "jobs_succeeded",
+        "jobs_incomplete",
+        "subjects_covered"
+      ],
+      "properties": {
+        "jobs_succeeded": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "jobs_incomplete": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "subjects_covered": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "SubjectDiffItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "canonical_key",
+        "kind"
+      ],
+      "properties": {
+        "canonical_key": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/AssetKind"
+        },
+        "tag": {
+          "type": "string",
+          "enum": [
+            "first_time",
+            "returned"
+          ]
+        }
+      }
+    },
+    "SymmetricBucket": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "new",
+        "base_uncovered",
+        "gone",
+        "uncovered",
+        "counts"
+      ],
+      "properties": {
+        "new": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/SubjectDiffItem"
+          }
+        },
+        "base_uncovered": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/SubjectDiffItem"
+          }
+        },
+        "gone": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/SubjectDiffItem"
+          }
+        },
+        "uncovered": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/SubjectDiffItem"
+          }
+        },
+        "counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "new",
+            "base_uncovered",
+            "gone",
+            "uncovered"
+          ],
+          "properties": {
+            "new": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "base_uncovered": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "gone": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "uncovered": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "VersionChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "canonical_key",
+        "predicate",
+        "current"
+      ],
+      "properties": {
+        "canonical_key": {
+          "type": "string"
+        },
+        "predicate": {
+          "type": "string"
+        },
+        "previous": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "current": {
+          "type": "string"
+        }
+      }
+    },
+    "FindingDiffItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "finding_id",
+        "rule_id",
+        "asset_key",
+        "severity",
+        "status"
+      ],
+      "properties": {
+        "finding_id": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+        },
+        "rule_id": {
+          "type": "string"
+        },
+        "asset_key": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "../finding/severity-assessment.v2.schema.json#/$defs/Severity"
+        },
+        "status": {
+          "$ref": "../finding/finding-status.v2.schema.json"
+        },
+        "tag": {
+          "type": "string",
+          "enum": [
+            "first_time",
+            "returned"
+          ]
+        }
+      }
+    }
+  }
+}

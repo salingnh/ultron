@@ -1,0 +1,5 @@
+{
+  "kind": "interval",
+  "every_minutes": 60,
+  "at": "02:00"
+}

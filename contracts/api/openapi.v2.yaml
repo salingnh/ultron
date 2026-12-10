@@ -38,6 +38,8 @@ info:
 servers:
 - url: /api/v2
 tags:
+- name: projects
+  description: M01/M02/M26 (Dự án dài hạn)
 - name: campaigns
   description: M01/M02
 - name: jobs
@@ -53,6 +55,398 @@ tags:
 - name: intel
   description: M18 (độ tươi và lần đồng bộ intel)
 paths:
+  /projects:
+    post:
+      tags:
+      - projects
+      operationId: createProject
+      summary: Tạo dự án dài hạn kèm mục tiêu, RoE và lịch tùy chọn
+      security:
+      - operatorToken: []
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../project/project-create.v2.schema.json
+      responses:
+        '201':
+          description: Đã tạo dự án
+          content:
+            application/json:
+              schema:
+                $ref: ../project/project.v2.schema.json
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+    get:
+      tags:
+      - projects
+      operationId: listProjects
+      summary: Danh sách dự án
+      security:
+      - operatorToken: []
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      - name: status
+        in: query
+        schema:
+          $ref: ../project/project.v2.schema.json#/$defs/ProjectStatus
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectPage'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /projects/{project_id}:
+    parameters:
+    - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags:
+      - projects
+      operationId: getProject
+      summary: Chi tiết dự án, cấu hình RoE/lịch hiện hành và lần chạy gần nhất
+      security:
+      - operatorToken: []
+      responses:
+        '200':
+          $ref: '#/components/responses/ProjectState'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+    patch:
+      tags:
+      - projects
+      operationId: updateProject
+      summary: Cập nhật tên, hành động khi hết hạn ủy quyền (on_expiry) hoặc labels của dự án
+      description: 'Từ chối 409 (`INPUT_INVALID`, `rule=project_closed`) nếu dự án đã CLOSED.'
+      security:
+      - operatorToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../project/project-update.v2.schema.json
+      responses:
+        '200':
+          $ref: '#/components/responses/ProjectState'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /projects/{project_id}/targets:
+    parameters:
+    - $ref: '#/components/parameters/ProjectId'
+    post:
+      tags:
+      - projects
+      operationId: updateProjectTargets
+      summary: Lưu phiên bản mục tiêu mới cho dự án (OQ-1; áp dụng từ lần chạy kế tiếp)
+      description: 'Từ chối 409 (`INPUT_INVALID`, `rule=project_closed`) nếu dự án đã CLOSED.'
+      security:
+      - operatorToken: []
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - targets
+              properties:
+                targets:
+                  $ref: ../campaign/campaign-create.v2.schema.json#/$defs/Targets
+      responses:
+        '200':
+          $ref: '#/components/responses/ProjectState'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /projects/{project_id}/policy:
+    parameters:
+    - $ref: '#/components/parameters/ProjectId'
+    post:
+      tags:
+      - projects
+      operationId: updateProjectPolicy
+      summary: Lưu phiên bản RoE mới cho dự án và tùy chọn áp dụng cho lần chạy đang mở
+      description: 'Từ chối 409 (`INPUT_INVALID`, `rule=project_closed`) nếu dự án đã CLOSED.'
+      security:
+      - operatorToken: []
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - policy
+              properties:
+                policy:
+                  $ref: ../campaign/roe-policy.v2.schema.json
+                apply_to_open_campaign:
+                  type: boolean
+                  default: true
+      responses:
+        '200':
+          $ref: '#/components/responses/ProjectState'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /projects/{project_id}/schedule:
+    parameters:
+    - $ref: '#/components/parameters/ProjectId'
+    post:
+      tags:
+      - projects
+      operationId: updateProjectSchedule
+      summary: Lưu hoặc tắt (spec=null) lịch chạy định kỳ của dự án
+      description: 'Từ chối 409 (`INPUT_INVALID`, `rule=project_closed`) nếu dự án đã CLOSED.'
+      security:
+      - operatorToken: []
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - spec
+              properties:
+                spec:
+                  oneOf:
+                  - $ref: ../project/project-schedule.v2.schema.json
+                  - type: 'null'
+      responses:
+        '200':
+          $ref: '#/components/responses/ProjectState'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /projects/{project_id}/schedule/preview:
+    parameters:
+    - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags:
+      - projects
+      operationId: previewProjectSchedule
+      summary: Xem trước 5 thời điểm kích hoạt kế tiếp của lịch hiện hành
+      security:
+      - operatorToken: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - next_fires
+                properties:
+                  next_fires:
+                    type: array
+                    items:
+                      $ref: ../common/ids.v2.schema.json#/$defs/Timestamp
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /projects/{project_id}/pause:
+    parameters:
+    - $ref: '#/components/parameters/ProjectId'
+    post:
+      tags:
+      - projects
+      operationId: pauseProject
+      summary: Tạm dừng lịch dự án (không ảnh hưởng lần chạy đang mở)
+      description: 'Từ chối 409 (`INPUT_INVALID`, `rule=project_closed`) nếu dự án đã CLOSED.'
+      security:
+      - operatorToken: []
+      requestBody:
+        $ref: '#/components/requestBodies/ReasonRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/ProjectState'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /projects/{project_id}/resume:
+    parameters:
+    - $ref: '#/components/parameters/ProjectId'
+    post:
+      tags:
+      - projects
+      operationId: resumeProject
+      summary: Tiếp tục lịch dự án từ hiện tại (không chạy bù các lần lỡ khi tạm dừng)
+      description: 'Từ chối 409 (`INPUT_INVALID`, `rule=project_closed`) nếu dự án đã CLOSED.'
+      security:
+      - operatorToken: []
+      requestBody:
+        $ref: '#/components/requestBodies/ReasonRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/ProjectState'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /projects/{project_id}/close:
+    parameters:
+    - $ref: '#/components/parameters/ProjectId'
+    post:
+      tags:
+      - projects
+      operationId: closeProject
+      summary: Đóng vĩnh viễn dự án và hủy lần chạy đang mở (nếu có)
+      security:
+      - operatorToken: []
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        $ref: '#/components/requestBodies/ReasonRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/ProjectState'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /projects/{project_id}/campaigns:
+    parameters:
+    - $ref: '#/components/parameters/ProjectId'
+    post:
+      tags:
+      - projects
+      operationId: startProjectCampaign
+      summary: Chạy ngay một chiến dịch (lần chạy mới) thuộc dự án
+      description: 'Chạy ngay một chiến dịch mới cho dự án. Từ chối 403 (`POLICY_DENIED` với `rule=authorization_expired` hoặc `TargetAuthorizationRule`) nếu ủy quyền hết hạn/không hợp lệ; từ chối 409 (`INPUT_INVALID`) với `rule` `project_run_active`, `project_not_active` hoặc `project_closed`.'
+      security:
+      - operatorToken: []
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '202':
+          description: Đã nhận; chiến dịch mới được khởi tạo cho dự án
+          content:
+            application/json:
+              schema:
+                $ref: ../campaign/campaign.v2.schema.json
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+    get:
+      tags:
+      - projects
+      operationId: listProjectCampaigns
+      summary: Lịch sử các lần chạy và các lần kích hoạt bị bỏ qua của dự án
+      security:
+      - operatorToken: []
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectRunPage'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /projects/{project_id}/diff:
+    parameters:
+    - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags:
+      - projects
+      operationId: diffProjectCampaigns
+      summary: So sánh thay đổi giữa hai lần chạy của dự án
+      security:
+      - operatorToken: []
+      parameters:
+      - name: campaign_id
+        in: query
+        schema:
+          $ref: ../common/ids.v2.schema.json#/$defs/Id
+      - name: base_campaign_id
+        in: query
+        schema:
+          $ref: ../common/ids.v2.schema.json#/$defs/Id
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: ../project/project-diff.v2.schema.json
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
   /campaigns:
     post:
       tags:
@@ -616,7 +1010,7 @@ paths:
       - jobs
       operationId: listJobs
       x-aegis-status: locked
-      description: 'Danh sách job của một chiến dịch, khóa ở G1.1c cùng `/jobs`. Thứ tự keyset
+      description: 'Danh sách job của một chiến dịch hoặc dự án. Bắt buộc truyền đúng một trong hai tham số `campaign_id` hoặc `project_id` (trả về 400 `INPUT_INVALID` nếu thiếu cả hai hoặc truyền cả hai). Thứ tự keyset
         `(created_at, job_id)` tăng dần; `next_cursor` vắng = hết trang. `status` lọc theo
         JobStatus. Job trong danh sách mang cùng hình dạng job.v2 như `GET /jobs/{job_id}`
         (kể cả `wait_reason`), nên màn hình job lỗi không cần một endpoint thứ hai.'
@@ -626,9 +1020,9 @@ paths:
       parameters:
       - name: campaign_id
         in: query
-        required: true
         schema:
           $ref: ../common/ids.v2.schema.json#/$defs/Id
+      - $ref: '#/components/parameters/ProjectIdQuery'
       - name: status
         in: query
         schema:
@@ -751,6 +1145,7 @@ paths:
         in: query
         schema:
           $ref: ../common/ids.v2.schema.json#/$defs/Id
+      - $ref: '#/components/parameters/ProjectIdQuery'
       - name: kind
         in: query
         schema:
@@ -886,6 +1281,53 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+  /assets/{asset_id}/evidence-history:
+    parameters:
+    - $ref: '#/components/parameters/AssetId'
+    get:
+      tags:
+      - graph
+      operationId: getOperatorAssetEvidenceHistory
+      summary: Lịch sử quan sát tài sản theo quyền của người vận hành
+      description: >
+        Chỉ trả các quan sát kiểm kê được duyệt của chiến dịch mà principal được cấp quyền.
+        Giữ nguyên thời điểm quan sát, kể cả quan sát cũ, theo observed_at và observation_id
+        giảm dần. Mỗi mã bằng chứng cần quyền riêng, cùng chiến dịch và job nguồn,
+        và có phân loại PUBLIC hoặc INTERNAL.
+      security:
+      - operatorToken: []
+      parameters:
+      - name: cursor
+        in: query
+        description: Con trỏ next_cursor của trang trước.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 512
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Lịch sử quan sát được phép đọc
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvidenceHistoryPage'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          description: Tài sản không có trong chiến dịch được cấp quyền
+          content:
+            application/json:
+              schema:
+                $ref: ../common/error.v2.schema.json
   /assets/{asset_id}/vulnerabilities:
     parameters:
     - $ref: '#/components/parameters/AssetId'
@@ -940,6 +1382,7 @@ paths:
         in: query
         schema:
           $ref: ../common/ids.v2.schema.json#/$defs/Id
+      - $ref: '#/components/parameters/ProjectIdQuery'
       - name: asset_id
         in: query
         schema:
@@ -1510,6 +1953,7 @@ paths:
         in: query
         schema:
           $ref: ../common/ids.v2.schema.json#/$defs/Id
+      - $ref: '#/components/parameters/ProjectIdQuery'
       responses:
         '200':
           description: OK
@@ -1605,6 +2049,7 @@ paths:
         in: query
         schema:
           $ref: ../common/ids.v2.schema.json#/$defs/Id
+      - $ref: '#/components/parameters/ProjectIdQuery'
       responses:
         '200':
           description: OK
@@ -1697,6 +2142,17 @@ components:
       required: true
       schema:
         $ref: ../common/ids.v2.schema.json#/$defs/Id
+    ProjectId:
+      name: project_id
+      in: path
+      required: true
+      schema:
+        $ref: ../common/ids.v2.schema.json#/$defs/Id
+    ProjectIdQuery:
+      name: project_id
+      in: query
+      schema:
+        $ref: ../common/ids.v2.schema.json#/$defs/Id
     JobId:
       name: job_id
       in: path
@@ -1743,9 +2199,82 @@ components:
         application/json:
           schema:
             $ref: ../campaign/campaign.v2.schema.json
+    ProjectState:
+      description: Trạng thái dự án hiện tại sau thao tác
+      content:
+        application/json:
+          schema:
+            $ref: ../project/project.v2.schema.json
   schemas:
     VerificationTerminalReason:
       $ref: ../verification/verification-terminal-availability.v2.schema.json#/$defs/VerificationTerminalReason
+    EvidenceHistoryPage:
+      type: object
+      additionalProperties: false
+      required: [asset_id, items, next_cursor]
+      properties:
+        asset_id:
+          $ref: ../common/ids.v2.schema.json#/$defs/Id
+        items:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/EvidenceHistoryObservation'
+        next_cursor:
+          type: [string, 'null']
+          maxLength: 512
+          description: Null khi đã hết trang.
+    EvidenceHistoryObservation:
+      type: object
+      additionalProperties: false
+      required: [observation_id, campaign_id, observed_at, provider, provider_version, polarity,
+                 evidence_ids, predicate, value]
+      properties:
+        observation_id:
+          $ref: ../common/ids.v2.schema.json#/$defs/Id
+        campaign_id:
+          $ref: ../common/ids.v2.schema.json#/$defs/Id
+        observed_at:
+          $ref: ../common/ids.v2.schema.json#/$defs/Timestamp
+        provider:
+          type: [string, 'null']
+        provider_version:
+          type: [string, 'null']
+        polarity:
+          enum: [present, absent, negated]
+        evidence_ids:
+          type: array
+          items:
+            $ref: ../common/ids.v2.schema.json#/$defs/Id
+        predicate: {}
+        value: {}
+      oneOf:
+      - required: [predicate, value]
+        properties:
+          predicate:
+            enum: [asset.seen, dns.resolves, dns.wildcard]
+          value:
+            type: boolean
+      - required: [predicate, value]
+        properties:
+          predicate:
+            const: net.port_state
+          value:
+            enum: [open, closed, filtered]
+      - required: [predicate, value]
+        properties:
+          predicate:
+            const: web.discovered_by
+          value:
+            enum: [crawl, archive, js, sitemap, robots]
+      - required: [predicate, value]
+        properties:
+          predicate:
+            const: http.status
+          value:
+            type: integer
+            minimum: 100
+            maximum: 599
     Asset:
       type: object
       required:
@@ -1806,5 +2335,128 @@ components:
           type: array
           items:
             $ref: ../campaign/campaign.v2.schema.json
+        next_cursor:
+          type: string
+    ProjectPage:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: ../project/project.v2.schema.json
+        next_cursor:
+          type: string
+    ProjectFire:
+      type: object
+      additionalProperties: false
+      required:
+      - scheduled_for
+      - schedule_version
+      - outcome
+      - created_at
+      properties:
+        scheduled_for:
+          $ref: ../common/ids.v2.schema.json#/$defs/Timestamp
+        schedule_version:
+          type: integer
+          minimum: 1
+        outcome:
+          type: string
+          enum:
+          - created
+          - skipped
+        reason:
+          type: string
+          enum:
+          - overlap
+          - missed
+          - authorization_expired
+          - authorization_denied
+          - policy_invalid
+        campaign_id:
+          $ref: ../common/ids.v2.schema.json#/$defs/Id
+        blocking_campaign_id:
+          $ref: ../common/ids.v2.schema.json#/$defs/Id
+        created_at:
+          $ref: ../common/ids.v2.schema.json#/$defs/Timestamp
+      allOf:
+      - if:
+          properties:
+            outcome:
+              const: created
+          required:
+          - outcome
+        then:
+          required:
+          - campaign_id
+          not:
+            required:
+            - reason
+      - if:
+          properties:
+            outcome:
+              const: skipped
+          required:
+          - outcome
+        then:
+          required:
+          - reason
+          not:
+            required:
+            - campaign_id
+    ProjectRunItem:
+      type: object
+      additionalProperties: false
+      required:
+      - kind
+      - at
+      properties:
+        kind:
+          type: string
+          enum:
+          - campaign
+          - skipped_fire
+        at:
+          $ref: ../common/ids.v2.schema.json#/$defs/Timestamp
+        campaign:
+          $ref: ../project/project.v2.schema.json#/$defs/CampaignSummary
+        fire:
+          $ref: '#/components/schemas/ProjectFire'
+      allOf:
+      - if:
+          properties:
+            kind:
+              const: campaign
+          required:
+          - kind
+        then:
+          required:
+          - campaign
+          not:
+            required:
+            - fire
+      - if:
+          properties:
+            kind:
+              const: skipped_fire
+          required:
+          - kind
+        then:
+          required:
+          - fire
+          not:
+            required:
+            - campaign
+    ProjectRunPage:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProjectRunItem'
         next_cursor:
           type: string

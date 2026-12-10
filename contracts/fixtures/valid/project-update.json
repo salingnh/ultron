@@ -1,0 +1,7 @@
+{
+  "name": "Lab continuous scan (renamed)",
+  "on_expiry": "skip_new_runs",
+  "labels": {
+    "env": "lab"
+  }
+}

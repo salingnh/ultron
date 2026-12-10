@@ -71,6 +71,14 @@ valid:
   valid/verification-run.verified.json: verification/verification-run.v2.schema.json
   valid/verification-run.observed.json: verification/verification-run.v2.schema.json
   valid/verification-result.json: verification/verification-result.v2.schema.json
+  valid/project-schedule.weekly.json: project/project-schedule.v2.schema.json
+  valid/project-create.json: project/project-create.v2.schema.json
+  valid/project-create.no-schedule.json: project/project-create.v2.schema.json
+  valid/project-update.json: project/project-update.v2.schema.json
+  valid/project.json: project/project.v2.schema.json
+  valid/project-diff.json: project/project-diff.v2.schema.json
+  valid/campaign.project-run.json: campaign/campaign.v2.schema.json
+  valid/roe-policy.internet-valid-until.json: campaign/roe-policy.v2.schema.json
 invalid:
   invalid/job.result-summary-limitations-count.json: capability/job.v2.schema.json
   invalid/result-envelope.limitation-destination-no-host.json: ingestion/result-envelope.v2.schema.json
@@ -123,3 +131,15 @@ invalid:
   invalid/verification-run.observed-in-lab.json: verification/verification-run.v2.schema.json
   invalid/verification-result.expected-value.json: verification/verification-result.v2.schema.json
   invalid/context-bundle.surface-missing-discovery.json: agent/context-bundle.v2.schema.json
+  invalid/project-schedule.interval-too-fast.json: project/project-schedule.v2.schema.json
+  invalid/project-schedule.daily-no-at.json: project/project-schedule.v2.schema.json
+  invalid/project-schedule.weekly-no-days.json: project/project-schedule.v2.schema.json
+  invalid/project-schedule.mixed-fields.json: project/project-schedule.v2.schema.json
+  invalid/project-schedule.too-slow.json: project/project-schedule.v2.schema.json
+  invalid/project-schedule.bad-dow.json: project/project-schedule.v2.schema.json
+  invalid/project-schedule.bad-at.json: project/project-schedule.v2.schema.json
+  invalid/project-schedule.bad-timezone.json: project/project-schedule.v2.schema.json
+  invalid/project-create.bad-on-expiry.json: project/project-create.v2.schema.json
+  invalid/project.missing-spend.json: project/project.v2.schema.json
+  invalid/project-diff.missing-target-version.json: project/project-diff.v2.schema.json
+  invalid/roe-policy.bad-valid-until.json: campaign/roe-policy.v2.schema.json

@@ -43,8 +43,15 @@
       "type": "string"
     },
     "rule": {
-      "description": "Luật ủy quyền mục tiêu đã từ chối, khi code=POLICY_DENIED lúc tạo chiến dịch hoặc nhận RoE mới. UI dùng mã này để giải thích; `message` chỉ để đọc.",
-      "$ref": "#/$defs/TargetAuthorizationRule"
+      "description": "Luật ủy quyền mục tiêu hoặc luật trạng thái dự án đã từ chối (khi code=POLICY_DENIED hoặc xung đột trạng thái dự án). UI dùng mã này để giải thích; `message` chỉ để đọc.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TargetAuthorizationRule"
+        },
+        {
+          "$ref": "#/$defs/ProjectRule"
+        }
+      ]
     },
     "trace_id": {
       "type": "string",
@@ -97,6 +104,16 @@
         "target_wildcard_unknown",
         "target_unresolvable",
         "target_lookup_failed"
+      ]
+    },
+    "ProjectRule": {
+      "description": "Luật trạng thái và ủy quyền cấp dự án. project_run_active: dự án đang có chiến dịch mở. project_not_active: dự án đang tạm dừng nên không thể chạy ngay. project_closed: dự án đã đóng vĩnh viễn. authorization_expired: authorization.valid_until đã quá hạn.",
+      "type": "string",
+      "enum": [
+        "project_run_active",
+        "project_not_active",
+        "project_closed",
+        "authorization_expired"
       ]
     }
   }

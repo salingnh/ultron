@@ -29,7 +29,6 @@ import type {
   VerificationRunsResponse,
   VerificationRequest,
   PlatformLimits,
-  TargetAuthorizationRule,
   ListVerificationsParams,
 } from './types';
 import {
@@ -95,7 +94,7 @@ export class ApiError extends Error {
   public next_action_detail?: string;
   public technical_cause?: string;
   public field?: string;
-  public rule?: TargetAuthorizationRule;
+  public rule?: AppError['rule'];
   public trace_id?: string;
 
   constructor(

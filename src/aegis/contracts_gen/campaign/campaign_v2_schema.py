@@ -10,6 +10,11 @@ from ..common import ids_v2_schema
 from . import campaign_create_v2_schema, roe_policy_v2_schema
 
 
+class Trigger(StrEnum):
+    manual = "manual"
+    schedule = "schedule"
+
+
 class Limits(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -108,6 +113,11 @@ class Campaign(BaseModel):
         extra="forbid",
     )
     campaign_id: ids_v2_schema.Id
+    project_id: ids_v2_schema.Id | None = None
+    project_target_version: conint(ge=1) | None = None
+    run_no: conint(ge=1) | None = None
+    trigger: Trigger | None = None
+    scheduled_for: ids_v2_schema.Timestamp | None = None
     name: str
     objective: str | None = None
     status: CampaignStatus

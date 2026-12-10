@@ -1,0 +1,234 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aegis.io/contracts/project/project.v2.schema.json",
+  "title": "Dự án v2 (đọc)",
+  "description": "Read model của GET /api/v2/projects/{id} và phần tử của GET /api/v2/projects.",
+  "type": "object",
+  "required": [
+    "project_id",
+    "name",
+    "objective",
+    "status",
+    "target_version",
+    "targets",
+    "policy_version",
+    "policy",
+    "on_expiry",
+    "created_at",
+    "campaigns_total",
+    "spend_to_date",
+    "max_cost_per_day_usd",
+    "max_tokens_per_day"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "project_id": {
+      "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+    },
+    "name": {
+      "type": "string"
+    },
+    "objective": {
+      "type": "string"
+    },
+    "status": {
+      "$ref": "#/$defs/ProjectStatus"
+    },
+    "status_reason": {
+      "type": "string"
+    },
+    "target_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "targets": {
+      "$ref": "../campaign/campaign-create.v2.schema.json#/$defs/Targets"
+    },
+    "policy_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "policy": {
+      "$ref": "../campaign/roe-policy.v2.schema.json"
+    },
+    "schedule_version": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1
+    },
+    "schedule": {
+      "oneOf": [
+        {
+          "$ref": "project-schedule.v2.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "on_expiry": {
+      "type": "string",
+      "enum": [
+        "skip_new_runs",
+        "cancel_active"
+      ]
+    },
+    "next_fire_at": {
+      "oneOf": [
+        {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Timestamp"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "open_campaign": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/CampaignSummary"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "latest_campaign": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/CampaignSummary"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "campaigns_total": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "spend_to_date": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "llm_cost_usd",
+        "llm_tokens",
+        "jobs"
+      ],
+      "properties": {
+        "llm_cost_usd": {
+          "type": "number",
+          "minimum": 0
+        },
+        "llm_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "jobs": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "max_cost_per_day_usd": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "max_tokens_per_day": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "labels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "created_at": {
+      "$ref": "../common/ids.v2.schema.json#/$defs/Timestamp"
+    },
+    "closed_at": {
+      "oneOf": [
+        {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Timestamp"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "ProjectStatus": {
+      "type": "string",
+      "enum": [
+        "ACTIVE",
+        "PAUSED",
+        "CLOSED"
+      ]
+    },
+    "CampaignSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "campaign_id",
+        "run_no",
+        "name",
+        "status",
+        "created_at"
+      ],
+      "properties": {
+        "campaign_id": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+        },
+        "run_no": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "name": {
+          "type": "string"
+        },
+        "status": {
+          "$ref": "../campaign/campaign.v2.schema.json#/$defs/CampaignStatus"
+        },
+        "status_reason": {
+          "type": "string"
+        },
+        "trigger": {
+          "type": "string",
+          "enum": [
+            "manual",
+            "schedule"
+          ]
+        },
+        "scheduled_for": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Timestamp"
+        },
+        "project_target_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "verdict": {
+          "type": "string"
+        },
+        "created_at": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Timestamp"
+        },
+        "started_at": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Timestamp"
+        },
+        "ended_at": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Timestamp"
+        }
+      }
+    }
+  }
+}

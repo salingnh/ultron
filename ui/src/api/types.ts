@@ -172,7 +172,7 @@ export interface UiError {
   next_action_detail?: string;
   technical_cause?: string;
   field?: string;
-  rule?: TargetAuthorizationRule;
+  rule?: AppError['rule'];
   trace_id?: string;
   isNetworkError?: boolean;
 }

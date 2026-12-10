@@ -137,6 +137,8 @@ npm run build
 
 ### Verification & Testing
 
+From an isolated checkout, run `scripts/ci/local-verify.sh` at the repository root for the combined local regression checks. Browser tests run in mock mode. Both UI builds write to `ui/dist`.
+
 - **Lint**: Run ESLint across all source files:
   ```bash
   npm run lint

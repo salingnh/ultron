@@ -45,6 +45,13 @@ class TargetAuthorizationRule(StrEnum):
     target_lookup_failed = "target_lookup_failed"
 
 
+class ProjectRule(StrEnum):
+    project_run_active = "project_run_active"
+    project_not_active = "project_not_active"
+    project_closed = "project_closed"
+    authorization_expired = "authorization_expired"
+
+
 class Error(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -64,8 +71,8 @@ class Error(BaseModel):
     field: str | None = Field(
         None, description="JSON Pointer tới trường sai khi code=INPUT_INVALID."
     )
-    rule: TargetAuthorizationRule | None = Field(
+    rule: TargetAuthorizationRule | ProjectRule | None = Field(
         None,
-        description="Luật ủy quyền mục tiêu đã từ chối, khi code=POLICY_DENIED lúc tạo chiến dịch hoặc nhận RoE mới. UI dùng mã này để giải thích; `message` chỉ để đọc.",
+        description="Luật ủy quyền mục tiêu hoặc luật trạng thái dự án đã từ chối (khi code=POLICY_DENIED hoặc xung đột trạng thái dự án). UI dùng mã này để giải thích; `message` chỉ để đọc.",
     )
     trace_id: constr(pattern=r"^[0-9a-f]{32}$") | None = None

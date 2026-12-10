@@ -39,9 +39,14 @@ from typing import Annotated, Any, Literal, Protocol, cast, runtime_checkable
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, ConfigDict, RootModel, StringConstraints
+
+from aegis.contracts_gen.common.ids_v2_schema import Id
 
 __all__ = [
+    "EVIDENCE_HISTORY_GRANTS_FILE",
     "OPERATOR_TOKENS_FILE",
+    "EvidenceHistoryGrants",
     "OperatorAuthenticationError",
     "OperatorAuthenticator",
     "OperatorTokenError",
@@ -55,6 +60,7 @@ __all__ = [
 ]
 
 BEARER_PREFIX = "bearer "
+EVIDENCE_HISTORY_GRANTS_FILE = "AEGIS_EVIDENCE_HISTORY_GRANTS_FILE"
 OPERATOR_TOKENS_FILE = "AEGIS_OPERATOR_TOKENS_FILE"
 #: Documented as `operatorToken` (the contract's securityScheme name) in the served OpenAPI.
 BEARER_SCHEME_NAME = "operatorToken"
@@ -72,6 +78,39 @@ class Principal:
 
     id: str
     kind: Literal["operator"] = "operator"
+
+
+class EvidenceHistoryGrant(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    campaign_ids: tuple[Id, ...]
+    evidence_ids: tuple[Id, ...] = ()
+
+
+class EvidenceHistoryGrants(
+    RootModel[
+        dict[Annotated[str, StringConstraints(pattern=_PRINCIPAL_ID.pattern)], EvidenceHistoryGrant]
+    ]
+):
+    """Server-configured read grants keyed by the verified operator's opaque ID."""
+
+    @classmethod
+    def from_file(cls, path: str | Path) -> EvidenceHistoryGrants:
+        def unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+            result = dict(pairs)
+            if len(result) != len(pairs):
+                raise ValueError("duplicate key in evidence history grants")
+            return result
+
+        try:
+            document = json.loads(
+                Path(path).read_text(encoding="utf-8"), object_pairs_hook=unique_keys
+            )
+            return cls.model_validate(document)
+        except OSError, ValueError:
+            raise ValueError(
+                f"{EVIDENCE_HISTORY_GRANTS_FILE} contains unreadable or invalid grants"
+            ) from None
 
 
 class OperatorAuthenticationError(Exception):

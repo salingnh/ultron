@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aegis.io/contracts/project/project-update.v2.schema.json",
+  "title": "Cập nhật thông tin dự án v2",
+  "description": "Body của PATCH /api/v2/projects/{id}. Cho phép cập nhật tên, hành động khi hết hạn ủy quyền (on_expiry) và labels.",
+  "type": "object",
+  "additionalProperties": false,
+  "minProperties": 1,
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 180
+    },
+    "on_expiry": {
+      "type": "string",
+      "enum": [
+        "skip_new_runs",
+        "cancel_active"
+      ]
+    },
+    "labels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "maxLength": 200
+      },
+      "maxProperties": 20
+    }
+  }
+}
