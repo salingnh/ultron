@@ -16,7 +16,7 @@ from aegis.contracts_gen.capability.job_submit_v2_schema import JobSubmit
 from aegis.m05_registry.dependency import find_cycle
 from aegis.m05_registry.errors import M05Error
 from aegis.m05_registry.registry import PostgresManifestRegistry
-from aegis.m05_registry.service import PostgresJobService
+from aegis.m05_registry.service import MAX_JOB_LIMITATIONS, PostgresJobService
 from aegis.m05_registry.signing import KeyRing
 from aegis.m27_ingestion.ids import uuid7
 from tests.db_support import (
@@ -692,6 +692,12 @@ def test_an_explicit_rate_limit_is_checked_against_the_cap_not_overwritten() -> 
         assert signed["rate_limit"] == 2
 
 
+def test_the_limitation_bound_is_the_contract_bound() -> None:
+    schema = validation.document("capability/job.v2.schema.json")
+    items = schema["$defs"]["CoverageLimitations"]["properties"]["items"]
+    assert MAX_JOB_LIMITATIONS == items["maxItems"]
+
+
 def test_a_job_read_carries_the_summary_of_its_current_envelope() -> None:
     """Item 128: job.v2.result_summary reads the current accepted envelope, never invented."""
     with migrated_database() as dsn:
@@ -718,7 +724,7 @@ def test_a_job_read_carries_the_summary_of_its_current_envelope() -> None:
                     "ports_total": 1,
                 },
             }
-            for index in range(1, 52)
+            for index in range(1, MAX_JOB_LIMITATIONS + 2)
         ]
         summary = {
             "counts": {"net.port_state": 2, "service.protocol": 2},
@@ -763,6 +769,10 @@ def test_a_job_read_carries_the_summary_of_its_current_envelope() -> None:
             **summary,
             "coverage": {
                 "complete": False,
-                "limitations": {"total": 51, "truncated": True, "items": limitations[:50]},
+                "limitations": {
+                    "total": len(limitations),
+                    "truncated": True,
+                    "items": limitations[:MAX_JOB_LIMITATIONS],
+                },
             },
         }
