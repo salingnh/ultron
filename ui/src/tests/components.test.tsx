@@ -1581,68 +1581,46 @@ describe('Ultron UI Reusable Components', () => {
     }
   });
 
-  it('VerificationSection shows plain ended-campaign message on 403 POLICY_DENIED and hides raw fields under technical details', async () => {
+  it('VerificationSection disables request button up front on CAMPAIGN_NOT_ACTIVE with Vietnamese explanation', async () => {
     resetMockData();
     const finding = (await apiClient.listFindings({ limit: 1 })).items[0];
     const history = await apiClient.getFindingHistory(finding.finding_id);
     const checksRes = await apiClient.listVerificationChecks(finding.finding_id);
     const runsRes = await apiClient.listVerifications(finding.finding_id);
 
-    const reqSpy = vi.spyOn(apiClient, 'requestVerification').mockRejectedValue(
-      new ApiError(
-        403,
-        {
-          code: 'POLICY_DENIED',
-          message: 'Dynamic verification requires an active campaign (campaign is COMPLETED)',
-          field: '/finding_id',
-          next_action: 'FIX_INPUT',
-        },
-        undefined,
-        `/findings/${finding.finding_id}/verify`
-      )
+    const terminalChecks = checksRes.items.map((chk) => ({
+      ...chk,
+      available: false,
+      unavailable_reason: 'CAMPAIGN_NOT_ACTIVE',
+    }));
+
+    render(
+      <MemoryRouter>
+        <FindingDetailPanel
+          finding={finding}
+          history={history}
+          historyLoading={false}
+          historyError={null}
+          provenance={null}
+          provenanceLoading={false}
+          provenanceError={null}
+          verificationChecks={terminalChecks}
+          verificationChecksLoading={false}
+          verificationChecksError={null}
+          verificationRuns={runsRes.items}
+          verificationRunsLoading={false}
+          verificationRunsError={null}
+          onRetryHistory={() => {}}
+          onRefreshFinding={() => {}}
+          onTransitionSuccess={() => {}}
+          onClose={() => {}}
+        />
+      </MemoryRouter>
     );
 
-    try {
-      render(
-        <MemoryRouter>
-          <FindingDetailPanel
-            finding={finding}
-            history={history}
-            historyLoading={false}
-            historyError={null}
-            provenance={null}
-            provenanceLoading={false}
-            provenanceError={null}
-            verificationChecks={checksRes.items}
-            verificationChecksLoading={false}
-            verificationChecksError={null}
-            verificationRuns={runsRes.items}
-            verificationRunsLoading={false}
-            verificationRunsError={null}
-            onRetryHistory={() => {}}
-            onRefreshFinding={() => {}}
-            onTransitionSuccess={() => {}}
-            onClose={() => {}}
-          />
-        </MemoryRouter>
-      );
-
-      fireEvent.click(screen.getByRole('button', { name: /Yêu cầu xác minh/ }));
-      fireEvent.click(screen.getByDisplayValue('config.http.version-header'));
-      fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu xác minh' }));
-
-      expect(
-        await screen.findByText(/Chiến dịch đã kết thúc — chỉ có thể gửi yêu cầu xác minh động khi chiến dịch đang chạy \(RUNNING\) hoặc tạm dừng \(PAUSED\)\./)
-      ).toBeInTheDocument();
-      expect(screen.queryByText(/Bước tiếp theo:/)).not.toBeInTheDocument();
-      expect(screen.queryByText(/Trường lỗi:/)).not.toBeInTheDocument();
-
-      fireEvent.click(screen.getByRole('button', { name: /Xem chi tiết kỹ thuật/ }));
-      expect(await screen.findByText(/FIX_INPUT/)).toBeInTheDocument();
-      expect(screen.getByText(/\/finding_id/)).toBeInTheDocument();
-    } finally {
-      reqSpy.mockRestore();
-    }
+    const requestBtn = screen.getByRole('button', { name: /Yêu cầu xác minh/ });
+    expect(requestBtn).toBeDisabled();
+    expect(screen.getByText('Campaign đã kết thúc; không thể yêu cầu xác minh')).toBeInTheDocument();
   });
 
   it('buildExecutionFlowModel orders steps chronologically, renders wait/stop cards, groups severity sessions, and preserves depends_on edges', () => {
@@ -1948,6 +1926,11 @@ describe('Ultron UI Reusable Components', () => {
       expect(screen.getByText('Phủ sóng chưa đầy đủ (2)')).toBeInTheDocument();
       expect(screen.getByText('4 mục bị cách ly')).toBeInTheDocument();
 
+      const jobsTable = screen.getByRole('table', { name: 'Bảng chi tiết Job' });
+      expect(jobsTable).toHaveClass('jobs-table');
+      expect(jobsTable.querySelector('td[data-label="Trạng thái"]')).not.toBeNull();
+      expect(jobsTable.querySelector('td[data-label="Job & Công cụ"]')).not.toBeNull();
+
       fireEvent.click(screen.getByRole('button', { name: /Đồ thị Luồng/i }));
       expect(await screen.findByText('3 dịch vụ mở · 2 công nghệ · 1 chứng chỉ TLS')).toBeInTheDocument();
       expect(screen.getByText('Phủ sóng chưa đầy đủ')).toBeInTheDocument();
@@ -1960,5 +1943,42 @@ describe('Ultron UI Reusable Components', () => {
       findSpy.mockRestore();
       globalThis.ResizeObserver = origResizeObserver;
     }
+  });
+
+  it('shows Vietnamese explanation for POLICY_DENIED on /targets and keeps raw message under technical details', () => {
+    const rawMsg =
+      "target 'outside.org' is outside the authorized suffixes ['example.com']; it stays passive-only";
+    const error = {
+      code: 'POLICY_DENIED',
+      status: 403,
+      message: rawMsg,
+      field: '/targets',
+      next_action: 'REVIEW_ROE',
+    };
+
+    const { rerender } = render(<ErrorDisplay error={error} />);
+
+    expect(
+      screen.getByText(/không đáp ứng điều kiện ủy quyền cho profile internet/i)
+    ).toBeInTheDocument();
+    expect(screen.queryByText(rawMsg)).not.toBeInTheDocument();
+
+    const toggle = screen.getByRole('button', { name: /Xem chi tiết kỹ thuật/ });
+    fireEvent.click(toggle);
+    expect(screen.getByText(/outside\.org.*stays passive-only/)).toBeInTheDocument();
+
+    // Non-/targets POLICY_DENIED must not be rewritten by the /targets branch even if prose mentions passive-only
+    rerender(
+      <ErrorDisplay
+        error={{
+          code: 'POLICY_DENIED',
+          status: 403,
+          message: 'other policy refusal; passive-only',
+          field: '/policy',
+          next_action: 'FIX_INPUT',
+        }}
+      />
+    );
+    expect(screen.getByText('other policy refusal; passive-only')).toBeInTheDocument();
   });
 });

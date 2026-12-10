@@ -48,6 +48,12 @@ export const VerificationSection: React.FC<VerificationSectionProps> = ({
   const [submittedJob, setSubmittedJob] = useState<ScanJob | null>(null);
   const idempotencyKeyRef = useRef<{ signature: string; key: string } | null>(null);
 
+  const isCampaignNotActive =
+    !checksLoading &&
+    !checksError &&
+    checks.length > 0 &&
+    checks.every((chk) => !chk.available && chk.unavailable_reason === 'CAMPAIGN_NOT_ACTIVE');
+
   useEffect(() => {
     setDialogOpen(false);
     setSubmitError(null);
@@ -55,6 +61,12 @@ export const VerificationSection: React.FC<VerificationSectionProps> = ({
     setSubmittedJob(null);
     idempotencyKeyRef.current = null;
   }, [finding.finding_id]);
+
+  useEffect(() => {
+    if (isCampaignNotActive && dialogOpen) {
+      setDialogOpen(false);
+    }
+  }, [isCampaignNotActive, dialogOpen]);
 
   useEffect(() => {
     if (checks.length === 0) {
@@ -99,27 +111,6 @@ export const VerificationSection: React.FC<VerificationSectionProps> = ({
       onRefreshAll();
     } catch (err: unknown) {
       const uiErr = toUiError(err, `/findings/${finding.finding_id}/verifications`);
-      if (
-        err instanceof ApiError &&
-        err.status === 403 &&
-        err.code === 'POLICY_DENIED' &&
-        /campaign is (COMPLETED|CANCELLED|FAILED|terminal|ended)|needs an active campaign/i.test(
-          err.message
-        )
-      ) {
-        const rawParts = [
-          err.message,
-          uiErr.field ? `field: ${uiErr.field}` : '',
-          uiErr.next_action ? `next_action: ${uiErr.next_action}` : '',
-          uiErr.technical_cause || '',
-        ].filter(Boolean);
-        uiErr.message =
-          'Chiến dịch đã kết thúc — chỉ có thể gửi yêu cầu xác minh động khi chiến dịch đang chạy (RUNNING) hoặc tạm dừng (PAUSED).';
-        uiErr.technical_cause = rawParts.join(' · ');
-        uiErr.field = undefined;
-        uiErr.next_action = undefined;
-        uiErr.next_action_detail = undefined;
-      }
       setSubmitError(uiErr);
       if (err instanceof ApiError && err.status === 409) {
         const isStale =
@@ -144,7 +135,9 @@ export const VerificationSection: React.FC<VerificationSectionProps> = ({
         <button
           type="button"
           className={`btn btn-sm ${dialogOpen ? '' : 'btn-primary'}`}
-          disabled={historyLoading || !!historyError}
+          disabled={historyLoading || !!historyError || isCampaignNotActive}
+          aria-describedby={isCampaignNotActive ? `verify-disabled-reason-${finding.finding_id}` : undefined}
+          title={isCampaignNotActive ? 'Campaign đã kết thúc; không thể yêu cầu xác minh' : undefined}
           onClick={() => {
             setDialogOpen((prev) => !prev);
             setSubmitError(null);
@@ -154,6 +147,23 @@ export const VerificationSection: React.FC<VerificationSectionProps> = ({
           <Play size={12} /> {dialogOpen ? 'Đóng' : 'Yêu cầu xác minh'}
         </button>
       </div>
+
+      {isCampaignNotActive && (
+        <div
+          id={`verify-disabled-reason-${finding.finding_id}`}
+          role="status"
+          style={{
+            padding: '6px 8px',
+            borderRadius: 'var(--radius-sm)',
+            backgroundColor: 'var(--subtle)',
+            border: '1px solid var(--line)',
+            color: 'var(--muted)',
+            fontSize: 'var(--text-xs)',
+          }}
+        >
+          Campaign đã kết thúc; không thể yêu cầu xác minh
+        </div>
+      )}
 
       {dialogOpen && (
         <form

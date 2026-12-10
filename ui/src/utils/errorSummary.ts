@@ -9,11 +9,24 @@ const SCHEMA_DUMP_PATTERNS = [
   /#\/\$defs\//,
 ];
 
+const INTERNET_TARGETS_POLICY_DENIED_SUMMARY =
+  'Mục tiêu không đáp ứng điều kiện ủy quyền cho profile internet nên bị từ chối quét chủ động (chỉ giữ thụ động). Hãy kiểm tra lại mục tiêu và danh sách authorized_suffixes trong RoE.';
+
 export function summarizeOperatorError(uiError: UiError): {
   summary: string;
   technicalDetail?: string;
 } {
   const raw = (uiError.message || '').trim();
+  const isInternetTargetRefusal =
+    uiError.code === 'POLICY_DENIED' && Boolean(uiError.field?.startsWith('/targets'));
+
+  if (isInternetTargetRefusal) {
+    return {
+      summary: INTERNET_TARGETS_POLICY_DENIED_SUMMARY,
+      technicalDetail: raw,
+    };
+  }
+
   const isSchemaDump = SCHEMA_DUMP_PATTERNS.some((re) => re.test(raw));
   const isVeryLong = raw.length > 220 || raw.includes('\n');
 
