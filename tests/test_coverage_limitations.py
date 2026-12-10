@@ -16,7 +16,7 @@ from __future__ import annotations
 from typing import Any, cast
 
 from aegis import validation
-from aegis.m06_runner.job import _egress_limitations
+from aegis.m06_runner.job import MAX_DESTINATION_PORTS, REASON_CODE, _egress_limitations
 
 
 def _allow(host: str = "171.244.52.17", port: int = 22, waited_ms: int = 1200) -> dict[str, Any]:
@@ -309,3 +309,11 @@ def test_a_long_port_list_is_cut_and_says_so() -> None:
     assert limitation["destination"]["ports"] == list(range(1, 101))
     assert limitation["destination"]["ports_total"] == 150
     validation.validate("ingestion/result-envelope.v2.schema.json#/$defs/Limitation", limitation)
+
+
+def test_the_destination_bounds_are_the_contract_bounds() -> None:
+    schema = validation.document("ingestion/result-envelope.v2.schema.json")
+    destination = schema["$defs"]["LimitationDestination"]["properties"]
+    assert MAX_DESTINATION_PORTS == destination["ports"]["maxItems"]
+    # The code uses `fullmatch`, the schema anchors the same expression.
+    assert f"^{REASON_CODE.pattern}$" == destination["reason"]["pattern"]

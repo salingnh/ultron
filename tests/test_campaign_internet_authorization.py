@@ -282,6 +282,7 @@ def test_adopting_a_policy_that_excludes_a_seed_is_refused(dsn: str, client: Tes
     )
     payload = _error(response, 403, "POLICY_DENIED")
     assert payload["field"] == "/policy"
+    assert payload["rule"] == "target_passive_only"
     assert "www.example.com" in payload["message"]
     assert "other.test" in payload["message"]
 
