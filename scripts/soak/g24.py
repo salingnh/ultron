@@ -14,6 +14,11 @@ One run = one `soak120/<run-id>/` directory under `.local/`:
 * `report.txt` - the same content as `status`, rewritten after every round;
 * `summary.json` - the final verdict and totals (`finalize`).
 
+`run` and `finalize` exit zero when they complete successfully, including a failed soak.
+CI and operators should read the `verdict` field in `summary.json`. Starting `run` after
+the window preserves an existing summary and can recover a missing one without a new check round.
+`finalize` remains an explicit operator request to run checks and write a summary.
+
 Campaign creation is deterministic in `(run_id, index)` and sends `Idempotency-Key: g24-<run>-<i>`,
 so a driver restart re-POSTs the same request and receives the API's replay instead of a second
 campaign. The phase `live` runs the bounded live-model window first, then flips
@@ -981,14 +986,23 @@ def cmd_run(args: argparse.Namespace) -> int:
     # First, before any file is written: a stop request must never be able to kill the process with
     # the default handler (systemd then sees a failed unit and its restart policy hides the stop).
     install_stop_handlers()
+    directory = STATE_ROOT / args.run_id
+    run = load_run(args.run_id) if (directory / "manifest.json").is_file() else None
+    window_ended = run is not None and _now() >= float(run.manifest["end_at"])
+    if window_ended and (directory / "summary.json").is_file():
+        return 0
+
     support.load_demo_env()
-    run = load_run(
-        args.run_id,
-        create=True,
-        mode=args.mode,
-        hours=args.hours,
-        live=0 if args.no_live else args.live,
-    )
+    if run is None:
+        run = load_run(
+            args.run_id,
+            create=True,
+            mode=args.mode,
+            hours=args.hours,
+            live=0 if args.no_live else args.live,
+        )
+        window_ended = _now() >= float(run.manifest["end_at"])
+
     run.log(
         f"run {run.run_id} mode={run.manifest['mode']} hours={run.manifest['hours']}"
         f" commit={str(run.manifest.get('commit'))[:12]}"
@@ -1000,10 +1014,11 @@ def cmd_run(args: argparse.Namespace) -> int:
             summary = _stopped_summary(run, conn)
             run.log(f"stopped on {summary['signal']} before the first step")
             return 0
-        _reconcile_creating(run)
-        if run.manifest.get("phase") == "live":
-            _live_phase(run, conn)
-        bulk_loop(run, conn)
+        if not window_ended:
+            _reconcile_creating(run)
+            if run.manifest.get("phase") == "live":
+                _live_phase(run, conn)
+            bulk_loop(run, conn)
         if _stopping(run):
             summary = _stopped_summary(run, conn)
             run.log(
@@ -1012,16 +1027,17 @@ def cmd_run(args: argparse.Namespace) -> int:
                 f" {len(summary['active_campaigns'])} left running"
             )
             return 0
-        run_check_round(run, conn)
+        if not window_ended:
+            run_check_round(run, conn)
         render_report(run, conn)
         verdict = _verdict(run, conn)
         _write_json(run.directory / "summary.json", verdict)
         run.log(f"finished: verdict {verdict['verdict']}; steps {verdict['steps']};"
                 f" failures {verdict['check_failures']}")
-        return 0 if verdict["verdict"] == "pass" else 1
+        return 0
     except Exception:
         # A crash must still leave an accurate state on disk (the state is written after every
-        # transition); re-raise so the unit's Restart=always starts a fresh process.
+        # transition); re-raise so the unit's Restart=on-failure starts a fresh process.
         run.save_state()
         raise
     finally:
@@ -1074,7 +1090,7 @@ def cmd_finalize(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(json.dumps(verdict, indent=1))
-    return 0 if verdict["verdict"] == "pass" else 1
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
