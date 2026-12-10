@@ -167,6 +167,26 @@ def test_the_checks_list_is_the_registry_and_the_approvals(
     assert items[0]["class"] == "L1" and items[0]["lab_only"] is True
 
 
+@pytest.mark.parametrize("status", ["COMPLETED", "CANCELLED", "FAILED"])
+def test_terminal_campaign_disables_verification_checks(
+    database: dict[str, Any], monkeypatch: pytest.MonkeyPatch, status: str
+) -> None:
+    with psycopg.connect(database["dsn"]) as conn:
+        conn.execute(
+            "UPDATE campaign SET status = %s, ended_at = now() WHERE campaign_id = %s",
+            (status, database["campaign"].campaign_id),
+        )
+
+    client, service = _client(database["dsn"], monkeypatch)
+    response = _get(client, f"/findings/{database['finding']}/verification-checks")
+    assert response.status_code == 200, response.text
+    (check,) = response.json()["items"]
+    assert check["check_id"] == APPROVED
+    assert check["available"] is False
+    assert check["unavailable_reason"] == "CAMPAIGN_NOT_ACTIVE"
+    assert service.calls == []
+
+
 def test_a_check_without_approval_is_listed_with_its_reason(
     database: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
