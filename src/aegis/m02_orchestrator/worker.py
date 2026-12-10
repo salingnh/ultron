@@ -25,6 +25,7 @@ from temporalio.worker import Worker
 from .activities import ACTIVITIES, configure
 from .db import dsn_from_env
 from .intel import IntelSyncWorkflow, run_intel_sync
+from .project_scheduler import project_scheduler_loop
 from .types import AGENT_QUEUE, ORCHESTRATOR_QUEUE
 from .workflow import CampaignWorkflow
 
@@ -76,7 +77,8 @@ async def run_worker(
     session_modules: list[str],
     run_without_sessions: bool,
 ) -> None:
-    configure(dsn=dsn or dsn_from_env())
+    resolved_dsn = dsn or dsn_from_env()
+    configure(dsn=resolved_dsn)
     client = await Client.connect(address, namespace=namespace)
     orchestrator = Worker(
         client,
@@ -84,7 +86,7 @@ async def run_worker(
         workflows=[CampaignWorkflow, IntelSyncWorkflow],
         activities=[*ACTIVITIES, run_intel_sync],
     )
-    workers = [orchestrator.run()]
+    workers = [orchestrator.run(), project_scheduler_loop(resolved_dsn)]
     if session_modules:
         session_activities: list[object] = []
         for module_name in session_modules:
