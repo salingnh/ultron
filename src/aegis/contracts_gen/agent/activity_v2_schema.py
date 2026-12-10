@@ -61,21 +61,21 @@ class ContextTruncation(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    assets_omitted: conint(ge=0) = Field(
-        ..., description="Host asset vượt trần surface map."
+    assets_omitted: conint(ge=0) | None = Field(
+        None, description="Host asset vượt trần surface map."
     )
     services_omitted: conint(ge=0) = Field(
         ..., description="Dịch vụ mở vượt trần inventory."
     )
-    assets_hidden: conint(ge=0) = Field(
-        ...,
+    assets_hidden: conint(ge=0) | None = Field(
+        None,
         description="Host asset còn việc nhưng bị loại khỏi prompt vì ngân sách ký tự.",
     )
-    services_hidden: conint(ge=0) = Field(
-        ...,
+    services_hidden: conint(ge=0) | None = Field(
+        None,
         description="Dịch vụ còn việc nhưng bị loại khỏi prompt vì ngân sách ký tự.",
     )
-    surface_cap: conint(ge=1)
+    surface_cap: conint(ge=1) | None = None
     services_cap: conint(ge=1)
 
 

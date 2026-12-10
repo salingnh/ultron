@@ -533,15 +533,11 @@
       ]
     },
     "ContextTruncation": {
-      "description": "Số mục phiên không nhìn thấy và trần đã áp.",
+      "description": "Số mục phiên không nhìn thấy và trần đã áp. Chỉ `services_omitted`/`services_cap` bắt buộc: blocker ghi trước khi có surface map không có số của asset, và không được bịa.",
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "assets_omitted",
         "services_omitted",
-        "assets_hidden",
-        "services_hidden",
-        "surface_cap",
         "services_cap"
       ],
       "properties": {

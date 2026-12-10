@@ -1255,17 +1255,17 @@ export interface components {
          * @enum {string}
          */
         LimitBlockerCode: "CONTEXT_TRUNCATED" | "STEP_LIMIT_REACHED" | "INCREMENTAL_FINDINGS_FAILED";
-        /** @description Số mục phiên không nhìn thấy và trần đã áp. */
+        /** @description Số mục phiên không nhìn thấy và trần đã áp. Chỉ `services_omitted`/`services_cap` bắt buộc: blocker ghi trước khi có surface map không có số của asset, và không được bịa. */
         ContextTruncation: {
             /** @description Host asset vượt trần surface map. */
-            assets_omitted: number;
+            assets_omitted?: number;
             /** @description Dịch vụ mở vượt trần inventory. */
             services_omitted: number;
             /** @description Host asset còn việc nhưng bị loại khỏi prompt vì ngân sách ký tự. */
-            assets_hidden: number;
+            assets_hidden?: number;
             /** @description Dịch vụ còn việc nhưng bị loại khỏi prompt vì ngân sách ký tự. */
-            services_hidden: number;
-            surface_cap: number;
+            services_hidden?: number;
+            surface_cap?: number;
             services_cap: number;
         };
         /** @description Số bước phiên đã dùng và trần của phiên. */
@@ -1435,17 +1435,17 @@ export interface components {
                  * @enum {string}
                  */
                 LimitBlockerCode: "CONTEXT_TRUNCATED" | "STEP_LIMIT_REACHED" | "INCREMENTAL_FINDINGS_FAILED";
-                /** @description Số mục phiên không nhìn thấy và trần đã áp. */
+                /** @description Số mục phiên không nhìn thấy và trần đã áp. Chỉ `services_omitted`/`services_cap` bắt buộc: blocker ghi trước khi có surface map không có số của asset, và không được bịa. */
                 ContextTruncation: {
                     /** @description Host asset vượt trần surface map. */
-                    assets_omitted: number;
+                    assets_omitted?: number;
                     /** @description Dịch vụ mở vượt trần inventory. */
                     services_omitted: number;
                     /** @description Host asset còn việc nhưng bị loại khỏi prompt vì ngân sách ký tự. */
-                    assets_hidden: number;
+                    assets_hidden?: number;
                     /** @description Dịch vụ còn việc nhưng bị loại khỏi prompt vì ngân sách ký tự. */
-                    services_hidden: number;
-                    surface_cap: number;
+                    services_hidden?: number;
+                    surface_cap?: number;
                     services_cap: number;
                 };
                 /** @description Số bước phiên đã dùng và trần của phiên. */
