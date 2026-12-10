@@ -1581,68 +1581,46 @@ describe('Ultron UI Reusable Components', () => {
     }
   });
 
-  it('VerificationSection shows plain ended-campaign message on 403 POLICY_DENIED and hides raw fields under technical details', async () => {
+  it('VerificationSection disables request button up front on CAMPAIGN_NOT_ACTIVE with Vietnamese explanation', async () => {
     resetMockData();
     const finding = (await apiClient.listFindings({ limit: 1 })).items[0];
     const history = await apiClient.getFindingHistory(finding.finding_id);
     const checksRes = await apiClient.listVerificationChecks(finding.finding_id);
     const runsRes = await apiClient.listVerifications(finding.finding_id);
 
-    const reqSpy = vi.spyOn(apiClient, 'requestVerification').mockRejectedValue(
-      new ApiError(
-        403,
-        {
-          code: 'POLICY_DENIED',
-          message: 'Dynamic verification requires an active campaign (campaign is COMPLETED)',
-          field: '/finding_id',
-          next_action: 'FIX_INPUT',
-        },
-        undefined,
-        `/findings/${finding.finding_id}/verify`
-      )
+    const terminalChecks = checksRes.items.map((chk) => ({
+      ...chk,
+      available: false,
+      unavailable_reason: 'CAMPAIGN_NOT_ACTIVE',
+    }));
+
+    render(
+      <MemoryRouter>
+        <FindingDetailPanel
+          finding={finding}
+          history={history}
+          historyLoading={false}
+          historyError={null}
+          provenance={null}
+          provenanceLoading={false}
+          provenanceError={null}
+          verificationChecks={terminalChecks}
+          verificationChecksLoading={false}
+          verificationChecksError={null}
+          verificationRuns={runsRes.items}
+          verificationRunsLoading={false}
+          verificationRunsError={null}
+          onRetryHistory={() => {}}
+          onRefreshFinding={() => {}}
+          onTransitionSuccess={() => {}}
+          onClose={() => {}}
+        />
+      </MemoryRouter>
     );
 
-    try {
-      render(
-        <MemoryRouter>
-          <FindingDetailPanel
-            finding={finding}
-            history={history}
-            historyLoading={false}
-            historyError={null}
-            provenance={null}
-            provenanceLoading={false}
-            provenanceError={null}
-            verificationChecks={checksRes.items}
-            verificationChecksLoading={false}
-            verificationChecksError={null}
-            verificationRuns={runsRes.items}
-            verificationRunsLoading={false}
-            verificationRunsError={null}
-            onRetryHistory={() => {}}
-            onRefreshFinding={() => {}}
-            onTransitionSuccess={() => {}}
-            onClose={() => {}}
-          />
-        </MemoryRouter>
-      );
-
-      fireEvent.click(screen.getByRole('button', { name: /Yêu cầu xác minh/ }));
-      fireEvent.click(screen.getByDisplayValue('config.http.version-header'));
-      fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu xác minh' }));
-
-      expect(
-        await screen.findByText(/Chiến dịch đã kết thúc — chỉ có thể gửi yêu cầu xác minh động khi chiến dịch đang chạy \(RUNNING\) hoặc tạm dừng \(PAUSED\)\./)
-      ).toBeInTheDocument();
-      expect(screen.queryByText(/Bước tiếp theo:/)).not.toBeInTheDocument();
-      expect(screen.queryByText(/Trường lỗi:/)).not.toBeInTheDocument();
-
-      fireEvent.click(screen.getByRole('button', { name: /Xem chi tiết kỹ thuật/ }));
-      expect(await screen.findByText(/FIX_INPUT/)).toBeInTheDocument();
-      expect(screen.getByText(/\/finding_id/)).toBeInTheDocument();
-    } finally {
-      reqSpy.mockRestore();
-    }
+    const requestBtn = screen.getByRole('button', { name: /Yêu cầu xác minh/ });
+    expect(requestBtn).toBeDisabled();
+    expect(screen.getByText('Campaign đã kết thúc; không thể yêu cầu xác minh')).toBeInTheDocument();
   });
 
   it('buildExecutionFlowModel orders steps chronologically, renders wait/stop cards, groups severity sessions, and preserves depends_on edges', () => {
