@@ -309,6 +309,10 @@ class SessionNodes:
             with contextlib.suppress(asyncio.CancelledError):
                 await task
 
+    @property
+    def loaded_context(self) -> CampaignContext | None:
+        return self._loaded
+
     def loaded(self) -> CampaignContext:
         if self._loaded is None:
             self._loaded = self.context.load(self.request.campaign_id, cursor=self.request.cursor)

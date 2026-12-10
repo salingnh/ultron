@@ -189,7 +189,7 @@ async def run_session(
             _finish_cancelled(deps, ref, nodes.last_state)
             raise
     outcome, result = await asyncio.to_thread(
-        _record, deps, request, ref, state, loaded=nodes._loaded
+        _record, deps, request, ref, state, loaded=nodes.loaded_context
     )
     return SessionRun(outcome=outcome, ref=ref, result=result, resumed=resumed, state=state)
 
