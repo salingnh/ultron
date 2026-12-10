@@ -101,8 +101,13 @@ def change_status(
     reason: str | None,
     actor: Mapping[str, Any],
     trace_id: str,
+    limit: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Apply one action and return the campaign.v2 read model after it."""
+    """Apply one action and return the campaign.v2 read model after it.
+
+    `limit` is the campaign.v2 `status_limit` of a change the platform makes because a cap was
+    exceeded; an operator action has none.
+    """
     transition = ACTIONS.get(action)
     if transition is None:  # pragma: no cover - the router only exposes the three actions
         raise ValueError(f"unknown campaign action {action!r}")
@@ -133,6 +138,7 @@ def change_status(
         reason=reason,
         actor=actor,
         trace_id=trace_id,
+        limit=limit,
     )
     current = get_campaign(connection, campaign_id)
     if current is None:  # pragma: no cover - the campaign row is locked and exists
@@ -204,6 +210,7 @@ def _write_transition(
     reason: str | None,
     actor: Mapping[str, Any],
     trace_id: str,
+    limit: Mapping[str, Any] | None = None,
 ) -> None:
     """One UPDATE, one history row and one audit row (the write path both callers share)."""
     # `status_reason` explains the state the campaign is in now: a pause/cancel keeps
@@ -215,6 +222,7 @@ def _write_transition(
         UPDATE aegis.campaign
            SET status = %s,
                status_reason = %s,
+               status_limit = %s,
                started_at = CASE
                               WHEN %s = 'RUNNING' AND started_at IS NULL THEN now()
                               ELSE started_at
@@ -222,7 +230,14 @@ def _write_transition(
                ended_at = CASE WHEN %s THEN now() ELSE ended_at END
          WHERE campaign_id = %s
         """,
-        (target, status_reason, target, target in _ENDED, campaign_id),
+        (
+            target,
+            status_reason,
+            None if limit is None else Jsonb(dict(limit)),
+            target,
+            target in _ENDED,
+            campaign_id,
+        ),
     )
     connection.execute(
         """

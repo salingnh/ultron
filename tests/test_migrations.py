@@ -591,7 +591,8 @@ def test_0017_maps_legacy_stop_reasons_and_enforces_the_vocabulary() -> None:
     with throwaway_database() as dsn, psycopg.connect(dsn, autocommit=True) as connection:
         connection.execute("SET search_path = aegis, public")
         plan = contract_migrations()
-        before = tuple(migration for migration in plan if migration.path.name != seventeen)
+        upto = [migration.path.name for migration in plan].index(seventeen)
+        before, plan = plan[:upto], plan[: upto + 1]
         assert before and before[-1].path.name == "0016_job_result_summary.sql"
         apply_migrations(connection, before)
         seed_campaign(connection)

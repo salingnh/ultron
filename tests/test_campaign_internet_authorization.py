@@ -144,6 +144,7 @@ def test_a_foreign_name_is_refused_before_anything_is_written(dsn: str, client: 
     payload = _error(response, 403, "POLICY_DENIED")
     assert payload["next_action"] == "FIX_INPUT"
     assert payload["field"] == "/targets"
+    assert payload["rule"] == "target_passive_only"
     assert "evil.test" in payload["message"]
     assert "example.com" in payload["message"], "the refusal names the authorized suffixes"
     assert _counts(dsn) == before, "a refused campaign leaves no scope, seed, snapshot or audit row"
@@ -162,6 +163,7 @@ def test_a_foreign_cname_is_refused(
         client, key="foreign-cname", body=_body(["cdn.example.com"], internet_policy())
     )
     payload = _error(response, 403, "POLICY_DENIED")
+    assert payload["rule"] == "target_cname_outside_authorization"
     assert "edge.cloudflare.net" in payload["message"]
     assert "outside the authorized suffixes" in payload["message"]
 
@@ -173,6 +175,7 @@ def test_a_wildcard_zone_is_refused(dsn: str, client: TestClient, app: Any) -> N
         client, key="wildcard-zone", body=_body(["www.example.com"], internet_policy())
     )
     payload = _error(response, 403, "POLICY_DENIED")
+    assert payload["rule"] == "wildcard_dns"
     assert "answers a random label" in payload["message"]
 
 
@@ -188,6 +191,7 @@ def test_an_uncheckable_cname_chain_is_refused(
         client, key="cname-unknown", body=_body(["www.example.com"], internet_policy())
     )
     payload = _error(response, 403, "POLICY_DENIED")
+    assert payload["rule"] == "target_cname_lookup_failed"
     assert "cannot be checked" in payload["message"]
 
 

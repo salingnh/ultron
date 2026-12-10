@@ -1194,7 +1194,7 @@ class PostgresJobService:
                    j.policy_version, j.scope_id, j.target_refs, j.requested_by, j.proposed_by,
                    j.rationale, j.created_at, j.started_at, j.finished_at, j.envelope_event_id,
                    j.error, j.priority, j.adapter_version, j.manifest_sha256, i.result_summary,
-                   i.coverage
+                   i.coverage, j.approved_task -> 'input'
               FROM scan_job j
               LEFT JOIN ingestion_inbox i ON i.event_id = j.envelope_event_id
              WHERE j.job_id = %s
@@ -1241,6 +1241,7 @@ class PostgresJobService:
             "error": row[24],
             "manifest_sha256": row[27],
             "result_summary": None if row[28] is None else _result_summary(row[28], row[29]),
+            "effective_limits": _effective_limits(row[30]),
         }
         if row[8] is not None:
             optional["cancel"] = {
@@ -1275,6 +1276,16 @@ def _result_summary(stored: dict[str, Any], coverage: dict[str, Any] | None) -> 
             "limitations": {"total": total, "truncated": len(items) < total, "items": items},
         },
     }
+
+
+def _effective_limits(signed_input: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The rate limit and concurrency in the input M05 signed, or None when the tool has neither."""
+    limits = {
+        name: signed_input[name]
+        for name in ("rate_limit", "concurrency")
+        if signed_input and signed_input.get(name) is not None
+    }
+    return limits or None
 
 
 class _MissingBinder:

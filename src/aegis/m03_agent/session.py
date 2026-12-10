@@ -43,7 +43,7 @@ from aegis.contracts_gen.agent.session_result_v2_schema import (
     StopReason,
 )
 from aegis.m02_orchestrator.types import SessionOutcome, SessionRequest
-from aegis.m03_agent.config import SessionConfig
+from aegis.m03_agent.config import MAX_STEPS, SessionConfig
 from aegis.m03_agent.context import ContextSource
 from aegis.m03_agent.ledger import CampaignLedger
 from aegis.m03_agent.ledger import connect as ledger_connect
@@ -292,6 +292,17 @@ def _record(
             request.campaign_id,
             "idle_cycle",
             {"session_id": ref.session_id, "cycle": request.cycle, "detail": summary or None},
+        )
+    if stop_reason == "step_limit":
+        deps.ledger.append(
+            request.campaign_id,
+            "blocker",
+            {
+                "session_id": ref.session_id,
+                "code": "STEP_LIMIT_REACHED",
+                "steps_used": steps,
+                "max_steps": int((state.get("budget") or {}).get("max_steps") or MAX_STEPS),
+            },
         )
     if stop_reason is not None:
         deps.ledger.append(

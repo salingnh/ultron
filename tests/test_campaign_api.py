@@ -18,6 +18,7 @@ from psycopg.types.json import Jsonb
 
 from aegis import validation
 from aegis.m01_campaign.ids import uuid7
+from aegis.m01_campaign.status import change_status
 
 from . import campaign_support as support
 
@@ -846,3 +847,39 @@ def test_an_image_seed_is_an_oci_image_target(dsn: str, client: TestClient) -> N
     refused = support.create_campaign(client, key="artifact-seed-bad", body=bad)
     assert refused.status_code == 400, refused.text
     assert refused.json()["code"] == "INPUT_INVALID"
+
+
+@requires_postgres
+def test_a_pause_caused_by_a_platform_limit_is_read_as_numbers_until_the_next_transition(
+    dsn: str, client: TestClient
+) -> None:
+    """Item 265: campaign.v2 `status_limit` through the real write path and migration 0018."""
+    created = support.create_campaign(client, key="status-limit", body=support.campaign_body())
+    assert created.status_code == 202, created.text
+    campaign_id = created.json()["campaign_id"]
+    limit = {
+        "code": "CAMPAIGN_ADDRESS_BUDGET",
+        "addresses": 65,
+        "max_addresses": 64,
+        "prefixes": 3,
+        "max_prefixes": 16,
+    }
+    with support.query(dsn) as connection, connection.transaction():
+        change_status(
+            connection,
+            campaign_id=campaign_id,
+            action="pause",
+            reason="campaign target budget exceeded",
+            actor={"kind": "module", "id": "M05"},
+            trace_id="0" * 32,
+            limit=limit,
+        )
+    read = client.get(f"/api/v2/campaigns/{campaign_id}", headers=support.auth()).json()
+    assert read["status"] == "PAUSED"
+    assert read["status_limit"] == limit
+
+    resumed = client.post(
+        f"/api/v2/campaigns/{campaign_id}/resume", json={"reason": "go"}, headers=support.auth()
+    )
+    assert resumed.status_code == 200, resumed.text
+    assert "status_limit" not in resumed.json()

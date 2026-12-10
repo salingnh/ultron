@@ -22,6 +22,7 @@ import ipaddress
 import json
 import logging
 import os
+import re
 import secrets
 import socket
 import time
@@ -1037,6 +1038,9 @@ class _CancelSignal:
 #: Reasons the broker refuses after the bounded wait: a scan must report those as incomplete
 #: coverage, never as a closed port.
 CAPPED_REASONS = frozenset({"RATE_LIMITED", "CONCURRENCY_LIMITED"})
+#: result-envelope.v2 `LimitationDestination.ports` maxItems and `reason` pattern.
+MAX_DESTINATION_PORTS = 100
+REASON_CODE = re.compile(r"[A-Z][A-Z0-9_]{1,63}")
 
 
 #: Does this host have an IPv6 route the sandbox could use? `auto` asks the kernel (a UDP connect
@@ -1231,7 +1235,8 @@ def _denied_limitations(records: Sequence[Mapping[str, Any]]) -> list[dict[str, 
         requested = str(record.get("host") or address)
         subject = _address_subject(address)
         entry = grouped.setdefault(
-            (code, requested), {"ports": set(), "subject": subject, "reason": reason}
+            (code, requested),
+            {"ports": set(), "subject": subject, "reason": reason, "address": address},
         )
         entry["ports"].add(port)
     limitations: list[dict[str, Any]] = []
@@ -1246,6 +1251,7 @@ def _denied_limitations(records: Sequence[Mapping[str, Any]]) -> list[dict[str, 
                 f"the broker refused {host} on port(s) {shown}{more} ({entry['reason']}); those "
                 "probes are unprobed, not closed"
             )[:1000],
+            "destination": _destination(host, entry["address"], ports, entry["reason"]),
         }
         if entry["subject"]:
             limitation["subjects"] = [entry["subject"]]
@@ -1302,7 +1308,11 @@ def _unprobed_limitations(
                 f"{address} port(s) {shown}{more} were not attempted by the tool (the broker "
                 "audit has no decision for them); unprobed, not closed"
             )
-        limitation: dict[str, Any] = {"code": code, "message": message[:1000]}
+        limitation: dict[str, Any] = {
+            "code": code,
+            "message": message[:1000],
+            "destination": _destination(address, address, ports),
+        }
         subject = _address_subject(address)
         if subject:
             limitation["subjects"] = [subject]
@@ -1331,7 +1341,16 @@ def _paced_limitations(
         subject = _address_subject(host)
         label = host if requested == host else f"{requested} ({host})"
         key = subject or host
-        entry = paced.setdefault(key, {"ports": set(), "subject": subject, "label": label})
+        entry = paced.setdefault(
+            key,
+            {
+                "ports": set(),
+                "subject": subject,
+                "label": label,
+                "requested": requested,
+                "address": host,
+            },
+        )
         entry["ports"].add(port)
     limitations: list[dict[str, Any]] = []
     for key in sorted(paced):
@@ -1346,11 +1365,33 @@ def _paced_limitations(
                 f"{connect_budget_ms} ms connect budget for an RoE slot and the tool had already "
                 f"given up; they are unprobed, not closed (ports {shown}{more})"
             )[:1000],
+            "destination": _destination(entry["requested"], entry["address"], ports),
         }
         if entry["subject"]:
             limitation["subjects"] = [entry["subject"]]
         limitations.append(limitation)
     return limitations
+
+
+def _destination(
+    host: str, address: str, ports: Sequence[int], reason: str | None = None
+) -> dict[str, Any]:
+    """The structured destination of a limitation (result-envelope.v2 `LimitationDestination`).
+
+    Built from the same audit/task values as the message, so no reader has to parse the text.
+    `address` is sent only when it is an IP literal (a name that never resolved has none), and
+    `ports_total` says when `ports` was cut.
+    """
+    destination: dict[str, Any] = {
+        "host": host[:253],
+        "ports": list(ports[:MAX_DESTINATION_PORTS]),
+        "ports_total": len(ports),
+    }
+    if _address_subject(address):
+        destination["address"] = str(ipaddress.ip_address(address))
+    if reason and REASON_CODE.fullmatch(reason):
+        destination["reason"] = reason
+    return destination
 
 
 def _address_subject(value: str) -> str | None:

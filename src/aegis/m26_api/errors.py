@@ -76,6 +76,7 @@ class ApiError(Exception):
         *,
         next_action: str = "NONE",
         field: str | None = None,
+        rule: str | None = None,
         headers: dict[str, str] | None = None,
         retry_after_seconds: int | None = None,
     ) -> None:
@@ -88,6 +89,7 @@ class ApiError(Exception):
         self.message = message
         self.next_action = next_action
         self.field = field
+        self.rule = rule
         self.headers = dict(headers or {})
         self.retry_after_seconds = retry_after_seconds
         super().__init__(message)
@@ -100,6 +102,7 @@ def error_payload(
     next_action: str,
     trace_id: str,
     field: str | None = None,
+    rule: str | None = None,
     retry_after_seconds: int | None = None,
 ) -> dict[str, Any]:
     """The `error.v2` body (keys with a null value are omitted, never sent as null)."""
@@ -111,6 +114,8 @@ def error_payload(
     }
     if field:
         payload["field"] = field
+    if rule:
+        payload["rule"] = rule
     if retry_after_seconds is not None:
         payload["retry_after_seconds"] = retry_after_seconds
         payload["retryable"] = True
@@ -153,6 +158,7 @@ def install_error_handlers(app: FastAPI) -> None:
                 message=error.message,
                 next_action=error.next_action,
                 field=error.field,
+                rule=error.rule,
                 retry_after_seconds=error.retry_after_seconds,
                 trace_id=trace_id,
             ),

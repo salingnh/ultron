@@ -45,6 +45,8 @@ from aegis.contracts_gen.agent.activity_v2_schema import (
 from aegis.m01_campaign.campaigns import create_campaign, timestamp
 from aegis.m01_campaign.status import apply_workflow_action
 from aegis.m03_agent.config import SessionConfig
+from aegis.m03_agent.ledger import PostgresCampaignLedger
+from aegis.m03_agent.ledger import connect as ledger_connect
 from aegis.m03_agent.session import build_deps, run_session
 from aegis.m04_model.fake import FakeModelClient
 from aegis.m05_registry.ids import uuid7
@@ -639,6 +641,72 @@ def test_a_producer_row_the_contract_refuses_is_a_500_not_an_invalid_200(dsn: st
     assert "/items/0" in body["message"] and f"ledger:{seq}" in body["message"]
 
 
+def test_the_limit_blockers_the_producers_write_validate_with_their_numbers(dsn: str) -> None:
+    """Item 265: these three codes used to fail activity.v2 and turn the feed into a 500."""
+    campaign, sessions = agent_activity(dsn)
+    session_id = sessions["stopped"]
+    truncation = {
+        "assets_omitted": 4,
+        "services_omitted": 12,
+        "assets_hidden": 0,
+        "services_hidden": 1,
+        "surface_cap": 256,
+        "services_cap": 256,
+    }
+    ledger = PostgresCampaignLedger(lambda: ledger_connect(dsn))
+    ledger.append(
+        campaign.campaign_id,
+        "blocker",
+        {
+            "session_id": session_id,
+            "code": "CONTEXT_TRUNCATED",
+            "context": "decision context",
+            "detail": "free text that is never published",
+            **truncation,
+        },
+    )
+    # A row written before the surface map existed has only the service numbers.
+    ledger.append(
+        campaign.campaign_id,
+        "blocker",
+        {
+            "session_id": session_id,
+            "code": "CONTEXT_TRUNCATED",
+            "services_omitted": 3,
+            "services_cap": 256,
+        },
+    )
+    ledger.append(
+        campaign.campaign_id,
+        "blocker",
+        {
+            "session_id": session_id,
+            "code": "STEP_LIMIT_REACHED",
+            "steps_used": 30,
+            "max_steps": 30,
+        },
+    )
+    ledger.append(
+        campaign.campaign_id,
+        "blocker",
+        {"code": "INCREMENTAL_FINDINGS_FAILED", "context": "RuntimeError: matcher unavailable"},
+    )
+
+    response = _get(_client(dsn), campaign.campaign_id, limit=200)
+
+    assert response.status_code == 200, response.text
+    blockers = [entry for entry in response.json()["items"] if entry["kind"] == "blocker"]
+    by_code: dict[str, list[dict[str, Any]]] = {}
+    for entry in blockers:
+        by_code.setdefault(entry["code"], []).append(entry)
+    assert sorted((entry["truncation"] for entry in by_code["CONTEXT_TRUNCATED"]), key=len) == [
+        {"services_omitted": 3, "services_cap": 256},
+        truncation,
+    ]
+    assert by_code["STEP_LIMIT_REACHED"][0]["step_limit"] == {"steps_used": 30, "max_steps": 30}
+    assert by_code["INCREMENTAL_FINDINGS_FAILED"][0]["context"].startswith("RuntimeError")
+
+
 # --------------------------------------------------------------------------- privacy
 
 
@@ -670,6 +738,8 @@ PUBLISHED_FIELDS = {
     "remaining_tokens",
     "remaining_cost_usd",
     "models",
+    "truncation",
+    "step_limit",
 }
 
 

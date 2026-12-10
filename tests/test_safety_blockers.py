@@ -442,6 +442,13 @@ def test_exceeding_the_campaign_address_budget_pauses_it(
         )
     assert error.value.refusal.rule == "campaign_address_budget"
     assert paused and paused[0]["action"] == "pause"
+    assert paused[0]["limit"] == {
+        "code": "CAMPAIGN_ADDRESS_BUDGET",
+        "addresses": caps.MAX_CAMPAIGN_TARGET_ADDRESSES + 1,
+        "max_addresses": caps.MAX_CAMPAIGN_TARGET_ADDRESSES,
+        "prefixes": 1,
+        "max_prefixes": caps.MAX_CAMPAIGN_TARGET_PREFIXES,
+    }
     # The same address again, or a smaller set, does not trip the budget.
     caps.check_campaign_address_budget(
         cast(Any, FakeConnection(known[:10])),
