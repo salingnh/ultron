@@ -1,0 +1,19 @@
+{
+  "network_profile": "internet",
+  "max_parallel_jobs": 2,
+  "max_duration_hours": 24,
+  "rate_limits": {
+    "requests_per_second_per_host": 1,
+    "max_concurrent_connections_per_host": 1,
+    "jobs_per_minute": 2
+  },
+  "authorization": {
+    "owner": "owner",
+    "reference": "owner, item 297, 2026-12-10",
+    "date": "2026-12-10",
+    "valid_until": "2026-99-99",
+    "authorized_suffixes": [
+      "salingnh.com"
+    ]
+  }
+}

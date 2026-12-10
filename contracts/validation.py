@@ -8,6 +8,7 @@ from __future__ import annotations
 import socket
 from ipaddress import ip_address, ip_network
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import re
 from urllib.parse import urlsplit
 
@@ -166,6 +167,17 @@ def denied_egress_host(host: str) -> bool:
     return any(candidate in network for candidate in candidates for network in EGRESS_DENY_NETWORKS)
 
 
+def iana_timezone(value: str) -> bool:
+    """Validate an IANA timezone name (e.g. Asia/Ho_Chi_Minh, UTC)."""
+    if not value or any(ch.isspace() for ch in value):
+        return False
+    try:
+        ZoneInfo(value)
+    except (ZoneInfoNotFoundError, ValueError, KeyError):
+        return False
+    return True
+
+
 def format_checker() -> FormatChecker:
     checker = FormatChecker()
     checks = {
@@ -174,6 +186,7 @@ def format_checker() -> FormatChecker:
         "aegis-domain-seed": domain_seed,
         "aegis-ip-address": ip_literal,
         "aegis-ip-or-cidr": ip_or_cidr,
+        "aegis-iana-timezone": iana_timezone,
     }
     for name, check in checks.items():
         def validate(value, check=check):

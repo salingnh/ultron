@@ -1,0 +1,110 @@
+{
+  "project_id": "01934f6a-0000-7000-8000-00000000aa01",
+  "campaign": {
+    "campaign_id": "01934f6a-0000-7000-8000-00000000bb02",
+    "run_no": 2,
+    "status": "COMPLETED",
+    "target_version": 2,
+    "created_at": "2026-12-10T07:00:00Z",
+    "started_at": "2026-12-10T07:00:02Z",
+    "ended_at": "2026-12-10T07:05:00Z"
+  },
+  "base": {
+    "campaign_id": "01934f6a-0000-7000-8000-00000000bb01",
+    "run_no": 1,
+    "status": "COMPLETED",
+    "created_at": "2026-12-10T06:00:00Z",
+    "started_at": "2026-12-10T06:00:02Z",
+    "ended_at": "2026-12-10T06:04:10Z"
+  },
+  "coverage": {
+    "campaign": {
+      "jobs_succeeded": 4,
+      "jobs_incomplete": 0,
+      "subjects_covered": 2
+    },
+    "base": {
+      "jobs_succeeded": 4,
+      "jobs_incomplete": 0,
+      "subjects_covered": 1
+    }
+  },
+  "assets": {
+    "new": [
+      {
+        "canonical_key": "ip:10.114.53.212",
+        "kind": "ip",
+        "tag": "first_time"
+      }
+    ],
+    "base_uncovered": [],
+    "gone": [],
+    "uncovered": [],
+    "counts": {
+      "new": 1,
+      "base_uncovered": 0,
+      "gone": 0,
+      "uncovered": 0
+    }
+  },
+  "services": {
+    "new": [],
+    "base_uncovered": [],
+    "gone": [],
+    "uncovered": [],
+    "counts": {
+      "new": 0,
+      "base_uncovered": 0,
+      "gone": 0,
+      "uncovered": 0
+    }
+  },
+  "versions": {
+    "changed": [
+      {
+        "canonical_key": "service:10.114.53.211:80/tcp",
+        "predicate": "service.product",
+        "previous": "Apache httpd 2.4.49",
+        "current": "Apache httpd 2.4.51"
+      }
+    ],
+    "base_uncovered": [],
+    "counts": {
+      "changed": 1,
+      "base_uncovered": 0
+    }
+  },
+  "findings": {
+    "new": [],
+    "base_uncovered": [],
+    "open": [],
+    "fixed": [
+      {
+        "finding_id": "01934f6a-0000-7000-8000-00000000ff01",
+        "rule_id": "cve:CVE-2021-41773",
+        "asset_key": "service:10.114.53.211:80/tcp",
+        "title": "Path traversal in Apache HTTP Server 2.4.49",
+        "severity": "HIGH",
+        "status": "FIXED"
+      }
+    ],
+    "regressed": [],
+    "unverified": [],
+    "counts": {
+      "new": 0,
+      "base_uncovered": 0,
+      "open": 0,
+      "fixed": 1,
+      "regressed": 0,
+      "unverified": 0
+    }
+  },
+  "intel_between": {
+    "count": 0,
+    "link": "/reports/delta?project_id=01934f6a-0000-7000-8000-00000000aa01"
+  },
+  "truncated": false,
+  "limits_applied": {
+    "max_items_per_bucket": 200
+  }
+}
