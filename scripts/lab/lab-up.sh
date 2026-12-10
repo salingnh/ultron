@@ -17,19 +17,24 @@ if ! podman info --format '{{.Host.Security.Rootless}}' | grep -qx true; then
   die "podman is not rootless; the lab must run as the current user"
 fi
 
-# A lab project on this host belongs to the checkout that created it (scripts/lib/stack.sh): another
-# worker's `make lab-up` must not recreate the owner's lab containers. One lab serves the whole host
-# (fixed subnet and addresses), so another checkout uses the running lab as it is - no `compose up`,
-# the owner's CA adopted for its own scanner jobs - and never recreates or removes it.
+# The fixed lab subnet is shared by checkouts on this host. Resume the existing
+# containers in place; only an absent project needs Compose and fresh TLS material.
 lab_verdict=$(lab_stack_verdict)
 case $lab_verdict in
-other:*)
-  adopt_running_lab "${lab_verdict#other:}"
-  ;;
-*)
+absent)
   generate_lab_tls
   log "compose project $LAB_PROJECT: starting (network $LAB_NETWORK, internal only, no published ports)"
   compose_up
+  ;;
+ours | config:* | other:*)
+  ensure_existing_lab_running
+  case $lab_verdict in
+  other:*) adopt_running_lab "${lab_verdict#other:}" ;;
+  *) log "lab: using the running project $LAB_PROJECT (no recreate)" ;;
+  esac
+  ;;
+unknown:*)
+  die "cannot identify the owner of lab project $LAB_PROJECT (container ${lab_verdict#unknown:}); refusing to start it"
   ;;
 esac
 
@@ -40,10 +45,9 @@ if ! wait_services_ready 180; then
   die "the G1.6a lab services did not accept a connection within 180s (see: make lab-status)"
 fi
 
-case $lab_verdict in
-other:*) ;;
-*) record_lab_stack_identity ;;
-esac
+if [ "$lab_verdict" = absent ]; then
+  record_lab_stack_identity
+fi
 
 "$LAB_SCRIPTS/lab-status.sh"
 log "lab is healthy - next: make lab-check (Subfinder + DNSx against the lab)"

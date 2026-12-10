@@ -1077,7 +1077,9 @@ paths:
         `appliesTo.findingRule` = rule_id của finding), danh sách check được duyệt của
         deployment cho profile đã ký của campaign (`AEGIS_VERIFY_APPROVALS`; không đặt thì
         không check nào), và profile đó: check L1/C1 chỉ khả dụng ở lab. Mỗi mục nói lý do
-        không khả dụng để UI hiển thị; không có tham số nào để chọn template/URL/payload.'
+        không khả dụng để UI hiển thị. Với campaign COMPLETED, CANCELLED hoặc FAILED,
+        mỗi mục trả available=false và unavailable_reason=CAMPAIGN_NOT_ACTIVE.
+        Không có tham số nào để chọn template/URL/payload.'
       security:
       - operatorToken: []
       responses:
@@ -1116,7 +1118,10 @@ paths:
                         available:
                           type: boolean
                         unavailable_reason:
-                          type: string
+                          description: Mã CAMPAIGN_NOT_ACTIVE khi campaign đã kết thúc, hoặc lý do từ chối dạng văn bản.
+                          anyOf:
+                          - $ref: '#/components/schemas/VerificationTerminalReason'
+                          - type: string
         '401':
           $ref: '#/components/responses/Error'
         '404':
@@ -1719,6 +1724,8 @@ components:
           schema:
             $ref: ../campaign/campaign.v2.schema.json
   schemas:
+    VerificationTerminalReason:
+      $ref: ../verification/verification-terminal-availability.v2.schema.json#/$defs/VerificationTerminalReason
     Asset:
       type: object
       required:

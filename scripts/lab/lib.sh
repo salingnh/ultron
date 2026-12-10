@@ -135,6 +135,33 @@ container_exists() { podman container exists "$1" 2>/dev/null; }
 # (item 97, scripts/lib/stack.sh). container_alive catches that; a ghost is never treated as up.
 container_running() { container_alive "$1"; }
 
+# Resume only the expected containers that actually belong to this project.
+# Missing services or stale Running state require repair by the owning checkout.
+ensure_existing_lab_running() {
+  local members container
+  local missing=() stopped=()
+  members=$(stack_containers "$LAB_PROJECT") || die "could not list containers for lab project $LAB_PROJECT"
+  for container in "$DNS_CONTAINER" "$PASSIVE_CONTAINER" "${SERVICE_CONTAINERS[@]}"; do
+    if ! grep -Fxq -- "$container" <<<"$members"; then
+      missing+=("$container")
+    elif ! container_running "$container"; then
+      ! container_dead_but_running "$container" || die "$(stack_ghost_line "$container")"
+      stopped+=("$container")
+    fi
+  done
+  if ((${#missing[@]})); then
+    die "lab project $LAB_PROJECT is missing required containers: ${missing[*]}"
+  fi
+  if ((${#stopped[@]})); then
+    log "lab: starting stopped containers in place: ${stopped[*]}"
+    STACK_DETACH_WORKDIR="$REPO_ROOT" stack_run_detached lab -- podman start "${stopped[@]}" ||
+      die "could not start lab containers: ${stopped[*]}"
+    for container in "${stopped[@]}"; do
+      container_running "$container" || die "$container is not running after start"
+    done
+  fi
+}
+
 require_lab_up() {
   container_running "$DNS_CONTAINER" ||
     die "$DNS_CONTAINER is not running - run 'make lab-up' first"
@@ -265,6 +292,7 @@ wait_passive_healthy() { # <timeout-seconds>
   while ((SECONDS < deadline)); do
     container_exists "$PASSIVE_CONTAINER" || die "$PASSIVE_CONTAINER is gone (see: make lab-status)"
     ! container_dead_but_running "$PASSIVE_CONTAINER" || die "$(stack_ghost_line "$PASSIVE_CONTAINER")"
+    container_running "$PASSIVE_CONTAINER" || die "$PASSIVE_CONTAINER is not running (see: make lab-status)"
     status=$(podman inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$PASSIVE_CONTAINER")
     case $status in
     healthy) return 0 ;;

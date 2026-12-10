@@ -36,6 +36,9 @@ from aegis import validation
 from aegis.common import verification_controls as control_map
 from aegis.common.verification import VerificationCheck, load_checks
 from aegis.contracts_gen.capability.job_submit_v2_schema import JobSubmit
+from aegis.contracts_gen.verification.verification_terminal_availability_v2_schema import (
+    VerificationTerminalReason,
+)
 from aegis.m05_registry.caps import CampaignPolicy, network_profile
 from aegis.m05_registry.errors import M05Error
 from aegis.m05_registry.service import JobService
@@ -179,6 +182,7 @@ def list_verification_checks(
     if finding is None:
         raise _not_found(finding_id)
     campaign = _campaign_policy(db, str(finding["first_campaign_id"]))
+    campaign_active = _status_of(db, campaign.campaign_id) in ACTIVE
     profile = network_profile(campaign.policy)
     allowed = approved_checks().allowed(profile)
     mapping = control_map.cached_controls()
@@ -186,9 +190,12 @@ def list_verification_checks(
     for check in load_checks().checks:
         if check.finding_rule != str(finding["rule_id"]):
             continue
-        reason = _reason(check, profile=profile, allowed=allowed)
-        if reason is None and control_map.controls_for(mapping, check.check_id) is None:
-            reason = "the deployment has no control map for this check"
+        if campaign_active:
+            reason = _reason(check, profile=profile, allowed=allowed)
+            if reason is None and control_map.controls_for(mapping, check.check_id) is None:
+                reason = "the deployment has no control map for this check"
+        else:
+            reason = VerificationTerminalReason.CAMPAIGN_NOT_ACTIVE.value
         items.append(
             {
                 "check_id": check.check_id,

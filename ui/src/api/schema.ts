@@ -446,7 +446,7 @@ export interface paths {
         };
         /**
          * Các check xác minh động áp dụng cho finding dưới profile đã ký của campaign
-         * @description Giao của registry đã review (`contracts/verification/checks.v2.yaml`, `appliesTo.findingRule` = rule_id của finding), danh sách check được duyệt của deployment cho profile đã ký của campaign (`AEGIS_VERIFY_APPROVALS`; không đặt thì không check nào), và profile đó: check L1/C1 chỉ khả dụng ở lab. Mỗi mục nói lý do không khả dụng để UI hiển thị; không có tham số nào để chọn template/URL/payload.
+         * @description Giao của registry đã review (`contracts/verification/checks.v2.yaml`, `appliesTo.findingRule` = rule_id của finding), danh sách check được duyệt của deployment cho profile đã ký của campaign (`AEGIS_VERIFY_APPROVALS`; không đặt thì không check nào), và profile đó: check L1/C1 chỉ khả dụng ở lab. Mỗi mục nói lý do không khả dụng để UI hiển thị. Với campaign COMPLETED, CANCELLED hoặc FAILED, mỗi mục trả available=false và unavailable_reason=CAMPAIGN_NOT_ACTIVE. Không có tham số nào để chọn template/URL/payload.
          */
         get: operations["listVerificationChecks"];
         put?: never;
@@ -590,6 +590,8 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        VerificationTerminalReason: "CAMPAIGN_NOT_ACTIVE";
         Asset: {
             asset_id: components["schemas"]["Id"];
             canonical_key: components["schemas"]["CanonicalKey"];
@@ -2976,7 +2978,8 @@ export interface operations {
                             class: "E1" | "L1" | "C1";
                             lab_only: boolean;
                             available: boolean;
-                            unavailable_reason?: string;
+                            /** @description Mã CAMPAIGN_NOT_ACTIVE khi campaign đã kết thúc, hoặc lý do từ chối dạng văn bản. */
+                            unavailable_reason?: components["schemas"]["VerificationTerminalReason"] | string;
                         }[];
                     };
                 };
