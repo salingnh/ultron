@@ -1,11 +1,13 @@
 """Production entrypoint of the M26 API: `uvicorn aegis.m26_api.main:app`.
 
-Three settings come from the environment and from nowhere else:
+Operator API settings include:
 
 * `AEGIS_PG_DSN` - the PostgreSQL DSN the request dependency opens a transaction on
   (the same variable `python -m aegis.migrations` uses);
 * `AEGIS_OPERATOR_TOKENS_FILE` - the JSON operator token store (sha256 digests; see
   `aegis.m26_api.operator`);
+* `AEGIS_EVIDENCE_HISTORY_GRANTS_FILE` (optional) - explicit per-operator campaign and
+  evidence read grants for the asset evidence history route; unset denies this read;
 * `AEGIS_CORS_ORIGINS` (optional) - comma-separated browser origins allowed to call the
   API, e.g. the Vite dev server behind `make run-local`. Unset means no CORS at all.
 
@@ -42,7 +44,9 @@ from aegis.m26_api import (
 from aegis.m26_api.app import CORS_ORIGINS_ENV, cors_origins_from_env, create_app
 from aegis.m26_api.campaigns import register
 from aegis.m26_api.operator import (
+    EVIDENCE_HISTORY_GRANTS_FILE,
     OPERATOR_TOKENS_FILE,
+    EvidenceHistoryGrants,
     OperatorTokens,
     TokenAuthenticator,
 )
@@ -102,6 +106,8 @@ def create_production_app() -> FastAPI:
     if not tokens_path:
         raise RuntimeError(f"{OPERATOR_TOKENS_FILE} is required to verify operator tokens")
     tokens = OperatorTokens.from_file(tokens_path)
+    grants_path = os.environ.get(EVIDENCE_HISTORY_GRANTS_FILE)
+    grants = EvidenceHistoryGrants.from_file(grants_path) if grants_path else None
     driver = _graph_driver_from_env()
     # The severity runtime reads the same model switch as the agent worker: scripted means no
     # model (every finding stays UNRATED with a stored reason), live means the validated provider.
@@ -111,6 +117,7 @@ def create_production_app() -> FastAPI:
             build_registry(),
             operator_authenticator=TokenAuthenticator(tokens),
             database_dsn=dsn,
+            evidence_history_grants=grants,
             cors_origins=cors_origins_from_env() or None,
             graph_driver=driver,
             severity_client=severity_client,

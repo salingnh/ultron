@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from aegis.m04_model.deployment import model_status
 from aegis.m26_api.errors import UnhandledErrorMiddleware, install_error_handlers
-from aegis.m26_api.operator import OperatorAuthenticator
+from aegis.m26_api.operator import EvidenceHistoryGrants, OperatorAuthenticator
 from aegis.m26_api.registry import RouterRegistry
 
 __all__ = [
@@ -73,6 +73,7 @@ def create_app(
     *,
     operator_authenticator: OperatorAuthenticator | None = None,
     database_dsn: str | None = None,
+    evidence_history_grants: EvidenceHistoryGrants | None = None,
     cors_origins: Sequence[str] | None = None,
     graph_driver: Any | None = None,
     severity_client: tuple[Any, str, str] | None = None,
@@ -100,6 +101,7 @@ def create_app(
     app.state.router_registry = routers
     app.state.operator_authenticator = operator_authenticator
     app.state.database_dsn = database_dsn
+    app.state.evidence_history_grants = evidence_history_grants
     app.state.graph_driver = graph_driver
     app.state.severity_client = severity_client
     install_error_handlers(app)

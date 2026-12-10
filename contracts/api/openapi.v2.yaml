@@ -886,6 +886,53 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+  /assets/{asset_id}/evidence-history:
+    parameters:
+    - $ref: '#/components/parameters/AssetId'
+    get:
+      tags:
+      - graph
+      operationId: getOperatorAssetEvidenceHistory
+      summary: Lịch sử quan sát tài sản theo quyền của người vận hành
+      description: >
+        Chỉ trả các quan sát kiểm kê được duyệt của chiến dịch mà principal được cấp quyền.
+        Giữ nguyên thời điểm quan sát, kể cả quan sát cũ, theo observed_at và observation_id
+        giảm dần. Mỗi mã bằng chứng cần quyền riêng, cùng chiến dịch và job nguồn,
+        và có phân loại PUBLIC hoặc INTERNAL.
+      security:
+      - operatorToken: []
+      parameters:
+      - name: cursor
+        in: query
+        description: Con trỏ next_cursor của trang trước.
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 512
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Lịch sử quan sát được phép đọc
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvidenceHistoryPage'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          description: Tài sản không có trong chiến dịch được cấp quyền
+          content:
+            application/json:
+              schema:
+                $ref: ../common/error.v2.schema.json
   /assets/{asset_id}/vulnerabilities:
     parameters:
     - $ref: '#/components/parameters/AssetId'
@@ -1726,6 +1773,69 @@ components:
   schemas:
     VerificationTerminalReason:
       $ref: ../verification/verification-terminal-availability.v2.schema.json#/$defs/VerificationTerminalReason
+    EvidenceHistoryPage:
+      type: object
+      additionalProperties: false
+      required: [asset_id, items, next_cursor]
+      properties:
+        asset_id:
+          $ref: ../common/ids.v2.schema.json#/$defs/Id
+        items:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/EvidenceHistoryObservation'
+        next_cursor:
+          type: [string, 'null']
+          maxLength: 512
+          description: Null khi đã hết trang.
+    EvidenceHistoryObservation:
+      type: object
+      additionalProperties: false
+      required: [observation_id, campaign_id, observed_at, provider, provider_version, polarity,
+                 evidence_ids, predicate, value]
+      properties:
+        observation_id:
+          $ref: ../common/ids.v2.schema.json#/$defs/Id
+        campaign_id:
+          $ref: ../common/ids.v2.schema.json#/$defs/Id
+        observed_at:
+          $ref: ../common/ids.v2.schema.json#/$defs/Timestamp
+        provider:
+          type: [string, 'null']
+        provider_version:
+          type: [string, 'null']
+        polarity:
+          enum: [present, absent, negated]
+        evidence_ids:
+          type: array
+          items:
+            $ref: ../common/ids.v2.schema.json#/$defs/Id
+        predicate: {}
+        value: {}
+      oneOf:
+      - properties:
+          predicate:
+            enum: [asset.seen, dns.resolves, dns.wildcard]
+          value:
+            type: boolean
+      - properties:
+          predicate:
+            const: net.port_state
+          value:
+            enum: [open, closed, filtered]
+      - properties:
+          predicate:
+            const: web.discovered_by
+          value:
+            enum: [crawl, archive, js, sitemap, robots]
+      - properties:
+          predicate:
+            const: http.status
+          value:
+            type: integer
+            minimum: 100
+            maximum: 599
     Asset:
       type: object
       required:
