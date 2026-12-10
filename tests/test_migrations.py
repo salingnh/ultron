@@ -685,3 +685,130 @@ def test_0018_adds_a_status_limit_to_a_database_built_before_it() -> None:
             connection.execute(
                 "UPDATE campaign SET name = 'renamed' WHERE campaign_id = %s", (CAMPAIGN_ID,)
             )
+
+
+def test_0019_adds_projects_and_preserves_existing_campaigns() -> None:
+    """Upgrade check (item 297 PR A): pre-existing open campaigns stay valid with NULL project
+    columns, status updates still work, project_id stays immutable, and the one-open index refuses
+    a second open campaign once both rows have a project_id.
+    """
+    from tests.support_ingestion import CAMPAIGN_ID, seed_campaign
+
+    nineteen = "0019_projects.sql"
+    second_campaign = "01900000-0000-7000-8000-0000000c0002"
+    proj_id = "01900000-0000-7000-8000-0000000aa001"
+    with throwaway_database() as dsn, psycopg.connect(dsn, autocommit=True) as connection:
+        connection.execute("SET search_path = aegis, public")
+        plan = contract_migrations()
+        upto = [migration.path.name for migration in plan].index(nineteen)
+        before, plan = plan[:upto], plan[: upto + 1]
+        assert before and before[-1].path.name == "0018_campaign_status_limit.sql"
+        apply_migrations(connection, before)
+        seed_campaign(connection)
+        connection.execute(
+            "UPDATE campaign SET status = 'PAUSED' WHERE campaign_id = %s", (CAMPAIGN_ID,)
+        )
+        connection.execute(
+            "INSERT INTO campaign"
+            " (campaign_id, name, objective, status,"
+            "  current_policy_version, scope_id, created_by)"
+            " SELECT %s, 'Pre-0019 Running', objective, 'RUNNING',"
+            "  current_policy_version, scope_id, created_by"
+            " FROM campaign WHERE campaign_id = %s",
+            (second_campaign, CAMPAIGN_ID),
+        )
+
+        applied = apply_migrations(connection, plan)
+        assert [version.rsplit("/", 1)[-1] for version in applied.applied] == [nineteen]
+
+        for cid in (CAMPAIGN_ID, second_campaign):
+            row = connection.execute(
+                "SELECT project_id, project_target_version, trigger, scheduled_for"
+                " FROM campaign WHERE campaign_id = %s",
+                (cid,),
+            ).fetchone()
+            assert row == (None, None, None, None)
+
+        connection.execute(
+            "UPDATE campaign SET status = 'RUNNING' WHERE campaign_id = %s", (CAMPAIGN_ID,)
+        )
+
+        with connection.transaction():
+            connection.execute(
+                "INSERT INTO project (project_id, name, objective, status, created_by)"
+                " VALUES (%s, 'Upgrade Project', 'Verify 0019', 'ACTIVE', %s)",
+                (proj_id, Jsonb({"kind": "operator", "id": "op-1"})),
+            )
+            connection.execute(
+                "INSERT INTO project_target_version"
+                " (project_id, version, targets, targets_hash, created_by)"
+                " VALUES (%s, 1, '{\"domains\":[\"lab.aegis.test\"]}', repeat('a', 64), %s)",
+                (proj_id, Jsonb({"kind": "operator", "id": "op-1"})),
+            )
+            policy_doc = '{"network_profile":"lab","max_parallel_jobs":2,"max_duration_hours":4}'
+            connection.execute(
+                "INSERT INTO project_policy (project_id, version, policy, policy_hash, created_by)"
+                " VALUES (%s, 1, %s, repeat('b', 64), %s)",
+                (proj_id, policy_doc, Jsonb({"kind": "operator", "id": "op-1"})),
+            )
+
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            connection.execute(
+                "UPDATE campaign SET project_id = %s WHERE campaign_id = %s",
+                (proj_id, CAMPAIGN_ID),
+            )
+
+        c3 = "01900000-0000-7000-8000-0000000c0003"
+        c4 = "01900000-0000-7000-8000-0000000c0004"
+        connection.execute(
+            "INSERT INTO campaign"
+            " (campaign_id, name, objective, status, current_policy_version, scope_id,"
+            "  created_by, project_id, project_target_version, trigger)"
+            " VALUES (%s, 'Upgrade · #1', 'Verify', 'RUNNING', 'roe-1',"
+            "  (SELECT scope_id FROM campaign WHERE campaign_id = %s), %s, %s, 1, 'manual')",
+            (c3, CAMPAIGN_ID, Jsonb({"kind": "operator", "id": "op-1"}), proj_id),
+        )
+        with pytest.raises(psycopg.errors.UniqueViolation):
+            connection.execute(
+                "INSERT INTO campaign"
+                " (campaign_id, name, objective, status, current_policy_version, scope_id,"
+                "  created_by, project_id, project_target_version, trigger)"
+                " VALUES (%s, 'Upgrade · #2', 'Verify', 'CREATED', 'roe-1',"
+                "  (SELECT scope_id FROM campaign WHERE campaign_id = %s), %s, %s, 1, 'manual')",
+                (c4, CAMPAIGN_ID, Jsonb({"kind": "operator", "id": "op-1"}), proj_id),
+            )
+
+
+def test_0019_project_contract_bounds_and_enums_pinned() -> None:
+    """Pin duplicated project bounds/enums across JSON schemas, OpenAPI, and 0019 DDL."""
+    import json
+
+    import yaml
+
+    root = Path(__file__).resolve().parents[1] / "contracts"
+    create = json.loads((root / "project/project-create.v2.schema.json").read_text())
+    update = json.loads((root / "project/project-update.v2.schema.json").read_text())
+    project = json.loads((root / "project/project.v2.schema.json").read_text())
+    schedule = json.loads((root / "project/project-schedule.v2.schema.json").read_text())
+    openapi = yaml.safe_load((root / "api/openapi.v2.yaml").read_text())
+    ddl = (root / "db/postgres/0019_projects.sql").read_text()
+
+    assert create["properties"]["name"]["maxLength"] == 180
+    assert update["properties"]["name"]["maxLength"] == 180
+    assert "BETWEEN 1 AND 180" in ddl
+    assert create["properties"]["objective"]["maxLength"] == 4000
+    assert "BETWEEN 1 AND 4000" in ddl
+
+    on_expiry = ["skip_new_runs", "cancel_active"]
+    assert create["properties"]["on_expiry"]["enum"] == on_expiry
+    assert update["properties"]["on_expiry"]["enum"] == on_expiry
+    assert project["properties"]["on_expiry"]["enum"] == on_expiry
+    assert "('skip_new_runs', 'cancel_active')" in ddl
+
+    assert schedule["properties"]["every_minutes"]["minimum"] == 15
+    assert schedule["properties"]["every_minutes"]["maximum"] == 10080
+    assert "is_json_int(v->'every_minutes', 15, 10080)" in ddl
+
+    fire_reasons = openapi["components"]["schemas"]["ProjectFire"]["properties"]["reason"]["enum"]
+    for reason in fire_reasons:
+        assert f"'{reason}'" in ddl

@@ -17,6 +17,27 @@
     "campaign_id": {
       "$ref": "../common/ids.v2.schema.json#/$defs/Id"
     },
+    "project_id": {
+      "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+    },
+    "project_target_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "run_no": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "trigger": {
+      "type": "string",
+      "enum": [
+        "manual",
+        "schedule"
+      ]
+    },
+    "scheduled_for": {
+      "$ref": "../common/ids.v2.schema.json#/$defs/Timestamp"
+    },
     "name": {
       "type": "string"
     },

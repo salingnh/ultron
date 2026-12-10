@@ -88,7 +88,7 @@
           "minimum": 1
         },
         "idle_cycles_before_pause": {
-          "description": "Số chu kỳ liên tiếp không có bằng chứng mới hữu ích trước khi tạm dừng kèm lý do.",
+          "description": "Số chu kỳ liên tiếp không có bằng chứng mới hữu ích trước khi kết thúc chiến dịch (no_new_evidence).",
           "type": "integer",
           "minimum": 3,
           "maximum": 5,
@@ -126,6 +126,11 @@
           "maxLength": 300
         },
         "date": {
+          "type": "string",
+          "format": "date"
+        },
+        "valid_until": {
+          "description": "Ngày hết hạn ủy quyền (YYYY-MM-DD, tùy chọn). Khi hết hạn, scheduler và Chạy ngay xử lý theo chính sách on_expiry của dự án.",
           "type": "string",
           "format": "date"
         },

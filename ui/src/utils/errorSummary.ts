@@ -18,9 +18,13 @@ export function summarizeOperatorError(uiError: UiError): {
   technicalDetail?: string;
 } {
   const raw = (uiError.message || '').trim();
-  if (uiError.code === 'POLICY_DENIED' && uiError.rule && TARGET_AUTH_RULE_VI[uiError.rule]) {
+  const ruleSummary =
+    uiError.code === 'POLICY_DENIED' && uiError.rule
+      ? (TARGET_AUTH_RULE_VI as Record<string, string | undefined>)[uiError.rule]
+      : undefined;
+  if (ruleSummary) {
     return {
-      summary: TARGET_AUTH_RULE_VI[uiError.rule],
+      summary: ruleSummary,
       technicalDetail: raw || undefined,
     };
   }

@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aegis.io/contracts/project/project-schedule.v2.schema.json",
+  "title": "Lịch chạy định kỳ của dự án v2",
+  "description": "Lịch chạy định kỳ (interval / daily / weekly) cho dự án. Sàn tối thiểu 15 phút; trùng lặp (overlap) luôn bỏ qua khi dự án còn chiến dịch đang mở.",
+  "type": "object",
+  "required": [
+    "kind"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "interval",
+        "daily",
+        "weekly"
+      ]
+    },
+    "timezone": {
+      "type": "string",
+      "format": "aegis-iana-timezone",
+      "default": "Asia/Ho_Chi_Minh"
+    },
+    "every_minutes": {
+      "type": "integer",
+      "minimum": 15,
+      "maximum": 10080
+    },
+    "at": {
+      "type": "string",
+      "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+    },
+    "days_of_week": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 7
+      },
+      "minItems": 1,
+      "maxItems": 7,
+      "uniqueItems": true
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "interval"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "required": [
+          "every_minutes"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "at"
+              ]
+            },
+            {
+              "required": [
+                "days_of_week"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "daily"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "required": [
+          "at"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "every_minutes"
+              ]
+            },
+            {
+              "required": [
+                "days_of_week"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "weekly"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "required": [
+          "at",
+          "days_of_week"
+        ],
+        "not": {
+          "required": [
+            "every_minutes"
+          ]
+        }
+      }
+    }
+  ]
+}

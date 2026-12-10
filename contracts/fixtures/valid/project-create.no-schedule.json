@@ -1,0 +1,21 @@
+{
+  "name": "Lab continuous scan",
+  "objective": "Continuous discovery of lab.aegis.test",
+  "targets": {
+    "domains": [
+      "lab.aegis.test"
+    ]
+  },
+  "policy": {
+    "network_profile": "lab",
+    "max_parallel_jobs": 4,
+    "max_duration_hours": 12,
+    "budget": {
+      "max_jobs": 20,
+      "idle_cycles_before_pause": 3
+    }
+  },
+  "schedule": null,
+  "on_expiry": "skip_new_runs",
+  "start_now": true
+}

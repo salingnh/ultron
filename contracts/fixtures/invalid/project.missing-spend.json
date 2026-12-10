@@ -1,0 +1,46 @@
+{
+  "project_id": "01934f6a-0000-7000-8000-00000000aa01",
+  "name": "Lab continuous scan",
+  "objective": "Continuous discovery of lab.aegis.test",
+  "status": "ACTIVE",
+  "target_version": 1,
+  "targets": {
+    "domains": [
+      "lab.aegis.test"
+    ]
+  },
+  "policy_version": 1,
+  "policy": {
+    "network_profile": "lab",
+    "max_parallel_jobs": 4,
+    "max_duration_hours": 12
+  },
+  "schedule_version": 1,
+  "schedule": {
+    "kind": "interval",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "every_minutes": 60
+  },
+  "on_expiry": "cancel_active",
+  "next_fire_at": "2026-12-10T07:00:00Z",
+  "open_campaign": null,
+  "latest_campaign": {
+    "campaign_id": "01934f6a-0000-7000-8000-00000000bb01",
+    "run_no": 1,
+    "name": "Lab continuous scan \u00b7 #1",
+    "status": "COMPLETED",
+    "status_reason": "objective_met",
+    "trigger": "schedule",
+    "scheduled_for": "2026-12-10T06:00:00Z",
+    "project_target_version": 1,
+    "verdict": "objective_met",
+    "created_at": "2026-12-10T06:00:00Z",
+    "started_at": "2026-12-10T06:00:02Z",
+    "ended_at": "2026-12-10T06:04:10Z"
+  },
+  "campaigns_total": 1,
+  "max_cost_per_day_usd": 6.0,
+  "max_tokens_per_day": 1200000,
+  "created_at": "2026-12-10T05:55:00Z",
+  "closed_at": null
+}

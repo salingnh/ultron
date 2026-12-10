@@ -1,0 +1,13 @@
+{
+  "name": "Bad expiry action",
+  "objective": "Invalid on_expiry",
+  "targets": {
+    "domains": ["lab.aegis.test"]
+  },
+  "policy": {
+    "network_profile": "lab",
+    "max_parallel_jobs": 4,
+    "max_duration_hours": 12
+  },
+  "on_expiry": "pause_forever"
+}

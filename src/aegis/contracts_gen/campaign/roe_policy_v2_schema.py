@@ -46,7 +46,7 @@ class Budget(BaseModel):
     )
     idle_cycles_before_pause: conint(ge=3, le=5) | None = Field(
         3,
-        description="Số chu kỳ liên tiếp không có bằng chứng mới hữu ích trước khi tạm dừng kèm lý do.",
+        description="Số chu kỳ liên tiếp không có bằng chứng mới hữu ích trước khi kết thúc chiến dịch (no_new_evidence).",
     )
 
 
@@ -57,6 +57,10 @@ class Authorization(BaseModel):
     owner: constr(min_length=1, max_length=200)
     reference: constr(min_length=3, max_length=300)
     date: date_aliased
+    valid_until: date_aliased | None = Field(
+        None,
+        description="Ngày hết hạn ủy quyền (YYYY-MM-DD, tùy chọn). Khi hết hạn, scheduler và Chạy ngay xử lý theo chính sách on_expiry của dự án.",
+    )
     authorized_suffixes: list[ids_v2_schema.DomainTarget] = Field(
         ..., max_length=100, min_length=1
     )
