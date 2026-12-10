@@ -13,7 +13,7 @@
 #                "OK", fails the job: a skipped harness is not evidence.
 #   * postgres - the README's clean chain on an empty database.
 #
-# Everything runs in rootless podman as the current user; passwords are generated per run.
+# Containers run in rootless podman; passwords are generated per run.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
@@ -87,13 +87,18 @@ log "postgres $(podman exec "$PG" psql -tAc 'SHOW server_version' -U aegis -d po
 
 PYTHON_VERSION=$(<"$REPO_ROOT/.python-version")
 log "python $PYTHON_VERSION environment (pinned image, throwaway temp dir)"
+RUNNER_UID=$(id -u)
+RUNNER_GID=$(id -g)
+log "venv bootstrap runner uid:gid=$RUNNER_UID:$RUNNER_GID"
 PY=$(ci_container pip)
 status=0
 output=$(podman run --rm --name "$PY" --label "$CI_SUITE_LABEL" --label "aegis.ci.run=$CI_RUN" \
-  --label "$CI_JOB_LABEL" -e PYTHON_VERSION="$PYTHON_VERSION" \
+  --label "$CI_JOB_LABEL" --userns=keep-id --user "$RUNNER_UID:$RUNNER_GID" \
+  --tmpfs /tmp:rw,mode=1777 -e HOME=/tmp -e PYTHON_VERSION="$PYTHON_VERSION" \
   -v "$VENV_DIR:/opt/venv" -v "$REPO_ROOT:/src:ro" -w /src --security-opt label=disable \
   "$AEGIS_PYTHON_IMAGE" sh -c '
     set -eu
+    echo "[ci] venv bootstrap container uid:gid=$(id -u):$(id -g)"
     echo "[ci] $(python3 -V 2>&1)"
     [ "$(python3 -V)" = "Python $PYTHON_VERSION" ] || {
       echo "[ci] the image does not run the Python of .python-version ($PYTHON_VERSION)"
@@ -102,12 +107,15 @@ output=$(podman run --rm --name "$PY" --label "$CI_SUITE_LABEL" --label "aegis.c
     python3 -m venv /opt/venv
     for requirement in "$@"; do
       echo "[ci] requirements: $requirement"
-      /opt/venv/bin/pip install --quiet --disable-pip-version-check --root-user-action=ignore \
+      /opt/venv/bin/pip install --quiet --disable-pip-version-check \
         -r "$requirement"
     done' sh "${REQUIREMENTS[@]}" 2>&1) || status=$?
 printf '%s\n' "$output" | sed 's/^/    /' >&2
 ((status == 0)) || die "installing the contract requirements failed (exit $status)"
 PY=
+unexpected_owner=$(find "$VENV_DIR" \( ! -uid "$RUNNER_UID" -o ! -gid "$RUNNER_GID" \) -print -quit)
+[[ -z $unexpected_owner ]] || die "venv entry is not owned by $RUNNER_UID:$RUNNER_GID: $unexpected_owner"
+log "host venv ownership verified (uid:gid=$RUNNER_UID:$RUNNER_GID)"
 
 python_run() { # prints the command output, returns its exit status
   local script=$1
