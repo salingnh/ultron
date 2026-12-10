@@ -1,0 +1,165 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aegis.io/contracts/campaign/platform-limits.v2.schema.json",
+  "title": "Giới hạn nền tảng v2",
+  "description": "Response của GET /api/v2/limits: các trần cố định backend đang cưỡng chế và luật ủy quyền mục tiêu, để UI hiển thị trước khi người vận hành gửi. Bên phát: M26 (đọc từ chính hằng số các module cưỡng chế). Bên nhận: UI.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "campaign_target_budget",
+    "agent_session",
+    "decision_context",
+    "target_authorization",
+    "coverage"
+  ],
+  "properties": {
+    "campaign_target_budget": {
+      "description": "Trần bề mặt đích của một chiến dịch; vượt một trong hai thì job bị từ chối và chiến dịch tự tạm dừng (campaign.status_limit).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_addresses",
+        "max_prefixes",
+        "ipv4_prefix_length",
+        "ipv6_prefix_length"
+      ],
+      "properties": {
+        "max_addresses": {
+          "description": "Địa chỉ đích phân biệt.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_prefixes": {
+          "description": "Prefix đích phân biệt.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "ipv4_prefix_length": {
+          "description": "Độ dài prefix dùng để đếm IPv4.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "ipv6_prefix_length": {
+          "description": "Độ dài prefix dùng để đếm IPv6.",
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "agent_session": {
+      "description": "Trần của một phiên agent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_steps"
+      ],
+      "properties": {
+        "max_steps": {
+          "description": "Số bước tối đa một phiên.",
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "decision_context": {
+      "description": "Trần dữ liệu một phiên được đọc; vượt trần surface/services ghi blocker CONTEXT_TRUNCATED và chiến dịch không được nhận đạt mục tiêu.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_observations",
+        "max_services",
+        "max_surface_assets",
+        "max_service_names"
+      ],
+      "properties": {
+        "max_observations": {
+          "description": "Observation trong cửa sổ gần nhất (vượt không tính là cắt).",
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_services": {
+          "description": "Dịch vụ mở trong inventory.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_surface_assets": {
+          "description": "Host asset trong surface map.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_service_names": {
+          "description": "Tên (vhost) được dò trên mỗi dịch vụ; tên vượt trần không được dò theo tên.",
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "target_authorization": {
+      "description": "Ủy quyền mục tiêu của profile internet.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_authorized_suffixes",
+        "rules"
+      ],
+      "properties": {
+        "max_authorized_suffixes": {
+          "description": "Số suffix tối đa trong authorization.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "rules": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/AuthorizationRule"
+          }
+        }
+      }
+    },
+    "coverage": {
+      "description": "Trần của read model coverage.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_limitations_per_job"
+      ],
+      "properties": {
+        "max_limitations_per_job": {
+          "description": "Số limitation tối đa trả về cho một job.",
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  },
+  "$defs": {
+    "AuthorizationRule": {
+      "description": "Một luật và nơi nó được áp.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rule",
+        "enforced_at"
+      ],
+      "properties": {
+        "rule": {
+          "$ref": "../common/error.v2.schema.json#/$defs/TargetAuthorizationRule"
+        },
+        "enforced_at": {
+          "description": "create: từ chối ngay khi tạo chiến dịch / nhận RoE; job: từ chối khi M05 ký job.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "create",
+              "job"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

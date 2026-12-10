@@ -51,6 +51,42 @@ class ServedModel(BaseModel):
     calls: conint(ge=1)
 
 
+class LimitBlockerCode(StrEnum):
+    CONTEXT_TRUNCATED = "CONTEXT_TRUNCATED"
+    STEP_LIMIT_REACHED = "STEP_LIMIT_REACHED"
+    INCREMENTAL_FINDINGS_FAILED = "INCREMENTAL_FINDINGS_FAILED"
+
+
+class ContextTruncation(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    assets_omitted: conint(ge=0) = Field(
+        ..., description="Host asset vượt trần surface map."
+    )
+    services_omitted: conint(ge=0) = Field(
+        ..., description="Dịch vụ mở vượt trần inventory."
+    )
+    assets_hidden: conint(ge=0) = Field(
+        ...,
+        description="Host asset còn việc nhưng bị loại khỏi prompt vì ngân sách ký tự.",
+    )
+    services_hidden: conint(ge=0) = Field(
+        ...,
+        description="Dịch vụ còn việc nhưng bị loại khỏi prompt vì ngân sách ký tự.",
+    )
+    surface_cap: conint(ge=1)
+    services_cap: conint(ge=1)
+
+
+class StepLimit(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    steps_used: conint(ge=0)
+    max_steps: conint(ge=1)
+
+
 class SessionStarted(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -165,10 +201,12 @@ class Blocker(BaseModel):
     entry_id: EntryId
     at: ids_v2_schema.Timestamp
     session_id: ids_v2_schema.Id | None = None
-    code: error_v2_schema.ErrorCode
+    code: error_v2_schema.ErrorCode | LimitBlockerCode
     context: constr(max_length=200) | None = Field(
         None, description="Nhãn ngữ cảnh của module đã ghi blocker, vd 'context graph'."
     )
+    truncation: ContextTruncation | None = None
+    step_limit: StepLimit | None = None
 
 
 class Budget(BaseModel):

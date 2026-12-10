@@ -29,6 +29,10 @@
     "status_reason": {
       "type": "string"
     },
+    "status_limit": {
+      "description": "Giới hạn nền tảng đã đưa chiến dịch vào trạng thái hiện tại. Chỉ có khi hệ thống đổi trạng thái vì giới hạn đó; vắng mặt với thao tác của người vận hành.",
+      "$ref": "#/$defs/StatusLimit"
+    },
     "policy_version": {
       "$ref": "../common/ids.v2.schema.json#/$defs/PolicyVersion"
     },
@@ -229,6 +233,41 @@
         "FAILED",
         "CANCELLED"
       ]
+    },
+    "StatusLimit": {
+      "description": "Mã giới hạn kèm số đo tại lúc vượt và trần áp dụng.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "addresses",
+        "max_addresses",
+        "prefixes",
+        "max_prefixes"
+      ],
+      "properties": {
+        "code": {
+          "const": "CAMPAIGN_ADDRESS_BUDGET"
+        },
+        "addresses": {
+          "description": "Số địa chỉ đích phân biệt chiến dịch sẽ chạm tới.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_addresses": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "prefixes": {
+          "description": "Số prefix phân biệt (/24 IPv4, /48 IPv6).",
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_prefixes": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
     }
   }
 }

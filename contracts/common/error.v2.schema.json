@@ -42,6 +42,10 @@
       "description": "JSON Pointer tới trường sai khi code=INPUT_INVALID.",
       "type": "string"
     },
+    "rule": {
+      "description": "Luật ủy quyền mục tiêu đã từ chối, khi code=POLICY_DENIED lúc tạo chiến dịch hoặc nhận RoE mới. UI dùng mã này để giải thích; `message` chỉ để đọc.",
+      "$ref": "#/$defs/TargetAuthorizationRule"
+    },
     "trace_id": {
       "type": "string",
       "pattern": "^[0-9a-f]{32}$"
@@ -79,6 +83,20 @@
         "REVIEW_QUARANTINE",
         "ESCALATE",
         "NONE"
+      ]
+    },
+    "TargetAuthorizationRule": {
+      "description": "Luật ủy quyền mục tiêu của profile internet. authorization_missing: RoE thiếu authorization. target_passive_only: tên/địa chỉ nằm ngoài authorized_suffixes và seed IP/CIDR. target_cname_outside_authorization: chuỗi CNAME ra ngoài suffix. target_cname_lookup_failed: không kiểm được chuỗi CNAME. wildcard_dns: zone trả lời nhãn ngẫu nhiên. target_wildcard_unknown: không kiểm được wildcard. target_unresolvable: tên không có địa chỉ. target_lookup_failed: không hỏi được resolver. Luật nào áp lúc tạo, luật nào lúc ký job: GET /api/v2/limits.",
+      "type": "string",
+      "enum": [
+        "authorization_missing",
+        "target_passive_only",
+        "target_cname_outside_authorization",
+        "target_cname_lookup_failed",
+        "wildcard_dns",
+        "target_wildcard_unknown",
+        "target_unresolvable",
+        "target_lookup_failed"
       ]
     }
   }

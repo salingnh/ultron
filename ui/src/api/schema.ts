@@ -16,7 +16,7 @@ export interface paths {
         put?: never;
         /**
          * Tạo chiến dịch kèm ảnh chụp RoE
-         * @description Với `network_profile: internet`, mọi seed domain phải nằm trong `authorization.authorized_suffixes` của RoE và qua cùng luật F3 mà M05 áp khi ký job (chuỗi CNAME không ra ngoài suffix, zone không có wildcard); seed `ip`/`cidr` tự ủy quyền phạm vi của nó. Vi phạm → 403 `POLICY_DENIED`, không ghi campaign nào. Profile `lab` không bị kiểm tra.
+         * @description Với `network_profile: internet`, mọi seed domain phải nằm trong `authorization.authorized_suffixes` của RoE và qua cùng luật F3 mà M05 áp khi ký job (chuỗi CNAME không ra ngoài suffix, zone không có wildcard); seed `ip`/`cidr` tự ủy quyền phạm vi của nó. Vi phạm → 403 `POLICY_DENIED` kèm mã luật ở `rule` (danh sách luật: GET /limits), không ghi campaign nào. Profile `lab` không bị kiểm tra.
          */
         post: operations["createCampaign"];
         delete?: never;
@@ -545,6 +545,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Trần cố định backend đang cưỡng chế và luật ủy quyền mục tiêu
+         * @description Read model chỉ đọc, giá trị lấy từ chính hằng số các module cưỡng chế; UI không hard-code. Trần theo chiến dịch (RoE, ngân sách) nằm ở GET /campaigns/{campaign_id}; giá trị M05 ký cho từng job ở `effective_limits` của job.
+         */
+        get: operations["getPlatformLimits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/reports/snapshot": {
         parameters: {
             query?: never;
@@ -622,6 +642,17 @@ export interface components {
         CampaignStatus: "CREATED" | "RUNNING" | "WAITING" | "PAUSED" | "COMPLETED" | "FAILED" | "CANCELLED";
         /** @description UUIDv7 dạng chuỗi chữ thường (sắp theo thời gian, sinh ở phía dịch vụ). */
         Id: string;
+        /** @description Mã giới hạn kèm số đo tại lúc vượt và trần áp dụng. */
+        StatusLimit: {
+            /** @constant */
+            code: "CAMPAIGN_ADDRESS_BUDGET";
+            /** @description Số địa chỉ đích phân biệt chiến dịch sẽ chạm tới. */
+            addresses: number;
+            max_addresses: number;
+            /** @description Số prefix phân biệt (/24 IPv4, /48 IPv6). */
+            prefixes: number;
+            max_prefixes: number;
+        };
         /** @description Bản chụp RoE bất biến. Tăng toàn cục, không tái sử dụng. */
         PolicyVersion: string;
         /** @description Capability cấp nghiệp vụ: <nhóm>.<động_từ_danh_từ>, vd dns.enumerate_subdomains. */
@@ -720,6 +751,8 @@ export interface components {
             objective?: string;
             status: components["schemas"]["CampaignStatus"];
             status_reason?: string;
+            /** @description Giới hạn nền tảng đã đưa chiến dịch vào trạng thái hiện tại. Chỉ có khi hệ thống đổi trạng thái vì giới hạn đó; vắng mặt với thao tác của người vận hành. */
+            status_limit?: components["schemas"]["StatusLimit"];
             policy_version: components["schemas"]["PolicyVersion"];
             /** @description Bản chụp tập mục tiêu đầu vào (không phải allowlist). */
             scope_id: components["schemas"]["Id"];
@@ -779,6 +812,17 @@ export interface components {
                  * @enum {string}
                  */
                 CampaignStatus: "CREATED" | "RUNNING" | "WAITING" | "PAUSED" | "COMPLETED" | "FAILED" | "CANCELLED";
+                /** @description Mã giới hạn kèm số đo tại lúc vượt và trần áp dụng. */
+                StatusLimit: {
+                    /** @constant */
+                    code: "CAMPAIGN_ADDRESS_BUDGET";
+                    /** @description Số địa chỉ đích phân biệt chiến dịch sẽ chạm tới. */
+                    addresses: number;
+                    max_addresses: number;
+                    /** @description Số prefix phân biệt (/24 IPv4, /48 IPv6). */
+                    prefixes: number;
+                    max_prefixes: number;
+                };
             };
         };
         /** @enum {string} */
@@ -788,6 +832,11 @@ export interface components {
          * @enum {string}
          */
         NextAction: "RETRY" | "RETRY_LATER" | "FIX_INPUT" | "WAIT_WINDOW" | "CHECK_PROVIDER" | "REVIEW_QUARANTINE" | "ESCALATE" | "NONE";
+        /**
+         * @description Luật ủy quyền mục tiêu của profile internet. authorization_missing: RoE thiếu authorization. target_passive_only: tên/địa chỉ nằm ngoài authorized_suffixes và seed IP/CIDR. target_cname_outside_authorization: chuỗi CNAME ra ngoài suffix. target_cname_lookup_failed: không kiểm được chuỗi CNAME. wildcard_dns: zone trả lời nhãn ngẫu nhiên. target_wildcard_unknown: không kiểm được wildcard. target_unresolvable: tên không có địa chỉ. target_lookup_failed: không hỏi được resolver. Luật nào áp lúc tạo, luật nào lúc ký job: GET /api/v2/limits.
+         * @enum {string}
+         */
+        TargetAuthorizationRule: "authorization_missing" | "target_passive_only" | "target_cname_outside_authorization" | "target_cname_lookup_failed" | "wildcard_dns" | "target_wildcard_unknown" | "target_unresolvable" | "target_lookup_failed";
         /**
          * Lỗi chuẩn v2
          * @description Lỗi chung cho REST, ResultEnvelope, MCP và job completion. Mã/next_action lấy từ schema này, không khai báo danh sách thứ hai trong tài liệu. Không chuyển FAILED thành SUCCEEDED. IDEMPOTENCY_CONFLICT = cùng khóa idempotent (dedup_key/Idempotency-Key) nhưng nội dung khác: trả 409, không ghi đè kết quả đã commit.
@@ -804,6 +853,8 @@ export interface components {
             retryable?: boolean;
             /** @description JSON Pointer tới trường sai khi code=INPUT_INVALID. */
             field?: string;
+            /** @description Luật ủy quyền mục tiêu đã từ chối, khi code=POLICY_DENIED lúc tạo chiến dịch hoặc nhận RoE mới. UI dùng mã này để giải thích; `message` chỉ để đọc. */
+            rule?: components["schemas"]["TargetAuthorizationRule"];
             trace_id?: string;
             $defs: {
                 /** @enum {string} */
@@ -813,6 +864,11 @@ export interface components {
                  * @enum {string}
                  */
                 NextAction: "RETRY" | "RETRY_LATER" | "FIX_INPUT" | "WAIT_WINDOW" | "CHECK_PROVIDER" | "REVIEW_QUARANTINE" | "ESCALATE" | "NONE";
+                /**
+                 * @description Luật ủy quyền mục tiêu của profile internet. authorization_missing: RoE thiếu authorization. target_passive_only: tên/địa chỉ nằm ngoài authorized_suffixes và seed IP/CIDR. target_cname_outside_authorization: chuỗi CNAME ra ngoài suffix. target_cname_lookup_failed: không kiểm được chuỗi CNAME. wildcard_dns: zone trả lời nhãn ngẫu nhiên. target_wildcard_unknown: không kiểm được wildcard. target_unresolvable: tên không có địa chỉ. target_lookup_failed: không hỏi được resolver. Luật nào áp lúc tạo, luật nào lúc ký job: GET /api/v2/limits.
+                 * @enum {string}
+                 */
+                TargetAuthorizationRule: "authorization_missing" | "target_passive_only" | "target_cname_outside_authorization" | "target_cname_lookup_failed" | "wildcard_dns" | "target_wildcard_unknown" | "target_unresolvable" | "target_lookup_failed";
             };
         };
         /**
@@ -1194,17 +1250,42 @@ export interface components {
             session_id?: components["schemas"]["Id"];
             cycle?: number;
         };
-        /** @description Một đường bị chặn mà phiên ghi lại (campaign_ledger `blocker`), vd graph M23 không đọc được và context lấy từ hàng M27. Chỉ mã lỗi chuẩn và nhãn ngữ cảnh của module, không có văn bản do model sinh. */
+        /**
+         * @description CONTEXT_TRUNCATED: context quyết định bị cắt (kèm `truncation`). STEP_LIMIT_REACHED: phiên dừng vì hết số bước (kèm `step_limit`). INCREMENTAL_FINDINGS_FAILED: M02 không dựng được finding giữa chiến dịch.
+         * @enum {string}
+         */
+        LimitBlockerCode: "CONTEXT_TRUNCATED" | "STEP_LIMIT_REACHED" | "INCREMENTAL_FINDINGS_FAILED";
+        /** @description Số mục phiên không nhìn thấy và trần đã áp. */
+        ContextTruncation: {
+            /** @description Host asset vượt trần surface map. */
+            assets_omitted: number;
+            /** @description Dịch vụ mở vượt trần inventory. */
+            services_omitted: number;
+            /** @description Host asset còn việc nhưng bị loại khỏi prompt vì ngân sách ký tự. */
+            assets_hidden: number;
+            /** @description Dịch vụ còn việc nhưng bị loại khỏi prompt vì ngân sách ký tự. */
+            services_hidden: number;
+            surface_cap: number;
+            services_cap: number;
+        };
+        /** @description Số bước phiên đã dùng và trần của phiên. */
+        StepLimit: {
+            steps_used: number;
+            max_steps: number;
+        };
+        /** @description Một đường bị chặn mà phiên hoặc M02 ghi lại (campaign_ledger `blocker`), vd graph M23 không đọc được, context bị cắt vì trần nền tảng, phiên hết số bước, hoặc dựng finding giữa chiến dịch lỗi. Chỉ mã và số đo, không có văn bản do model sinh. */
         Blocker: {
             /** @constant */
             kind: "blocker";
             entry_id: components["schemas"]["EntryId"];
             at: components["schemas"]["Timestamp"];
             session_id?: components["schemas"]["Id"];
-            code: components["schemas"]["ErrorCode"];
+            code: components["schemas"]["ErrorCode"] | components["schemas"]["LimitBlockerCode"];
             /** @description Nhãn ngữ cảnh của module đã ghi blocker, vd 'context graph'. */
             context?: string;
-        };
+            truncation?: components["schemas"]["ContextTruncation"];
+            step_limit?: components["schemas"]["StepLimit"];
+        } & (unknown & unknown);
         /** @description Ảnh chụp ngân sách sau một phiên (campaign_ledger `budget`): đã dùng bao nhiêu và còn lại bao nhiêu. Trần không đặt thì trường còn lại vắng mặt (không gửi null, không gửi 0). */
         Budget: {
             /** @constant */
@@ -1315,17 +1396,19 @@ export interface components {
                     session_id?: components["schemas"]["Id"];
                     cycle?: number;
                 };
-                /** @description Một đường bị chặn mà phiên ghi lại (campaign_ledger `blocker`), vd graph M23 không đọc được và context lấy từ hàng M27. Chỉ mã lỗi chuẩn và nhãn ngữ cảnh của module, không có văn bản do model sinh. */
+                /** @description Một đường bị chặn mà phiên hoặc M02 ghi lại (campaign_ledger `blocker`), vd graph M23 không đọc được, context bị cắt vì trần nền tảng, phiên hết số bước, hoặc dựng finding giữa chiến dịch lỗi. Chỉ mã và số đo, không có văn bản do model sinh. */
                 Blocker: {
                     /** @constant */
                     kind: "blocker";
                     entry_id: components["schemas"]["EntryId"];
                     at: components["schemas"]["Timestamp"];
                     session_id?: components["schemas"]["Id"];
-                    code: components["schemas"]["ErrorCode"];
+                    code: components["schemas"]["ErrorCode"] | components["schemas"]["LimitBlockerCode"];
                     /** @description Nhãn ngữ cảnh của module đã ghi blocker, vd 'context graph'. */
                     context?: string;
-                };
+                    truncation?: components["schemas"]["ContextTruncation"];
+                    step_limit?: components["schemas"]["StepLimit"];
+                } & (unknown & unknown);
                 /** @description Ảnh chụp ngân sách sau một phiên (campaign_ledger `budget`): đã dùng bao nhiêu và còn lại bao nhiêu. Trần không đặt thì trường còn lại vắng mặt (không gửi null, không gửi 0). */
                 Budget: {
                     /** @constant */
@@ -1347,10 +1430,61 @@ export interface components {
                     endpoint: string;
                     calls: number;
                 };
+                /**
+                 * @description CONTEXT_TRUNCATED: context quyết định bị cắt (kèm `truncation`). STEP_LIMIT_REACHED: phiên dừng vì hết số bước (kèm `step_limit`). INCREMENTAL_FINDINGS_FAILED: M02 không dựng được finding giữa chiến dịch.
+                 * @enum {string}
+                 */
+                LimitBlockerCode: "CONTEXT_TRUNCATED" | "STEP_LIMIT_REACHED" | "INCREMENTAL_FINDINGS_FAILED";
+                /** @description Số mục phiên không nhìn thấy và trần đã áp. */
+                ContextTruncation: {
+                    /** @description Host asset vượt trần surface map. */
+                    assets_omitted: number;
+                    /** @description Dịch vụ mở vượt trần inventory. */
+                    services_omitted: number;
+                    /** @description Host asset còn việc nhưng bị loại khỏi prompt vì ngân sách ký tự. */
+                    assets_hidden: number;
+                    /** @description Dịch vụ còn việc nhưng bị loại khỏi prompt vì ngân sách ký tự. */
+                    services_hidden: number;
+                    surface_cap: number;
+                    services_cap: number;
+                };
+                /** @description Số bước phiên đã dùng và trần của phiên. */
+                StepLimit: {
+                    steps_used: number;
+                    max_steps: number;
+                };
             };
         } & (unknown & unknown);
+        /** @description Đích mạng mà giới hạn nói tới, do M06 ghi từ chính audit của broker / task đã ký; không tách từ `message`. Vắng mặt khi giới hạn không nói về một đích duy nhất, hoặc kết quả được ghi trước khi có trường này. */
+        LimitationDestination: {
+            /** @description Tên hoặc địa chỉ tool đã yêu cầu. */
+            host: string;
+            /** @description Địa chỉ IP thực sự được dial (đã pin), khi broker biết. */
+            address?: string;
+            /** @description Cổng bị ảnh hưởng, tăng dần; cắt ở 100 phần tử. */
+            ports: number[];
+            /** @description Tổng số cổng bị ảnh hưởng; lớn hơn độ dài `ports` nghĩa là danh sách đã bị cắt. */
+            ports_total: number;
+            /** @description Mã quyết định của broker (vd RATE_LIMITED, CONCURRENCY_LIMITED, EGRESS_DISABLED, DENY_PRIVATE); chỉ có khi broker đã từ chối. */
+            reason?: string;
+        };
+        /** @description Một giới hạn coverage: mã ổn định, câu giải thích, asset liên quan và (khi giới hạn nói về một đích mạng) đích đó ở dạng có cấu trúc. */
+        Limitation: {
+            code: string;
+            message: string;
+            subjects?: components["schemas"]["CanonicalKey"][];
+            destination?: components["schemas"]["LimitationDestination"];
+        };
+        /** @description `coverage.limitations` của envelope đã nhận, theo thứ tự envelope. `items` bị cắt ở 50; khi đó `truncated` là true và `total` là tổng thật. */
+        CoverageLimitations: {
+            /** @description Số limitation trong envelope. */
+            total: number;
+            /** @description true khi `items` không chứa đủ `total` phần tử. */
+            truncated: boolean;
+            items: components["schemas"]["Limitation"][];
+        };
         Sha256: string;
-        /** @description Bản sao kết quả M27 đã nhận cho envelope hiện tại của job. Không có trường tự do: mọi giá trị là số đếm hoặc cờ coverage của envelope. */
+        /** @description Bản sao kết quả M27 đã nhận cho envelope hiện tại của job: số đếm, cờ coverage và các limitation đúng như envelope ghi. */
         ResultSummary: {
             /** @description Số fact đã nhận theo predicate. Một giá trị `string_list` đếm từng phần tử; giá trị khác đếm 1. Bản ghi trùng G7 và bản ghi bị cách ly không được đếm. */
             counts: {
@@ -1360,14 +1494,20 @@ export interface components {
             new_assets: {
                 [key: string]: number;
             };
-            /** @description Kết luận coverage của envelope: complete + số mục limitations. */
+            /** @description Kết luận coverage của envelope: complete + danh sách limitations (có chặn trên). */
             coverage: {
                 complete: boolean;
-                /** @description Số mục `coverage.limitations` của envelope. */
-                limitations: number;
+                limitations: components["schemas"]["CoverageLimitations"];
             };
             /** @description Số bản ghi của envelope bị cổng G1-G7 cách ly (độ dài receipt.quarantined). */
             quarantined: number;
+        };
+        /** @description Chỉ có trường mà capability của job thực sự nhận; vắng mặt = tool không có tham số đó trong input đã ký. */
+        EffectiveLimits: {
+            /** @description Số request mỗi giây tool được phép. */
+            rate_limit?: number;
+            /** @description Số kết nối/truy vấn song song tool được phép. */
+            concurrency?: number;
         };
         SemVer: string;
         /**
@@ -1411,6 +1551,8 @@ export interface components {
             envelope_event_id?: components["schemas"]["Id"];
             /** @description Tổng kết những gì envelope hiện tại của job đã được M27 nhận (item 128): số fact theo predicate, số tài sản tạo lần đầu theo kind, coverage và số bản ghi bị cách ly. Chỉ có khi job có envelope được nhận và `scan_job.envelope_event_id` đang trỏ tới nó; vắng mặt nghĩa là chưa có kết quả, không phải kết quả rỗng. */
             result_summary?: components["schemas"]["ResultSummary"];
+            /** @description Giá trị M05 đã ký vào input của tool cho job này (approved_task.input), sau khi áp trần RoE và manifest. */
+            effective_limits?: components["schemas"]["EffectiveLimits"];
             evidence_ids?: components["schemas"]["Id"][];
             error?: components["schemas"]["error.v2.schema"];
             /**
@@ -1445,7 +1587,7 @@ export interface components {
                     blocking_job_ids?: components["schemas"]["Id"][];
                     since: components["schemas"]["Timestamp"];
                 };
-                /** @description Bản sao kết quả M27 đã nhận cho envelope hiện tại của job. Không có trường tự do: mọi giá trị là số đếm hoặc cờ coverage của envelope. */
+                /** @description Bản sao kết quả M27 đã nhận cho envelope hiện tại của job: số đếm, cờ coverage và các limitation đúng như envelope ghi. */
                 ResultSummary: {
                     /** @description Số fact đã nhận theo predicate. Một giá trị `string_list` đếm từng phần tử; giá trị khác đếm 1. Bản ghi trùng G7 và bản ghi bị cách ly không được đếm. */
                     counts: {
@@ -1455,14 +1597,28 @@ export interface components {
                     new_assets: {
                         [key: string]: number;
                     };
-                    /** @description Kết luận coverage của envelope: complete + số mục limitations. */
+                    /** @description Kết luận coverage của envelope: complete + danh sách limitations (có chặn trên). */
                     coverage: {
                         complete: boolean;
-                        /** @description Số mục `coverage.limitations` của envelope. */
-                        limitations: number;
+                        limitations: components["schemas"]["CoverageLimitations"];
                     };
                     /** @description Số bản ghi của envelope bị cổng G1-G7 cách ly (độ dài receipt.quarantined). */
                     quarantined: number;
+                };
+                /** @description `coverage.limitations` của envelope đã nhận, theo thứ tự envelope. `items` bị cắt ở 50; khi đó `truncated` là true và `total` là tổng thật. */
+                CoverageLimitations: {
+                    /** @description Số limitation trong envelope. */
+                    total: number;
+                    /** @description true khi `items` không chứa đủ `total` phần tử. */
+                    truncated: boolean;
+                    items: components["schemas"]["Limitation"][];
+                };
+                /** @description Chỉ có trường mà capability của job thực sự nhận; vắng mặt = tool không có tham số đó trong input đã ký. */
+                EffectiveLimits: {
+                    /** @description Số request mỗi giây tool được phép. */
+                    rate_limit?: number;
+                    /** @description Số kết nối/truy vấn song song tool được phép. */
+                    concurrency?: number;
                 };
             };
         } & (unknown & unknown & unknown);
@@ -1629,11 +1785,7 @@ export interface components {
                 /** @description false nếu job dừng giữa chừng; khi đó không ghi seen=false. */
                 complete?: boolean;
                 /** @description Những giới hạn khiến coverage không đầy đủ: job dừng giữa chừng, egress bị chặn hoặc quá hạn chờ do trần RoE. Mỗi phần tử nêu mã ổn định và chi tiết; `complete` phải là false khi mảng này không rỗng. Cổng scan không được coi một cổng bị chặn/quá hạn là 'đóng'. */
-                limitations?: {
-                    code: string;
-                    message: string;
-                    subjects?: components["schemas"]["CanonicalKey"][];
-                }[];
+                limitations?: components["schemas"]["Limitation"][];
             };
             results: {
                 assets: components["schemas"]["$defs-Asset"][];
@@ -1750,6 +1902,26 @@ export interface components {
                     classification: components["schemas"]["Classification"];
                     /** @enum {string} */
                     kind?: "raw_output" | "http_exchange" | "screenshot" | "sbom" | "artifact" | "log_excerpt" | "other";
+                };
+                /** @description Một giới hạn coverage: mã ổn định, câu giải thích, asset liên quan và (khi giới hạn nói về một đích mạng) đích đó ở dạng có cấu trúc. */
+                Limitation: {
+                    code: string;
+                    message: string;
+                    subjects?: components["schemas"]["CanonicalKey"][];
+                    destination?: components["schemas"]["LimitationDestination"];
+                };
+                /** @description Đích mạng mà giới hạn nói tới, do M06 ghi từ chính audit của broker / task đã ký; không tách từ `message`. Vắng mặt khi giới hạn không nói về một đích duy nhất, hoặc kết quả được ghi trước khi có trường này. */
+                LimitationDestination: {
+                    /** @description Tên hoặc địa chỉ tool đã yêu cầu. */
+                    host: string;
+                    /** @description Địa chỉ IP thực sự được dial (đã pin), khi broker biết. */
+                    address?: string;
+                    /** @description Cổng bị ảnh hưởng, tăng dần; cắt ở 100 phần tử. */
+                    ports: number[];
+                    /** @description Tổng số cổng bị ảnh hưởng; lớn hơn độ dài `ports` nghĩa là danh sách đã bị cắt. */
+                    ports_total: number;
+                    /** @description Mã quyết định của broker (vd RATE_LIMITED, CONCURRENCY_LIMITED, EGRESS_DISABLED, DENY_PRIVATE); chỉ có khi broker đã từ chối. */
+                    reason?: string;
                 };
             };
         };
@@ -2194,6 +2366,64 @@ export interface components {
             check_id: "cve-2021-41773-traversal" | "config.tls.certificate" | "config.tls.protocol" | "config.http.version-header" | "config.http.directory-listing";
             /** @description transition_seq hiện tại của finding mà người gọi đã thấy; lệch là 409 INPUT_INVALID (field=/expected_seq), không ghi gì. */
             expected_seq: number;
+        };
+        /** @description Một luật và nơi nó được áp. */
+        AuthorizationRule: {
+            rule: components["schemas"]["TargetAuthorizationRule"];
+            /** @description create: từ chối ngay khi tạo chiến dịch / nhận RoE; job: từ chối khi M05 ký job. */
+            enforced_at: ("create" | "job")[];
+        };
+        /**
+         * Giới hạn nền tảng v2
+         * @description Response của GET /api/v2/limits: các trần cố định backend đang cưỡng chế và luật ủy quyền mục tiêu, để UI hiển thị trước khi người vận hành gửi. Bên phát: M26 (đọc từ chính hằng số các module cưỡng chế). Bên nhận: UI.
+         */
+        "platform-limits.v2.schema": {
+            /** @description Trần bề mặt đích của một chiến dịch; vượt một trong hai thì job bị từ chối và chiến dịch tự tạm dừng (campaign.status_limit). */
+            campaign_target_budget: {
+                /** @description Địa chỉ đích phân biệt. */
+                max_addresses: number;
+                /** @description Prefix đích phân biệt. */
+                max_prefixes: number;
+                /** @description Độ dài prefix dùng để đếm IPv4. */
+                ipv4_prefix_length: number;
+                /** @description Độ dài prefix dùng để đếm IPv6. */
+                ipv6_prefix_length: number;
+            };
+            /** @description Trần của một phiên agent. */
+            agent_session: {
+                /** @description Số bước tối đa một phiên. */
+                max_steps: number;
+            };
+            /** @description Trần dữ liệu một phiên được đọc; vượt trần surface/services ghi blocker CONTEXT_TRUNCATED và chiến dịch không được nhận đạt mục tiêu. */
+            decision_context: {
+                /** @description Observation trong cửa sổ gần nhất (vượt không tính là cắt). */
+                max_observations: number;
+                /** @description Dịch vụ mở trong inventory. */
+                max_services: number;
+                /** @description Host asset trong surface map. */
+                max_surface_assets: number;
+                /** @description Tên (vhost) được dò trên mỗi dịch vụ; tên vượt trần không được dò theo tên. */
+                max_service_names: number;
+            };
+            /** @description Ủy quyền mục tiêu của profile internet. */
+            target_authorization: {
+                /** @description Số suffix tối đa trong authorization. */
+                max_authorized_suffixes: number;
+                rules: components["schemas"]["AuthorizationRule"][];
+            };
+            /** @description Trần của read model coverage. */
+            coverage: {
+                /** @description Số limitation tối đa trả về cho một job. */
+                max_limitations_per_job: number;
+            };
+            $defs: {
+                /** @description Một luật và nơi nó được áp. */
+                AuthorizationRule: {
+                    rule: components["schemas"]["TargetAuthorizationRule"];
+                    /** @description create: từ chối ngay khi tạo chiến dịch / nhận RoE; job: từ chối khi M05 ký job. */
+                    enforced_at: ("create" | "job")[];
+                };
+            };
         };
     };
     responses: {
@@ -3181,6 +3411,27 @@ export interface operations {
                             error: string | null;
                         } | null;
                     };
+                };
+            };
+            401: components["responses"]["Error"];
+        };
+    };
+    getPlatformLimits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["platform-limits.v2.schema"];
                 };
             };
             401: components["responses"]["Error"];

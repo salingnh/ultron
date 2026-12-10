@@ -62,7 +62,7 @@ paths:
       description: 'Với `network_profile: internet`, mọi seed domain phải nằm trong `authorization.authorized_suffixes`
         của RoE và qua cùng luật F3 mà M05 áp khi ký job (chuỗi CNAME không ra ngoài suffix,
         zone không có wildcard); seed `ip`/`cidr` tự ủy quyền phạm vi của nó. Vi phạm → 403
-        `POLICY_DENIED`, không ghi campaign nào. Profile `lab` không bị kiểm tra.'
+        `POLICY_DENIED` kèm mã luật ở `rule` (danh sách luật: GET /limits), không ghi campaign nào. Profile `lab` không bị kiểm tra.'
       security:
       - operatorToken: []
       parameters:
@@ -1457,6 +1457,28 @@ paths:
                         type:
                         - string
                         - 'null'
+        '401':
+          $ref: '#/components/responses/Error'
+  /limits:
+    get:
+      tags:
+      - campaigns
+      operationId: getPlatformLimits
+      x-aegis-status: deferred
+      x-aegis-reason: Hình dạng đã chốt (contract trước); backend phục vụ ở PR kế tiếp của item 265.
+      summary: Trần cố định backend đang cưỡng chế và luật ủy quyền mục tiêu
+      description: Read model chỉ đọc, giá trị lấy từ chính hằng số các module cưỡng chế; UI không
+        hard-code. Trần theo chiến dịch (RoE, ngân sách) nằm ở GET /campaigns/{campaign_id}; giá trị
+        M05 ký cho từng job ở `effective_limits` của job.
+      security:
+      - operatorToken: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: ../campaign/platform-limits.v2.schema.json
         '401':
           $ref: '#/components/responses/Error'
   /reports/snapshot:

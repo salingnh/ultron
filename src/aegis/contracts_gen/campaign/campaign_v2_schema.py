@@ -2,6 +2,7 @@
 #   filename:  campaign/campaign.v2.schema.json
 
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, confloat, conint
 
@@ -87,6 +88,21 @@ class CampaignStatus(StrEnum):
     CANCELLED = "CANCELLED"
 
 
+class StatusLimit(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    code: Literal["CAMPAIGN_ADDRESS_BUDGET"]
+    addresses: conint(ge=0) = Field(
+        ..., description="Số địa chỉ đích phân biệt chiến dịch sẽ chạm tới."
+    )
+    max_addresses: conint(ge=1)
+    prefixes: conint(ge=0) = Field(
+        ..., description="Số prefix phân biệt (/24 IPv4, /48 IPv6)."
+    )
+    max_prefixes: conint(ge=1)
+
+
 class Campaign(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -96,6 +112,10 @@ class Campaign(BaseModel):
     objective: str | None = None
     status: CampaignStatus
     status_reason: str | None = None
+    status_limit: StatusLimit | None = Field(
+        None,
+        description="Giới hạn nền tảng đã đưa chiến dịch vào trạng thái hiện tại. Chỉ có khi hệ thống đổi trạng thái vì giới hạn đó; vắng mặt với thao tác của người vận hành.",
+    )
     policy_version: ids_v2_schema.PolicyVersion
     scope_id: ids_v2_schema.Id = Field(
         ..., description="Bản chụp tập mục tiêu đầu vào (không phải allowlist)."

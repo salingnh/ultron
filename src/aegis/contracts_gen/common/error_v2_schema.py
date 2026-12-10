@@ -34,6 +34,17 @@ class NextAction(StrEnum):
     NONE = "NONE"
 
 
+class TargetAuthorizationRule(StrEnum):
+    authorization_missing = "authorization_missing"
+    target_passive_only = "target_passive_only"
+    target_cname_outside_authorization = "target_cname_outside_authorization"
+    target_cname_lookup_failed = "target_cname_lookup_failed"
+    wildcard_dns = "wildcard_dns"
+    target_wildcard_unknown = "target_wildcard_unknown"
+    target_unresolvable = "target_unresolvable"
+    target_lookup_failed = "target_lookup_failed"
+
+
 class Error(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -52,5 +63,9 @@ class Error(BaseModel):
     retryable: bool | None = None
     field: str | None = Field(
         None, description="JSON Pointer tới trường sai khi code=INPUT_INVALID."
+    )
+    rule: TargetAuthorizationRule | None = Field(
+        None,
+        description="Luật ủy quyền mục tiêu đã từ chối, khi code=POLICY_DENIED lúc tạo chiến dịch hoặc nhận RoE mới. UI dùng mã này để giải thích; `message` chỉ để đọc.",
     )
     trace_id: constr(pattern=r"^[0-9a-f]{32}$") | None = None

@@ -33,7 +33,11 @@
     },
     "coverage": {
       "complete": true,
-      "limitations": 0
+      "limitations": {
+        "total": 0,
+        "truncated": false,
+        "items": []
+      }
     },
     "quarantined": 0
   },

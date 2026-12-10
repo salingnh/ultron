@@ -3,9 +3,10 @@
 
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field, conint, constr
+from pydantic import BaseModel, ConfigDict, Field, PositiveFloat, conint, constr
 
 from ..common import error_v2_schema, ids_v2_schema
+from ..ingestion import result_envelope_v2_schema
 
 
 class JobStatus(StrEnum):
@@ -30,37 +31,15 @@ class Code(StrEnum):
     MANUAL_HOLD = "MANUAL_HOLD"
 
 
-class Coverage(BaseModel):
+class EffectiveLimits(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    complete: bool
-    limitations: conint(ge=0) = Field(
-        ..., description="Số mục `coverage.limitations` của envelope."
+    rate_limit: PositiveFloat | None = Field(
+        None, description="Số request mỗi giây tool được phép."
     )
-
-
-class ResultSummary(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    counts: dict[
-        constr(pattern=r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$"), conint(ge=0)
-    ] = Field(
-        ...,
-        description="Số fact đã nhận theo predicate. Một giá trị `string_list` đếm từng phần tử; giá trị khác đếm 1. Bản ghi trùng G7 và bản ghi bị cách ly không được đếm.",
-    )
-    new_assets: dict[ids_v2_schema.AssetKind, conint(ge=0)] = Field(
-        ...,
-        description="Số tài sản envelope này tạo lần đầu (asset.first_job_id = job), theo kind.",
-    )
-    coverage: Coverage = Field(
-        ...,
-        description="Kết luận coverage của envelope: complete + số mục limitations.",
-    )
-    quarantined: conint(ge=0) = Field(
-        ...,
-        description="Số bản ghi của envelope bị cổng G1-G7 cách ly (độ dài receipt.quarantined).",
+    concurrency: conint(ge=1) | None = Field(
+        None, description="Số kết nối/truy vấn song song tool được phép."
     )
 
 
@@ -88,6 +67,49 @@ class WaitReason(BaseModel):
         max_length=100,
     )
     since: ids_v2_schema.Timestamp
+
+
+class CoverageLimitations(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    total: conint(ge=0) = Field(..., description="Số limitation trong envelope.")
+    truncated: bool = Field(
+        ..., description="true khi `items` không chứa đủ `total` phần tử."
+    )
+    items: list[result_envelope_v2_schema.Limitation] = Field(..., max_length=50)
+
+
+class Coverage(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    complete: bool
+    limitations: CoverageLimitations
+
+
+class ResultSummary(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    counts: dict[
+        constr(pattern=r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$"), conint(ge=0)
+    ] = Field(
+        ...,
+        description="Số fact đã nhận theo predicate. Một giá trị `string_list` đếm từng phần tử; giá trị khác đếm 1. Bản ghi trùng G7 và bản ghi bị cách ly không được đếm.",
+    )
+    new_assets: dict[ids_v2_schema.AssetKind, conint(ge=0)] = Field(
+        ...,
+        description="Số tài sản envelope này tạo lần đầu (asset.first_job_id = job), theo kind.",
+    )
+    coverage: Coverage = Field(
+        ...,
+        description="Kết luận coverage của envelope: complete + danh sách limitations (có chặn trên).",
+    )
+    quarantined: conint(ge=0) = Field(
+        ...,
+        description="Số bản ghi của envelope bị cổng G1-G7 cách ly (độ dài receipt.quarantined).",
+    )
 
 
 class Job(BaseModel):
@@ -136,6 +158,10 @@ class Job(BaseModel):
     result_summary: ResultSummary | None = Field(
         None,
         description="Tổng kết những gì envelope hiện tại của job đã được M27 nhận (item 128): số fact theo predicate, số tài sản tạo lần đầu theo kind, coverage và số bản ghi bị cách ly. Chỉ có khi job có envelope được nhận và `scan_job.envelope_event_id` đang trỏ tới nó; vắng mặt nghĩa là chưa có kết quả, không phải kết quả rỗng.",
+    )
+    effective_limits: EffectiveLimits | None = Field(
+        None,
+        description="Giá trị M05 đã ký vào input của tool cho job này (approved_task.input), sau khi áp trần RoE và manifest.",
     )
     evidence_ids: list[ids_v2_schema.Id] | None = None
     error: error_v2_schema.Error | None = None

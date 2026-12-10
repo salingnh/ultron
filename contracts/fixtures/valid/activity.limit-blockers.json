@@ -1,0 +1,39 @@
+{
+  "items": [
+    {
+      "kind": "blocker",
+      "entry_id": "ledger:3",
+      "at": "2026-11-15T03:00:00Z",
+      "code": "STEP_LIMIT_REACHED",
+      "session_id": "01934f6a-0000-7000-8000-0000000000c1",
+      "step_limit": {
+        "steps_used": 30,
+        "max_steps": 30
+      }
+    },
+    {
+      "kind": "blocker",
+      "entry_id": "ledger:2",
+      "at": "2026-11-15T03:00:00Z",
+      "code": "CONTEXT_TRUNCATED",
+      "session_id": "01934f6a-0000-7000-8000-0000000000c1",
+      "context": "decision context",
+      "truncation": {
+        "assets_omitted": 4,
+        "services_omitted": 12,
+        "assets_hidden": 0,
+        "services_hidden": 0,
+        "surface_cap": 256,
+        "services_cap": 256
+      }
+    },
+    {
+      "kind": "blocker",
+      "entry_id": "ledger:1",
+      "at": "2026-11-15T03:00:00Z",
+      "code": "INCREMENTAL_FINDINGS_FAILED",
+      "context": "RuntimeError: matcher unavailable"
+    }
+  ],
+  "truncated": false
+}
