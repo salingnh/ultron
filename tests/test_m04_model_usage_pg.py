@@ -62,13 +62,42 @@ def seed_campaign(dsn: str) -> None:
             """,
             (CAMPAIGN_ID, policy, policy, actor),
         )
+        project_id = "01900000-0000-7000-8000-00000000aa01"
+        connection.execute(
+            """
+            INSERT INTO aegis.project
+                (project_id, name, objective, status, current_target_version,
+                 current_policy_version, on_expiry, created_by)
+            VALUES (%s, 'g1.2a project', 'usage sink contract test', 'ACTIVE', 1, 1,
+                    'skip_new_runs', %s::jsonb)
+            """,
+            (project_id, actor),
+        )
+        connection.execute(
+            """
+            INSERT INTO aegis.project_target_version
+                (project_id, version, targets, targets_hash, created_by)
+            VALUES (%s, 1, %s::jsonb, repeat('a', 64), %s::jsonb)
+            """,
+            (project_id, json.dumps({"domains": ["example.test"]}), actor),
+        )
+        connection.execute(
+            """
+            INSERT INTO aegis.project_policy
+                (project_id, version, policy, policy_hash, created_by)
+            VALUES (%s, 1, %s::jsonb, aegis.policy_hash(%s::jsonb), %s::jsonb)
+            """,
+            (project_id, policy, policy, actor),
+        )
         connection.execute(
             """
             INSERT INTO aegis.campaign
-                (campaign_id, name, objective, current_policy_version, scope_id, created_by)
-            VALUES (%s, 'g1.2a usage', 'usage sink contract test', 'roe-1', %s, %s::jsonb)
+                (campaign_id, name, objective, current_policy_version, scope_id,
+                 created_by, project_id, project_target_version, trigger)
+            VALUES (%s, 'g1.2a usage', 'usage sink contract test', 'roe-1', %s,
+                    %s::jsonb, %s, 1, 'manual')
             """,
-            (CAMPAIGN_ID, scope_id, actor),
+            (CAMPAIGN_ID, scope_id, actor, project_id),
         )
         connection.execute(
             """

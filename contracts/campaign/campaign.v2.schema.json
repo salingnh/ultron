@@ -2,10 +2,11 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://aegis.io/contracts/campaign/campaign.v2.schema.json",
   "title": "Chiến dịch v2 (đọc)",
-  "description": "Response của GET /api/v2/campaigns/{id}; rút gọn (không counters/budget) là response 202 của POST.",
+  "description": "Response của GET /api/v2/campaigns/{id} và POST /api/v2/projects/{project_id}/campaigns.",
   "type": "object",
   "required": [
     "campaign_id",
+    "project_id",
     "name",
     "status",
     "policy_version",

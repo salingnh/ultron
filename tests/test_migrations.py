@@ -812,3 +812,117 @@ def test_0019_project_contract_bounds_and_enums_pinned() -> None:
     fire_reasons = openapi["components"]["schemas"]["ProjectFire"]["properties"]["reason"]["enum"]
     for reason in fire_reasons:
         assert f"'{reason}'" in ddl
+
+
+@requires_postgres
+def test_0020_projects_cutover_backfills_and_enforces_not_null() -> None:
+    """Upgrade check: 0020 groups legacy campaigns by target set and enforces NOT NULL."""
+    from tests.support_ingestion import CAMPAIGN_ID, seed_campaign
+
+    twenty = "0020_projects_cutover.sql"
+    with throwaway_database() as dsn, psycopg.connect(dsn, autocommit=True) as connection:
+        connection.execute("SET search_path = aegis, public")
+        plan = contract_migrations()
+        before = tuple(m for m in plan if m.path.name < twenty)
+        assert before and before[-1].path.name == "0019_projects.sql"
+        apply_migrations(connection, before)
+
+        seed_campaign(connection)
+        # Seed a second campaign sharing the same target set, and one with a different target set.
+        c2 = "01900000-0000-7000-8000-0000000c0002"
+        s2 = "01900000-0000-7000-8000-0000000b0002"
+        c3 = "01900000-0000-7000-8000-0000000c0003"
+        s3 = "01900000-0000-7000-8000-0000000b0003"
+        actor = Jsonb({"kind": "operator", "id": "op-1"})
+        policy_doc = connection.execute(
+            "SELECT policy, policy_hash FROM policy_snapshot WHERE campaign_id = %s",
+            (CAMPAIGN_ID,),
+        ).fetchone()
+        assert policy_doc is not None
+        for cid, sid, pv, cname, same_as_first in (
+            (c2, s2, "roe-2", "Legacy 2", True),
+            (c3, s3, "roe-3", "Legacy 3", False),
+        ):
+            with connection.transaction():
+                connection.execute(
+                    "INSERT INTO campaign"
+                    " (campaign_id, name, objective, status, current_policy_version,"
+                    "  scope_id, created_by)"
+                    " VALUES (%s, %s, 'Verify', 'COMPLETED', %s, %s, %s)",
+                    (cid, cname, pv, sid, actor),
+                )
+                connection.execute(
+                    "INSERT INTO scope_snapshot (scope_id, campaign_id, targets)"
+                    " VALUES (%s, %s, %s)",
+                    (
+                        sid,
+                        cid,
+                        Jsonb(
+                            {
+                                "domains": [
+                                    "example.com" if same_as_first else "other.lab.aegis.test"
+                                ]
+                            }
+                        ),
+                    ),
+                )
+                connection.execute(
+                    "INSERT INTO policy_snapshot"
+                    " (policy_version, campaign_id, policy, policy_hash, created_by)"
+                    " VALUES (%s, %s, %s, %s, %s)",
+                    (pv, cid, Jsonb(policy_doc[0]), policy_doc[1], actor),
+                )
+                if same_as_first:
+                    connection.execute(
+                        "INSERT INTO campaign_target"
+                        " (target_id, scope_id, kind, raw_value, canonical_key)"
+                        " SELECT gen_random_uuid(), %s, kind, raw_value, canonical_key"
+                        " FROM campaign_target"
+                        " WHERE scope_id = (SELECT scope_id FROM campaign WHERE campaign_id = %s)",
+                        (sid, CAMPAIGN_ID),
+                    )
+                else:
+                    connection.execute(
+                        "INSERT INTO campaign_target"
+                        " (target_id, scope_id, kind, raw_value, canonical_key)"
+                        " VALUES (gen_random_uuid(), %s, 'domain',"
+                        "  'other.lab.aegis.test', 'other.lab.aegis.test')",
+                        (sid,),
+                    )
+
+        through_twenty = tuple(m for m in plan if m.path.name <= twenty)
+        applied = apply_migrations(connection, through_twenty)
+        assert [version.rsplit("/", 1)[-1] for version in applied.applied] == [twenty]
+
+        # CAMPAIGN_ID and c2 share the same canonical target, so 2 projects total.
+        proj_count = connection.execute("SELECT count(*) FROM project").fetchone()
+        assert proj_count is not None and proj_count[0] == 2
+        p1 = connection.execute(
+            "SELECT project_id, project_target_version, trigger"
+            " FROM campaign WHERE campaign_id = %s",
+            (CAMPAIGN_ID,),
+        ).fetchone()
+        p2 = connection.execute(
+            "SELECT project_id, project_target_version, trigger"
+            " FROM campaign WHERE campaign_id = %s",
+            (c2,),
+        ).fetchone()
+        p3 = connection.execute(
+            "SELECT project_id, project_target_version, trigger"
+            " FROM campaign WHERE campaign_id = %s",
+            (c3,),
+        ).fetchone()
+        assert p1 is not None and p2 is not None and p3 is not None
+        assert p1[0] == p2[0] and p1[0] != p3[0]
+        assert p1[1] == 1 and p1[2] == "manual"
+
+        # project_id is now NOT NULL.
+        with pytest.raises(psycopg.errors.NotNullViolation):
+            connection.execute(
+                "INSERT INTO campaign"
+                " (campaign_id, name, objective, status, current_policy_version,"
+                "  scope_id, created_by)"
+                " VALUES ('01900000-0000-7000-8000-0000000c0099', 'Bad', 'Verify',"
+                "  'CREATED', 'roe-1', %s, %s)",
+                (s3, actor),
+            )

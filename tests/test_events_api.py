@@ -340,7 +340,18 @@ def test_every_mounted_operation_requires_the_operator_token(
         if method in {"get", "post"} and isinstance(operation, dict) and "operationId" in operation
     ]
     assert {operation["operationId"] for operation in mounted} == {
-        "createCampaign",
+        "createProject",
+        "listProjects",
+        "getProject",
+        "updateProjectTargets",
+        "updateProjectPolicy",
+        "updateProjectSchedule",
+        "previewProjectSchedule",
+        "pauseProject",
+        "resumeProject",
+        "closeProject",
+        "startProjectCampaign",
+        "listProjectCampaigns",
         "listCampaigns",
         "getCampaign",
         "updateCampaignPolicy",

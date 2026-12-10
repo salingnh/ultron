@@ -209,22 +209,22 @@ describe('ApiClient (Mock & Contract Operations)', () => {
       },
     };
     const key = 'test-create-idemp-key-0001';
-    const created = await apiClient.createCampaign(payload, { idempotencyKey: key });
-    expect(created.status).toBe('CREATED');
-    expect(created.policy_version).toMatch(/^roe-\d+$/);
+    const created = await apiClient.createProject(payload, { idempotencyKey: key });
+    expect(created.status).toBe('ACTIVE');
+    expect(created.open_campaign?.status).toBe('CREATED');
 
-    const replayed = await apiClient.createCampaign(payload, { idempotencyKey: key });
-    expect(replayed.campaign_id).toBe(created.campaign_id);
+    const replayed = await apiClient.createProject(payload, { idempotencyKey: key });
+    expect(replayed.project_id).toBe(created.project_id);
 
     await expect(
-      apiClient.createCampaign({ ...payload, name: 'Different body' }, { idempotencyKey: key })
+      apiClient.createProject({ ...payload, name: 'Different body' }, { idempotencyKey: key })
     ).rejects.toMatchObject({
       status: 409,
       code: 'IDEMPOTENCY_CONFLICT',
     });
 
-    const fetched = await apiClient.getCampaign(created.campaign_id);
-    expect(fetched.name).toBe('Lab verification campaign');
+    const fetched = await apiClient.getCampaign(created.open_campaign!.campaign_id);
+    expect(fetched.name).toBe('Lab verification campaign · #1');
     expect(fetched.policy?.network_profile).toBe('lab');
   });
 
@@ -260,23 +260,28 @@ describe('ApiClient (Mock & Contract Operations)', () => {
     ).rejects.toBeInstanceOf(ApiError);
   });
 
-  it('sends Idempotency-Key and Bearer token headers on POST /campaigns in real mode', async () => {
+  it('sends Idempotency-Key and Bearer token headers on POST /projects in real mode', async () => {
     setOperatorToken('op-real-token-xyz');
     apiClient.setMock(false);
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
         JSON.stringify({
-          campaign_id: '01934f6a-0000-7000-8000-000000000099',
-          status: 'CREATED',
-          policy_version: 'roe-1',
-          scope_id: '01934f6a-0000-7000-8000-0000000000aa',
+          project_id: '01934f6a-0000-7000-8000-000000000099',
+          status: 'ACTIVE',
+          open_campaign: {
+            campaign_id: '01934f6a-0000-7000-8000-0000000000aa',
+            run_no: 1,
+            name: 'Header check · #1',
+            status: 'CREATED',
+            created_at: '2026-12-10T00:00:00Z',
+          },
         }),
-        { status: 202, headers: { 'Content-Type': 'application/json' } }
+        { status: 201, headers: { 'Content-Type': 'application/json' } }
       )
     );
 
     try {
-      await apiClient.createCampaign(
+      await apiClient.createProject(
         {
           name: 'Header check',
           objective: 'Verify headers',

@@ -16,8 +16,8 @@ import type {
   JobStatus,
   AppError,
   UiError,
-  CreateCampaignRequest,
-  CreateCampaignResponse,
+  CreateProjectRequest,
+  Project,
   UpdateCampaignPolicyRequest,
   UpdateCampaignPolicyResponse,
   Finding,
@@ -273,13 +273,13 @@ export const apiClient = {
     return request<Campaign>(`/campaigns/${encodeURIComponent(id)}`);
   },
 
-  async createCampaign(
-    payload: CreateCampaignRequest,
+  async createProject(
+    payload: CreateProjectRequest,
     options?: { idempotencyKey?: string }
-  ): Promise<CreateCampaignResponse> {
+  ): Promise<Project> {
     const key = options?.idempotencyKey || generateIdempotencyKey();
-    if (this.isMock) return (await getMockHandlers()).createCampaign(payload, key);
-    return request<CreateCampaignResponse>('/campaigns', {
+    if (this.isMock) return (await getMockHandlers()).createProject(payload, key);
+    return request<Project>('/projects', {
       method: 'POST',
       headers: { 'Idempotency-Key': key },
       body: JSON.stringify(payload),

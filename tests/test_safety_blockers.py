@@ -611,13 +611,15 @@ def test_dnsx_parser_emits_cname_observations_and_m05_refuses_resulting_targets(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """End-to-end DB repro: DNSx CNAME observation -> M05 refuses ip:/service: and audits."""
+    from types import SimpleNamespace
+
     import psycopg
     from psycopg.rows import dict_row
 
     from adapters.m08.dnsx import parser as dnsx_parser
     from aegis.common import dns_cname
     from aegis.contracts_gen.capability.job_submit_v2_schema import JobSubmit
-    from aegis.m01_campaign.campaigns import create_campaign
+    from aegis.m01_campaign.projects import create_project
     from aegis.m01_campaign.status import apply_workflow_action
     from aegis.m05_registry.ids import uuid7
     from aegis.m05_registry.registry import PostgresManifestRegistry
@@ -699,7 +701,7 @@ def test_dnsx_parser_emits_cname_observations_and_m05_refuses_resulting_targets(
             # rule M05 applies later; this test's subject is the later M05 refusal, so the
             # create-time lookup is stubbed clean and answered by a no-wildcard binder.
             monkeypatch.setattr(dns_cname, "cname_chain", lambda host: ())
-            created = create_campaign(
+            project = create_project(
                 dict_conn,
                 body={
                     "name": "internet-provenance",
@@ -709,11 +711,13 @@ def test_dnsx_parser_emits_cname_observations_and_m05_refuses_resulting_targets(
                         "ips": ["192.0.2.0/24"],
                     },
                     "policy": internet_policy,
+                    "start_now": True,
                 },
                 actor=OPERATOR,
                 trace_id="a" * 32,
                 binder=m06_support.StaticBinder({}),
             )
+            created = SimpleNamespace(campaign_id=str(project["open_campaign"]["campaign_id"]))
             apply_workflow_action(
                 dict_conn,
                 campaign_id=created.campaign_id,

@@ -210,12 +210,15 @@ def test_the_contract_already_refuses_an_internet_policy_without_authorization(
 
     import psycopg
 
-    from aegis.m01_campaign import CampaignPolicyDenied, create_campaign
+    from aegis.m01_campaign import CampaignPolicyDenied, create_project
 
     with psycopg.connect(dsn) as connection, pytest.raises(CampaignPolicyDenied) as caught:
-        create_campaign(
+        create_project(
             connection,
-            body=support.campaign_body(targets={"domains": ["www.example.com"]}, policy=policy),
+            body={
+                **support.campaign_body(targets={"domains": ["www.example.com"]}, policy=policy),
+                "start_now": True,
+            },
             actor={"kind": "operator", "id": "op-soc-1"},
             trace_id="c" * 32,
             binder=FakeBinder(),

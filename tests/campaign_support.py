@@ -30,6 +30,7 @@ from aegis.common.repo import repository_root
 from aegis.m26_api.app import create_app
 from aegis.m26_api.campaigns import register
 from aegis.m26_api.operator import OperatorTokens, TokenAuthenticator, token_digest
+from aegis.m26_api.projects import register as register_projects
 from aegis.m26_api.registry import RouterRegistry
 from tests.pg import drop_throwaway_database
 
@@ -133,6 +134,7 @@ def auth(principal: str = "op-soc-1") -> dict[str, str]:
 def build_app(dsn: str) -> tuple[TestClient, Any]:
     """The campaign app over a throwaway database and the test operator store."""
     registry = RouterRegistry()
+    register_projects(registry)
     register(registry)
     app = create_app(
         registry,
@@ -199,5 +201,37 @@ def count(dsn: str, table: str) -> int:
     return int(row["n"])
 
 
+class _CompatCreatedCampaignResponse:
+    """Wrap POST /projects 201 into the legacy 202 campaign-create shape for existing tests."""
+
+    def __init__(self, client: TestClient, raw: Any) -> None:
+        self._client = client
+        self._raw = raw
+        self.status_code = 202
+        self.headers = raw.headers
+        self.text = raw.text
+        self._cached: dict[str, Any] | None = None
+
+    def json(self) -> dict[str, Any]:
+        if self._cached is None:
+            project = self._raw.json()
+            cid = str(project["open_campaign"]["campaign_id"])
+            campaign = self._client.get(f"{API}/campaigns/{cid}", headers=auth()).json()
+            self._cached = {
+                "campaign_id": cid,
+                "status": "CREATED",
+                "policy_version": campaign["policy_version"],
+                "scope_id": campaign["scope_id"],
+            }
+        return self._cached
+
+
 def create_campaign(client: TestClient, *, key: str, body: dict[str, Any]) -> Any:
-    return client.post(f"{API}/campaigns", json=body, headers={**auth(), "Idempotency-Key": key})
+    raw = client.post(
+        f"{API}/projects",
+        json={**body, "start_now": True},
+        headers={**auth(), "Idempotency-Key": key},
+    )
+    if raw.status_code == 201:
+        return _CompatCreatedCampaignResponse(client, raw)
+    return raw

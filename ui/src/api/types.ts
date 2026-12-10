@@ -19,15 +19,23 @@ export type CampaignPage = components['schemas']['CampaignPage'];
 export type CampaignStatus = components['schemas']['CampaignStatus'];
 export type RoEPolicy = Omit<components['schemas']['roe-policy.v2.schema'], '$defs'> & { $defs?: unknown };
 export type Targets = components['schemas']['Targets'];
-export type CreateCampaignRequest = Omit<
-  components['schemas']['campaign-create.v2.schema'],
+export type CreateProjectRequest = Omit<
+  components['schemas']['project-create.v2.schema'],
+  '$defs' | 'policy' | 'targets' | 'on_expiry' | 'start_now'
+> & {
+  policy: RoEPolicy;
+  targets: Targets;
+  on_expiry?: 'skip_new_runs' | 'cancel_active';
+  start_now?: boolean;
+};
+export type CreateCampaignRequest = CreateProjectRequest;
+export type Project = Omit<
+  components['schemas']['project.v2.schema'],
   '$defs' | 'policy' | 'targets'
 > & {
   policy: RoEPolicy;
   targets: Targets;
 };
-export type CreateCampaignResponse =
-  operations['createCampaign']['responses'][202]['content']['application/json'];
 export type UpdateCampaignPolicyRequest = Omit<
   operations['updateCampaignPolicy']['requestBody']['content']['application/json'],
   'policy'

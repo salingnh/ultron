@@ -289,7 +289,7 @@ describe('Mock Fixtures Contract Validation against OpenAPI v2 Schema', () => {
     expect(valid).toBe(true);
   });
 
-  it('validates CampaignCreateScreen safe-default payload and mockHandlers.createCampaign()', async () => {
+  it('validates CampaignCreateScreen safe-default payload and mockHandlers.createProject()', async () => {
     resetMockData();
     const { errors, payload } = validateCampaignForm({
       ...SAFE_LAB_POLICY_DEFAULTS,
@@ -305,22 +305,22 @@ describe('Mock Fixtures Contract Validation against OpenAPI v2 Schema', () => {
     expect(payload?.policy.budget?.max_agent_sessions).toBeUndefined();
 
     const createReqSchema = ajv.getSchema(
-      'https://aegis.io/contracts/campaign/campaign-create.v2.schema.json'
+      'https://aegis.io/contracts/project/project-create.v2.schema.json'
     )!;
     expect(createReqSchema(payload)).toBe(true);
     expect(createReqSchema.errors).toBeNull();
 
-    const createResSchema = ajv.compile(
-      openApiDoc.paths['/campaigns']?.post?.responses['202']?.content['application/json']?.schema
-    );
-    const created = await mockHandlers.createCampaign(payload!, 'contract-test-key-1234');
-    expect(createResSchema(created)).toBe(true);
-    expect(createResSchema.errors).toBeNull();
+    const projectSchema = ajv.getSchema(
+      'https://aegis.io/contracts/project/project.v2.schema.json'
+    )!;
+    const created = await mockHandlers.createProject(payload!, 'contract-test-key-1234');
+    expect(projectSchema(created)).toBe(true);
+    expect(projectSchema.errors).toBeNull();
 
     const campaignSchema = ajv.getSchema(
       'https://aegis.io/contracts/campaign/campaign.v2.schema.json'
     )!;
-    const fetched = await mockHandlers.getCampaign(created.campaign_id);
+    const fetched = await mockHandlers.getCampaign(created.open_campaign!.campaign_id);
     expect(campaignSchema(fetched)).toBe(true);
     expect(campaignSchema.errors).toBeNull();
   });

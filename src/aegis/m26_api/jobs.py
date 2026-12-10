@@ -200,17 +200,31 @@ def list_jobs(
     response: Response,
     principal: Annotated[Principal, Depends(require_principal)],
     service: Annotated[JobService, Depends(get_job_service)],
-    campaign_id: Annotated[str, Query(min_length=1)],
+    campaign_id: Annotated[str | None, Query(min_length=1)] = None,
+    project_id: Annotated[str | None, Query(min_length=1)] = None,
     job_status: Annotated[str | None, Query(alias="status")] = None,
     cursor: Annotated[str | None, Query(max_length=512)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> Any:
-    """Job list for one campaign (keyset cursor, `next_cursor` absent = last page)."""
+    """Job list for one campaign or project (keyset cursor, `next_cursor` absent = last page)."""
     _trace(request, response)
-    try:
-        page = service.list_jobs(
-            campaign_id=campaign_id, status=job_status, cursor=cursor, limit=limit
+    if (campaign_id is None) == (project_id is None):
+        raise ApiError(
+            status.HTTP_400_BAD_REQUEST,
+            "INPUT_INVALID",
+            "provide exactly one of campaign_id or project_id",
+            next_action="FIX_INPUT",
+            field="/campaign_id",
         )
+    try:
+        if campaign_id is not None:
+            page = service.list_jobs(
+                campaign_id=campaign_id, status=job_status, cursor=cursor, limit=limit
+            )
+        else:
+            page = service.list_jobs(
+                project_id=project_id, status=job_status, cursor=cursor, limit=limit
+            )
     except M05Error as error:
         raise _api_error(error) from error
     payload: dict[str, Any] = {"items": list(page.items)}

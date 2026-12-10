@@ -164,7 +164,8 @@ class JobService(Protocol):
     def list_jobs(
         self,
         *,
-        campaign_id: str,
+        campaign_id: str | None = None,
+        project_id: str | None = None,
         status: str | None = None,
         cursor: str | None = None,
         limit: int = 50,
@@ -1122,19 +1123,30 @@ class PostgresJobService:
     def list_jobs(
         self,
         *,
-        campaign_id: str,
+        campaign_id: str | None = None,
+        project_id: str | None = None,
         status: str | None = None,
         cursor: str | None = None,
         limit: int = 50,
     ) -> JobPage:
+        if (campaign_id is None) == (project_id is None):
+            raise M05Error.input_invalid(
+                "provide exactly one of campaign_id or project_id", field="/campaign_id"
+            )
         if limit < 1 or limit > 200:
             raise M05Error.input_invalid("limit must be between 1 and 200", field="/limit")
         if status is not None and status not in JOB_STATUSES:
             raise M05Error.input_invalid(
                 f"status must be one of {', '.join(JOB_STATUSES)}", field="/status"
             )
-        conditions = ["campaign_id = %s"]
-        params: list[Any] = [campaign_id]
+        if campaign_id is not None:
+            conditions = ["campaign_id = %s"]
+            params: list[Any] = [campaign_id]
+        else:
+            conditions = [
+                "campaign_id IN (SELECT campaign_id FROM aegis.campaign WHERE project_id = %s)"
+            ]
+            params = [project_id]
         if status:
             conditions.append("status = %s")
             params.append(status)

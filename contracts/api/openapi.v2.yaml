@@ -448,60 +448,6 @@ paths:
         '404':
           $ref: '#/components/responses/Error'
   /campaigns:
-    post:
-      tags:
-      - campaigns
-      operationId: createCampaign
-      summary: Tạo chiến dịch kèm ảnh chụp RoE
-      description: 'Với `network_profile: internet`, mọi seed domain phải nằm trong `authorization.authorized_suffixes`
-        của RoE và qua cùng luật F3 mà M05 áp khi ký job (chuỗi CNAME không ra ngoài suffix,
-        zone không có wildcard); seed `ip`/`cidr` tự ủy quyền phạm vi của nó. Vi phạm → 403
-        `POLICY_DENIED` kèm mã luật ở `rule` (danh sách luật: GET /limits), không ghi campaign nào. Profile `lab` không bị kiểm tra.'
-      security:
-      - operatorToken: []
-      parameters:
-      - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: ../campaign/campaign-create.v2.schema.json
-      responses:
-        '202':
-          description: Đã nhận; workflow khởi động bất đồng bộ.
-          headers:
-            Idempotent-Replayed:
-              description: '`true` khi cùng Idempotency-Key + cùng body trả lại kết quả đã commit.'
-              schema:
-                type: string
-                const: 'true'
-          content:
-            application/json:
-              schema:
-                type: object
-                required:
-                - campaign_id
-                - status
-                - policy_version
-                - scope_id
-                properties:
-                  campaign_id:
-                    $ref: ../common/ids.v2.schema.json#/$defs/Id
-                  status:
-                    const: CREATED
-                  policy_version:
-                    $ref: ../common/ids.v2.schema.json#/$defs/PolicyVersion
-                  scope_id:
-                    $ref: ../common/ids.v2.schema.json#/$defs/Id
-        '400':
-          $ref: '#/components/responses/Error'
-        '401':
-          $ref: '#/components/responses/Error'
-        '403':
-          $ref: '#/components/responses/Error'
-        '409':
-          $ref: '#/components/responses/Error'
     get:
       tags:
       - campaigns
@@ -516,6 +462,10 @@ paths:
         in: query
         schema:
           $ref: ../campaign/campaign.v2.schema.json#/$defs/CampaignStatus
+      - name: project_id
+        in: query
+        schema:
+          $ref: ../common/ids.v2.schema.json#/$defs/Id
       responses:
         '200':
           description: OK

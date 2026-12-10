@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from aegis.contracts_gen.agent.model_response_v2_schema import ModelResponse
+from aegis.m01_campaign.ids import new_id
 from aegis.m18_intel.sync import FeedSync
 from tests import g16c_support as fixtures
 
@@ -148,6 +149,23 @@ def second_campaign(
     )
     actor = {"kind": "operator", "id": "fixture-operator"}
     with connect(dsn) as connection, connection.transaction():
+        project_id = new_id()
+        connection.execute(
+            "INSERT INTO project (project_id, name, objective, status, current_target_version,"
+            " current_policy_version, on_expiry, created_by) VALUES"
+            " (%s, 'payer project', 'budget attribution', 'ACTIVE', 1, 1, 'skip_new_runs', %s)",
+            (project_id, Jsonb(actor)),
+        )
+        connection.execute(
+            "INSERT INTO project_target_version (project_id, version, targets, targets_hash,"
+            " created_by) VALUES (%s, 1, %s, %s, %s)",
+            (project_id, Jsonb({"domains": ["seed.internal.example"]}), "2" * 64, Jsonb(actor)),
+        )
+        connection.execute(
+            "INSERT INTO project_policy (project_id, version, policy, policy_hash, created_by)"
+            " VALUES (%s, 1, %s, %s, %s)",
+            (project_id, Jsonb(policy), "2" * 64, Jsonb(actor)),
+        )
         connection.execute(
             "INSERT INTO policy_snapshot (policy_version, campaign_id, policy, policy_hash,"
             " created_by) VALUES (%s, %s, %s, %s, %s)",
@@ -159,8 +177,9 @@ def second_campaign(
         )
         connection.execute(
             "INSERT INTO campaign (campaign_id, name, objective, current_policy_version, scope_id,"
-            " created_by) VALUES (%s, 'payer', 'budget attribution', %s, %s, %s)",
-            (campaign_id, version, scope_id, Jsonb(actor)),
+            " created_by, project_id, project_target_version, trigger)"
+            " VALUES (%s, 'payer', 'budget attribution', %s, %s, %s, %s, 1, 'manual')",
+            (campaign_id, version, scope_id, Jsonb(actor), project_id),
         )
         connection.execute(
             "INSERT INTO asset_campaign (asset_id, campaign_id, first_seen)"
