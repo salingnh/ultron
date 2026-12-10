@@ -431,7 +431,7 @@ export const CampaignDetailScreen: React.FC = () => {
           </div>
         </div>
 
-        {campaign.status_reason && (
+        {(campaign.status_reason || campaign.status_limit) && (
           <div
             style={{
               padding: '8px 12px',
@@ -440,9 +440,34 @@ export const CampaignDetailScreen: React.FC = () => {
               borderRadius: 'var(--radius-sm)',
               fontSize: 'var(--text-xs)',
               marginTop: 10,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
             }}
           >
-            <strong>Lý do trạng thái:</strong> {campaign.status_reason}
+            {campaign.status_reason && (
+              <div>
+                <strong>Lý do trạng thái:</strong> {campaign.status_reason}
+              </div>
+            )}
+            {campaign.status_limit && (
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                <span className="brand-badge mono" style={{ fontSize: '10.5px' }}>
+                  {campaign.status_limit.code}
+                </span>
+                <span>
+                  Tự động tạm dừng vượt ngân sách: Địa chỉ{' '}
+                  <strong className="mono tabular">
+                    {campaign.status_limit.addresses}/{campaign.status_limit.max_addresses}
+                  </strong>
+                  {' · '}
+                  Prefix{' '}
+                  <strong className="mono tabular">
+                    {campaign.status_limit.prefixes}/{campaign.status_limit.max_prefixes}
+                  </strong>
+                </span>
+              </div>
+            )}
           </div>
         )}
 

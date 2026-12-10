@@ -28,6 +28,8 @@ import type {
   VerificationChecksResponse,
   VerificationRunsResponse,
   VerificationRequest,
+  PlatformLimits,
+  TargetAuthorizationRule,
   ListVerificationsParams,
 } from './types';
 import {
@@ -93,6 +95,7 @@ export class ApiError extends Error {
   public next_action_detail?: string;
   public technical_cause?: string;
   public field?: string;
+  public rule?: TargetAuthorizationRule;
   public trace_id?: string;
 
   constructor(
@@ -128,6 +131,7 @@ export class ApiError extends Error {
       this.next_action_detail = appError.next_action_detail;
       this.technical_cause = appError.technical_cause;
       this.field = appError.field;
+      this.rule = appError.rule;
       this.trace_id = appError.trace_id;
     } else if (isNetworkError) {
       this.next_action = 'CHECK_PROVIDER';
@@ -145,6 +149,7 @@ export class ApiError extends Error {
       next_action_detail: this.next_action_detail,
       technical_cause: this.technical_cause,
       field: this.field,
+      rule: this.rule,
       trace_id: this.trace_id,
       isNetworkError: this.isNetworkError,
     };
@@ -592,6 +597,11 @@ export const apiClient = {
     }
 
     return null;
+  },
+
+  async getPlatformLimits(): Promise<PlatformLimits> {
+    if (this.isMock) return (await getMockHandlers()).getPlatformLimits();
+    return request<PlatformLimits>('/limits');
   },
 
   subscribeCampaignEvents(options: SSEOptions): SSEConnection {

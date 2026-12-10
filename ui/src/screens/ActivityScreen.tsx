@@ -750,7 +750,14 @@ export const ActivityScreen: React.FC = () => {
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <span className="status-chip warning">
-                        <AlertTriangle size={12} /> Bị chặn (Blocker): {entry.code}
+                        <AlertTriangle size={12} />{' '}
+                        {entry.code === 'CONTEXT_TRUNCATED'
+                          ? 'Cắt ngữ cảnh (CONTEXT_TRUNCATED)'
+                          : entry.code === 'STEP_LIMIT_REACHED'
+                          ? 'Đạt giới hạn bước phiên (STEP_LIMIT_REACHED)'
+                          : entry.code === 'INCREMENTAL_FINDINGS_FAILED'
+                          ? 'Lỗi chấm finding (INCREMENTAL_FINDINGS_FAILED)'
+                          : `Bị chặn (Blocker): ${entry.code}`}
                       </span>
                       {entry.context && <span className="brand-badge">{entry.context}</span>}
                     </div>
@@ -758,6 +765,53 @@ export const ActivityScreen: React.FC = () => {
                       {timeText}
                     </span>
                   </div>
+                  {entry.truncation && (
+                    <div
+                      style={{
+                        fontSize: 'var(--text-xs)',
+                        color: 'var(--ink)',
+                        marginBottom: 6,
+                        display: 'flex',
+                        gap: 12,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <span>
+                        Dịch vụ bỏ qua:{' '}
+                        <strong className="mono tabular">{entry.truncation.services_omitted}</strong>
+                        {' '}(trần <strong className="mono tabular">{entry.truncation.services_cap}</strong>)
+                      </span>
+                      {entry.truncation.assets_omitted !== undefined && (
+                        <span>
+                          Tài sản bỏ qua:{' '}
+                          <strong className="mono tabular">{entry.truncation.assets_omitted}</strong>
+                          {entry.truncation.surface_cap !== undefined && (
+                            <> (trần <strong className="mono tabular">{entry.truncation.surface_cap}</strong>)</>
+                          )}
+                        </span>
+                      )}
+                      {entry.truncation.services_hidden !== undefined && entry.truncation.services_hidden > 0 && (
+                        <span>
+                          Dịch vụ ẩn khỏi prompt:{' '}
+                          <strong className="mono tabular">{entry.truncation.services_hidden}</strong>
+                        </span>
+                      )}
+                      {entry.truncation.assets_hidden !== undefined && entry.truncation.assets_hidden > 0 && (
+                        <span>
+                          Tài sản ẩn khỏi prompt:{' '}
+                          <strong className="mono tabular">{entry.truncation.assets_hidden}</strong>
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {entry.step_limit && (
+                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--ink)', marginBottom: 6 }}>
+                      Số bước đã dùng:{' '}
+                      <strong className="mono tabular">
+                        {entry.step_limit.steps_used}/{entry.step_limit.max_steps}
+                      </strong>
+                    </div>
+                  )}
                   {entry.session_id && <CopyableId value={entry.session_id} prefix="Session" />}
                 </article>
               );

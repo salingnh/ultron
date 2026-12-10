@@ -9,6 +9,7 @@ import { VulnerabilityPanel } from '../components/VulnerabilityPanel';
 import { ServiceTable } from '../components/ServiceTable';
 import { AssetGraphScreen } from '../screens/AssetGraphScreen';
 import { ErrorDisplay } from '../components/ErrorDisplay';
+import { JobLimitsAndCoverage } from '../components/JobLimitsAndCoverage';
 import { TokenConfigModal } from '../components/TokenConfigModal';
 import { Layout } from '../components/Layout';
 import { CampaignListScreen } from '../screens/CampaignListScreen';
@@ -2000,5 +2001,206 @@ describe('Ultron UI Reusable Components', () => {
       />
     );
     expect(screen.getByText('other policy refusal; passive-only')).toBeInTheDocument();
+  });
+
+  it('renders JobLimitsAndCoverage for effective limits, detailed limitations, truncated banner, and legacy aggregate-only fallback', () => {
+    const detailedJob = {
+      job_id: '01934f6a-0000-7000-8000-00000000d801',
+      campaign_id: '01934f6a-0000-7000-8000-00000000c801',
+      capability: 'network.discover_services',
+      provider: 'naabu',
+      provider_version: '2.7.0',
+      adapter_version: '1.0.0',
+      job_fingerprint: 'b'.repeat(64),
+      policy_version: 'roe-1',
+      scope_id: '01934f6a-0000-7000-8000-00000000a801',
+      status: 'SUCCEEDED',
+      priority: 90,
+      attempt: 1,
+      generation: 1,
+      targets: [],
+      depends_on: [],
+      created_at: '2026-12-02T00:00:01Z',
+      effective_limits: { rate_limit: 50, concurrency: 4 },
+      result_summary: {
+        counts: {},
+        new_assets: {},
+        coverage: {
+          complete: false,
+          limitations: {
+            total: 5,
+            truncated: true,
+            items: [
+              {
+                code: 'EGRESS_DENIED',
+                message: 'Egress refused by firewall',
+                destination: {
+                  host: 'app.example.com',
+                  address: '10.0.0.5',
+                  ports: [22, 445],
+                  ports_total: 10,
+                },
+              },
+            ],
+          },
+        },
+      },
+    } as unknown as ScanJob;
+
+    const { rerender } = render(<JobLimitsAndCoverage job={detailedJob} />);
+    expect(screen.getByText('Giới hạn hiệu lực công cụ đã nhận')).toBeInTheDocument();
+    expect(screen.getByText('50')).toBeInTheDocument();
+    expect(screen.getByText('4')).toBeInTheDocument();
+    expect(screen.getByText('hiển thị 1/5')).toBeInTheDocument();
+    expect(screen.getByText('EGRESS_DENIED')).toBeInTheDocument();
+    expect(screen.getByText(/host: app\.example\.com.*IP: 10\.0\.0\.5.*cổng: 22, 445 \(tổng 10\)/)).toBeInTheDocument();
+    expect(screen.getByText('Egress refused by firewall')).toBeInTheDocument();
+
+    const legacyJob = {
+      ...detailedJob,
+      effective_limits: undefined,
+      result_summary: {
+        counts: {},
+        new_assets: {},
+        coverage: {
+          complete: false,
+          limitations: { total: 4, truncated: false, items: [] },
+        },
+      },
+    } as unknown as ScanJob;
+
+    rerender(<JobLimitsAndCoverage job={legacyJob} />);
+    expect(
+      screen.getByText(/Lịch sử chỉ ghi nhận tổng 4 giới hạn; chi tiết host\/cổng bị bỏ qua không có sẵn/i)
+    ).toBeInTheDocument();
+  });
+
+  it('renders platform limits and internet authorization rules on CampaignCreateScreen', async () => {
+    render(
+      <MemoryRouter>
+        <CampaignCreateScreen />
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/Giới hạn nền tảng & Ngữ cảnh phiên/i)).toBeInTheDocument();
+    expect(screen.getByText(/Ngân sách địa chỉ/i)).toBeInTheDocument();
+    expect(screen.getByText('/24')).toBeInTheDocument();
+    expect(screen.getByText('/48')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByDisplayValue('internet'));
+
+    expect(await screen.findByText(/Quy tắc ủy quyền Internet \(tối đa 16 hậu tố\):/i)).toBeInTheDocument();
+    expect(screen.getByText('target_cname_outside_authorization')).toBeInTheDocument();
+    expect(screen.getByText('wildcard_dns')).toBeInTheDocument();
+  });
+
+  it('renders campaign.status_limit on CampaignDetailScreen and blocker numbers on ActivityScreen', async () => {
+    const campSpy = vi.spyOn(apiClient, 'getCampaign').mockResolvedValueOnce({
+      campaign_id: '01934f6a-0000-7000-8000-00000000c802',
+      name: 'Auto-paused campaign',
+      status: 'PAUSED',
+      status_reason: 'Reached address budget',
+      status_limit: {
+        code: 'CAMPAIGN_ADDRESS_BUDGET',
+        addresses: 65,
+        max_addresses: 64,
+        prefixes: 2,
+        max_prefixes: 16,
+      },
+      policy_version: 'roe-1',
+      scope_id: '01934f6a-0000-7000-8000-00000000a802',
+      created_at: '2026-12-02T00:00:00Z',
+    } as Campaign);
+    const jobsSpy = vi.spyOn(apiClient, 'listJobs').mockResolvedValueOnce({ items: [] });
+
+    render(
+      <MemoryRouter initialEntries={['/campaigns/01934f6a-0000-7000-8000-00000000c802']}>
+        <Routes>
+          <Route path="/campaigns/:id" element={<CampaignDetailScreen />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText('CAMPAIGN_ADDRESS_BUDGET')).toBeInTheDocument();
+    expect(screen.getByText('65/64')).toBeInTheDocument();
+    expect(screen.getByText('2/16')).toBeInTheDocument();
+
+    campSpy.mockRestore();
+    jobsSpy.mockRestore();
+
+    const listCampSpy = vi.spyOn(apiClient, 'listCampaigns').mockResolvedValueOnce({
+      items: [
+        {
+          campaign_id: '01934f6a-0000-7000-8000-00000000c803',
+          name: 'Blocker activity campaign',
+          status: 'RUNNING',
+          policy_version: 'roe-1',
+          scope_id: '01934f6a-0000-7000-8000-00000000a803',
+          created_at: '2026-12-02T00:00:00Z',
+        },
+      ],
+    });
+    const actSpy = vi.spyOn(apiClient, 'getCampaignActivity').mockResolvedValueOnce({
+      items: [
+        {
+          kind: 'blocker',
+          entry_id: 'blk-1',
+          at: '2026-12-02T00:01:00Z',
+          code: 'CONTEXT_TRUNCATED',
+          truncation: {
+            services_omitted: 5,
+            services_cap: 40,
+            assets_omitted: 12,
+            surface_cap: 50,
+          },
+        } as unknown as ActivityEntry,
+        {
+          kind: 'blocker',
+          entry_id: 'blk-2',
+          at: '2026-12-02T00:02:00Z',
+          code: 'STEP_LIMIT_REACHED',
+          step_limit: {
+            steps_used: 30,
+            max_steps: 30,
+          },
+        } as unknown as ActivityEntry,
+      ],
+      truncated: false,
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/campaigns/01934f6a-0000-7000-8000-00000000c803/activity']}>
+        <Routes>
+          <Route path="/campaigns/:id/activity" element={<ActivityScreen />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(await screen.findByText(/Cắt ngữ cảnh \(CONTEXT_TRUNCATED\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Đạt giới hạn bước phiên \(STEP_LIMIT_REACHED\)/)).toBeInTheDocument();
+    expect(screen.getByText('30/30')).toBeInTheDocument();
+
+    listCampSpy.mockRestore();
+    actSpy.mockRestore();
+  });
+
+  it('keys POLICY_DENIED Vietnamese summary on error.rule while keeping technical details', () => {
+    render(
+      <ErrorDisplay
+        error={{
+          code: 'POLICY_DENIED',
+          status: 403,
+          rule: 'target_cname_outside_authorization',
+          message: 'CNAME target cdn.other.net is outside authorized suffixes',
+          field: '/targets/domains/0',
+          next_action: 'REVIEW_ROE',
+        }}
+      />
+    );
+    expect(
+      screen.getByText(/Bản ghi CNAME của mục tiêu trỏ tới tên miền nằm ngoài danh sách hậu tố được ủy quyền/i)
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Xem chi tiết kỹ thuật/ }));
+    expect(screen.getByText(/cdn\.other\.net is outside authorized suffixes/)).toBeInTheDocument();
   });
 });

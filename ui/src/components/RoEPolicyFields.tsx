@@ -1,8 +1,9 @@
 import React from 'react';
 import { AlertTriangle, Shield } from 'lucide-react';
-import type { AppError, CapabilityItem } from '../api/types';
+import type { AppError, CapabilityItem, PlatformLimits } from '../api/types';
 import { InlineFieldError } from './ErrorDisplay';
 import { parseLines, type PolicyFormValues } from '../utils/campaignValidation';
+import { describeEnforcedAt, TARGET_AUTH_RULE_VI } from '../utils/targetAuthRules';
 
 interface RoEPolicyFieldsProps {
   idPrefix: string;
@@ -11,6 +12,7 @@ interface RoEPolicyFieldsProps {
   clientErrors: Record<string, string>;
   serverErrors: Record<string, AppError | undefined>;
   capabilities?: CapabilityItem[];
+  limits?: PlatformLimits | null;
   disabled?: boolean;
 }
 
@@ -21,6 +23,7 @@ export const RoEPolicyFields: React.FC<RoEPolicyFieldsProps> = ({
   clientErrors,
   serverErrors,
   capabilities = [],
+  limits = null,
   disabled = false,
 }) => {
   const isInternet = values.networkProfile === 'internet';
@@ -201,6 +204,31 @@ export const RoEPolicyFields: React.FC<RoEPolicyFieldsProps> = ({
               serverError={serverErrors.authSuffixesText}
             />
           </div>
+
+          {limits && (
+            <div
+              style={{
+                marginTop: 10,
+                paddingTop: 8,
+                borderTop: '1px solid var(--line)',
+                fontSize: 'var(--text-xs)',
+                color: 'var(--muted)',
+              }}
+            >
+              <div style={{ fontWeight: 600, color: 'var(--ink)', marginBottom: 4 }}>
+                Quy tắc ủy quyền Internet (tối đa {limits.target_authorization.max_authorized_suffixes} hậu tố):
+              </div>
+              <ul style={{ margin: 0, paddingLeft: 16, display: 'flex', flexDirection: 'column', gap: 3 }}>
+                {limits.target_authorization.rules.map((item) => (
+                  <li key={item.rule}>
+                    <span className="mono" style={{ color: 'var(--ink)' }}>{item.rule}</span>:{' '}
+                    {TARGET_AUTH_RULE_VI[item.rule]}{' '}
+                    <span style={{ color: 'var(--muted)' }}>({describeEnforcedAt(item.enforced_at)})</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       )}
 

@@ -4,12 +4,17 @@ import type { components, operations } from './schema';
 export type AppError = Omit<components['schemas']['error.v2.schema'], '$defs'> & { $defs?: unknown };
 export type ErrorCode = components['schemas']['ErrorCode'];
 export type NextAction = components['schemas']['NextAction'];
+export type TargetAuthorizationRule = components['schemas']['TargetAuthorizationRule'];
+export type PlatformLimits = Omit<components['schemas']['platform-limits.v2.schema'], '$defs'> & {
+  $defs?: unknown;
+};
 
 // Campaign types
 export type Campaign = Omit<components['schemas']['campaign.v2.schema'], '$defs' | 'policy'> & {
   $defs?: unknown;
   policy?: Omit<components['schemas']['roe-policy.v2.schema'], '$defs'> & { $defs?: unknown };
 };
+export type StatusLimit = components['schemas']['StatusLimit'];
 export type CampaignPage = components['schemas']['CampaignPage'];
 export type CampaignStatus = components['schemas']['CampaignStatus'];
 export type RoEPolicy = Omit<components['schemas']['roe-policy.v2.schema'], '$defs'> & { $defs?: unknown };
@@ -41,6 +46,9 @@ export type JobStatus = components['schemas']['JobStatus'];
 export type WaitReason = components['schemas']['WaitReason'];
 export type WaitReasonCode = WaitReason['code'];
 export type CancelIntent = components['schemas']['CancelIntent'];
+export type CoverageLimitations = components['schemas']['CoverageLimitations'];
+export type CoverageLimitationItem = CoverageLimitations['items'][number];
+export type EffectiveLimits = NonNullable<ScanJob['effective_limits']>;
 
 // Graph & Asset types
 export type Asset = components['schemas']['Asset'];
@@ -164,6 +172,7 @@ export interface UiError {
   next_action_detail?: string;
   technical_cause?: string;
   field?: string;
+  rule?: TargetAuthorizationRule;
   trace_id?: string;
   isNetworkError?: boolean;
 }

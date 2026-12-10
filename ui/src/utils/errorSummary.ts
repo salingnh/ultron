@@ -1,4 +1,5 @@
 import type { UiError } from '../api/types';
+import { TARGET_AUTH_RULE_VI } from './targetAuthRules';
 
 const SCHEMA_DUMP_PATTERNS = [
   /violates\s+[^\s]*schema\.json/i,
@@ -17,6 +18,12 @@ export function summarizeOperatorError(uiError: UiError): {
   technicalDetail?: string;
 } {
   const raw = (uiError.message || '').trim();
+  if (uiError.code === 'POLICY_DENIED' && uiError.rule && TARGET_AUTH_RULE_VI[uiError.rule]) {
+    return {
+      summary: TARGET_AUTH_RULE_VI[uiError.rule],
+      technicalDetail: raw || undefined,
+    };
+  }
   const isInternetTargetRefusal =
     uiError.code === 'POLICY_DENIED' && Boolean(uiError.field?.startsWith('/targets'));
 

@@ -18,6 +18,7 @@ import '@xyflow/react/dist/style.css';
 import { Clock, Maximize2, ShieldAlert, X } from 'lucide-react';
 import { StatusChip } from './StatusChip';
 import { CopyableId } from './CopyableId';
+import { JobLimitsAndCoverage } from './JobLimitsAndCoverage';
 import {
   formatServedLine,
   formatDurationShort,
@@ -693,6 +694,7 @@ export const ExecutionFlowGraph: React.FC<{ model: ExecutionFlowModel }> = ({ mo
                       )}
                     </div>
                   )}
+                  <JobLimitsAndCoverage job={selectedItem.job} />
                 </>
               )}
             </div>
