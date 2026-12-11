@@ -26,7 +26,7 @@ Bảng kind → nhãn phụ: domain `:Domain`, ip `:IP`, service `:Service`, app
 
 ## Cạnh
 
-Mọi cạnh mang `observed_at`, `valid_from`, `valid_to`, `source_job_id`, `confidence` (bắt buộc). Cạnh tài sản–tài sản mang thêm `relationship_id` (một khoảng hiệu lực trong PG = một cạnh Neo4j, nên lịch sử "mất rồi thấy lại" hiện thành nhiều cạnh song song có khoảng thời gian khác nhau).
+Mọi cạnh mang `observed_at`, `valid_from`, `valid_to`, `source_job_id`, `confidence` (bắt buộc). Cạnh tài sản–tài sản mang thêm `relationship_id` (một khoảng hiệu lực trong PG = một cạnh Neo4j, nên lịch sử "mất rồi thấy lại" hiện thành nhiều cạnh song song có khoảng thời gian khác nhau) và `campaign_ids[]`: danh sách campaign đã sắp xếp, không trùng, lấy từ `relationship_sighting JOIN scan_job` (mọi campaign có job đã thấy quan hệ đó, không chỉ campaign tạo ra nó). Đây là trường thành viên duy nhất của cạnh tài sản–tài sản; truy vấn theo campaign chỉ đi qua cạnh có campaign đó trong `campaign_ids[]`, không có đường lùi về `campaign_id`. Quan hệ chưa có sighting nào mang danh sách rỗng nên không thuộc campaign nào. Cạnh `AFFECTED_BY` vẫn giữ `campaign_id` làm nguồn gốc của bản khớp lỗ hổng, không dùng để xác định thành viên. **Khi deploy bản có `campaign_ids[]` (PR #223) bắt buộc dựng lại toàn bộ sang generation mới** (`python -m aegis.m23_graph rebuild`) trước khi mở lại các màn đọc graph theo campaign; cạnh cũ thiếu trường này sẽ không hiện trong graph theo campaign.
 
 | Cạnh | Từ → tới | Ai sinh | Ghi chú |
 | --- | --- | --- | --- |

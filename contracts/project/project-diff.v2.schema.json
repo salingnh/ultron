@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://aegis.io/contracts/project/project-diff.v2.schema.json",
   "title": "So sánh hai lần chạy của dự án v2",
-  "description": "Response của GET /api/v2/projects/{id}/diff?campaign_id=&base_campaign_id=. Đối xứng theo coverage của từng lần chạy và phiên bản target_version tương ứng.",
+  "description": "Response của GET /api/v2/projects/{id}/diff?campaign_id=&base_campaign_id=. Đối xứng theo coverage của từng lần chạy và phiên bản target_version tương ứng. Luật: (1) chỉ tính là thấy khi có bằng chứng từ job (quan sát, sighting quan hệ, provenance gắn job); tài sản seed ghi lúc tạo lần chạy không tính. (2) Không có bằng chứng coverage ở lần gốc thì mục đó vào base_uncovered, không vào new/changed (áp cho tài sản, dịch vụ, phiên bản và finding); lần chạy không có job nên không sinh delta tài sản, chỉ hiện đổi target_version ở phần đầu. (3) Finding mở = CANDIDATE, CORROBORATED, VERIFIED, REGRESSED (ASSESSABLE_STATUSES); FALSE_POSITIVE và ACCEPTED_RISK xếp vào chưa xác minh; FIXED là đã đóng. (4) Finding được gắn returned chỉ khi job của một lần chạy trước đã thấy đúng finding đó và lần gốc không có; ngược lại là first_time.",
   "type": "object",
   "required": [
     "project_id",
