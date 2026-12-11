@@ -1,3 +1,4 @@
+import type { operations } from './schema';
 import type {
   Campaign,
   ScanJob,
@@ -293,6 +294,13 @@ export const apiClient = {
       headers: { 'Idempotency-Key': key },
       body: JSON.stringify(payload),
     });
+  },
+
+  async getGraph(
+    params: URLSearchParams,
+    signal?: AbortSignal,
+  ): Promise<operations['getGraphView']['responses'][200]['content']['application/json']> {
+    return request('/graph?' + params.toString(), { signal });
   },
 
   async listProjects(params?: {

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { CampaignListScreen } from './screens/CampaignListScreen';
@@ -13,6 +13,8 @@ import { ToolCatalogueScreen } from './screens/ToolCatalogueScreen';
 import { ActivityScreen } from './screens/ActivityScreen';
 import { FindingsScreen } from './screens/FindingsScreen';
 
+const GraphExplorer = lazy(() => import('./screens/GraphExplorer'));
+
 export const App: React.FC = () => {
   return (
     <Routes>
@@ -26,6 +28,7 @@ export const App: React.FC = () => {
         <Route path="campaigns/:id" element={<CampaignDetailScreen />} />
         <Route path="jobs" element={<JobTableFlowScreen />} />
         <Route path="activity" element={<ActivityScreen />} />
+        <Route path="graph" element={<Suspense fallback={<p role="status">Đang mở đồ thị…</p>}><GraphExplorer /></Suspense>} />
         <Route path="assets" element={<AssetGraphScreen />} />
         <Route path="findings" element={<FindingsScreen />} />
         <Route path="findings/:findingId" element={<FindingsScreen />} />
