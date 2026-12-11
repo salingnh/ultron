@@ -338,7 +338,7 @@ export const CampaignPolicyTab: React.FC = () => {
                 marginBottom: 10,
               }}
             >
-              Chiến dịch đã kết thúc ({campaign.status}) — API chỉ cho phép tạo bản chụp RoE mới khi chưa kết thúc.
+              Lượt chạy đã kết thúc ({campaign.status}) — API chỉ cho phép tạo bản chụp RoE mới khi chưa kết thúc.
             </div>
           )}
 
