@@ -32,21 +32,36 @@ __all__ = [
     "candidate_rows",
     "connect",
     "current_matched_pairs",
+    "latest_decision_cte",
     "latest_decisions",
 ]
 
-#: The canonical newest-decision CTE. Callers write `"WITH " + LATEST_DECISION_CTE + " SELECT …"`
-#: and pass the asset filter twice (a `uuid[]` or `None` for every asset).
-LATEST_DECISION_CTE = (
-    "latest AS ("
-    "  SELECT DISTINCT ON (m.package_asset_id, m.vulnerability_id)"
-    "         m.match_id, m.package_asset_id, m.vulnerability_id, m.match_method,"
-    "         m.affected_range, m.confidence, m.snapshot_id, m.matched, m.created_at"
-    "    FROM package_vuln_match m"
-    "   WHERE (%s::uuid[] IS NULL OR m.package_asset_id = ANY(%s::uuid[]))"
-    "   ORDER BY m.package_asset_id, m.vulnerability_id, m.created_at DESC, m.match_id DESC"
-    ")"
-)
+
+def latest_decision_cte(*, historical: bool = False) -> str:
+    """Use scoped_assets and a bound at timestamp for a historical graph read.
+
+    The current-view form retains the positional asset array used by existing consumers.
+    """
+    cutoff = " AND m.created_at <= %(at)s" if historical else ""
+    asset_filter = (
+        "m.package_asset_id IN (SELECT asset_id FROM scoped_assets)"
+        if historical
+        else "(%s::uuid[] IS NULL OR m.package_asset_id = ANY(%s::uuid[]))"
+    )
+    return (
+        "latest AS ("
+        "  SELECT DISTINCT ON (m.package_asset_id, m.vulnerability_id)"
+        "         m.match_id, m.package_asset_id, m.vulnerability_id, m.match_method,"
+        "         m.affected_range, m.confidence, m.snapshot_id, m.matched, m.created_at"
+        "    FROM package_vuln_match m"
+        f"   WHERE {asset_filter}{cutoff}"
+        "   ORDER BY m.package_asset_id, m.vulnerability_id, m.created_at DESC, m.match_id DESC"
+        ")"
+    )
+
+
+#: Callers using the current view pass the optional uuid[] asset filter twice.
+LATEST_DECISION_CTE = latest_decision_cte()
 
 #: Read-side connection of this module: autocommit, dict rows, the contract search path.
 SEARCH_PATH = "SET search_path = aegis, public"

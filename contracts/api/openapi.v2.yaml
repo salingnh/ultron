@@ -1083,6 +1083,98 @@ paths:
             application/json:
               schema:
                 $ref: ../common/error.v2.schema.json
+  /graph:
+    get:
+      tags: [graph]
+      operationId: getGraphView
+      summary: Đồ thị tri thức trong các lượt chạy của dự án
+      description: >-
+        Cần project_id hoặc ít nhất một campaign_id. Khi chỉ chọn dự án, lấy tất cả lượt
+        chạy của dự án. Nếu truyền cả hai, mỗi lượt chạy phải thuộc dự án. Cạnh lấy nguồn
+        từ sighting mới nhất trong phạm vi đã chọn và còn hiệu lực tại as_of. Trang kế tiếp
+        bổ sung các cạnh khi đầu mút thứ hai đã có mặt. Dùng cùng bộ lọc khi tiếp tục trang.
+      security:
+      - operatorToken: []
+      parameters:
+      - $ref: '#/components/parameters/ProjectIdQuery'
+      - name: campaign_id
+        in: query
+        style: form
+        explode: true
+        schema:
+          type: array
+          minItems: 1
+          maxItems: 5
+          items:
+            $ref: ../common/ids.v2.schema.json#/$defs/Id
+      - name: as_of
+        in: query
+        schema:
+          $ref: ../common/ids.v2.schema.json#/$defs/Timestamp
+      - name: node_kinds
+        in: query
+        schema:
+          type: array
+          maxItems: 16
+          items:
+            $ref: ../graph/graph-view.v2.schema.json#/$defs/NodeKind
+      - name: edge_types
+        in: query
+        schema:
+          type: array
+          maxItems: 12
+          items:
+            $ref: ../graph/graph-view.v2.schema.json#/$defs/EdgeType
+      - name: severity
+        in: query
+        schema:
+          type: array
+          maxItems: 7
+          items:
+            $ref: ../graph/graph-view.v2.schema.json#/$defs/Severity
+      - name: kev
+        in: query
+        schema:
+          type: boolean
+      - name: finding_status
+        in: query
+        schema:
+          type: array
+          maxItems: 7
+          items:
+            $ref: ../finding/finding-status.v2.schema.json
+      - name: group_by
+        in: query
+        schema:
+          type: string
+          enum: [asset, host]
+          default: host
+      - name: q
+        in: query
+        schema:
+          type: string
+          maxLength: 128
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 2000
+          default: 1000
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Trang kết quả. Trường truncation_reasons chỉ rõ thiếu nút, cạnh hoặc timeout.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GraphView'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
   /assets:
     get:
       tags:
@@ -2159,6 +2251,8 @@ components:
           schema:
             $ref: ../project/project.v2.schema.json
   schemas:
+    GraphView:
+      $ref: ../graph/graph-view.v2.schema.json
     VerificationTerminalReason:
       $ref: ../verification/verification-terminal-availability.v2.schema.json#/$defs/VerificationTerminalReason
     EvidenceHistoryPage:
