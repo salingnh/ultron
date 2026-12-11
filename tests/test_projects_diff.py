@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
+from uuid import uuid4
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from psycopg.types.json import Jsonb
 
 from aegis import validation
+from aegis.m27_ingestion.ids import uuid7
 from tests import campaign_support as support
 
 requires_postgres = pytest.mark.skipif(
@@ -125,3 +128,143 @@ def test_project_diff_two_runs_with_target_versions_and_coverage(
             "SELECT count(*) FROM aegis.campaign WHERE project_id = %s", (pid,)
         ).fetchone()
         assert cnt == (2,)
+
+
+def _seed_job(conn: psycopg.Connection[tuple[object, ...]], campaign_id: str) -> tuple[str, str]:
+    """One approved decision, its job and that job's evidence for an API-created campaign."""
+    row = conn.execute(
+        "SELECT c.current_policy_version, c.scope_id, t.target_id"
+        "  FROM aegis.campaign c JOIN aegis.campaign_target t USING (scope_id)"
+        " WHERE c.campaign_id = %s",
+        (campaign_id,),
+    ).fetchone()
+    assert row is not None
+    policy_version, scope_id, target_id = row
+    decision_id, job_id, evidence_id = str(uuid7()), str(uuid7()), str(uuid7())
+    actor = Jsonb({"kind": "module", "id": "M03"})
+    refs = Jsonb([{"seed_id": str(target_id)}])
+    trace = "c" * 32
+    conn.execute(
+        "INSERT INTO aegis.policy_decision (decision_id, campaign_id, capability, provider,"
+        " targets, input, decision, rationale, requested_by, target_refs, policy_version,"
+        " scope_id, idempotency_key, trace_id) VALUES (%s, %s, 'dns.resolve', 'dnsx', '{}',"
+        " '{}', 'approved', 'diff test', %s, %s, %s, %s, %s, %s)",
+        (decision_id, campaign_id, actor, refs, policy_version, scope_id, job_id, trace),
+    )
+    conn.execute(
+        "INSERT INTO aegis.scan_job (job_id, campaign_id, decision_id, capability, provider,"
+        " provider_version, adapter_version, image_digest, manifest_sha256, scan_cycle,"
+        " job_fingerprint, policy_version, scope_id, input, targets, target_refs, requested_by,"
+        " rationale, trace_id) VALUES (%s, %s, %s, 'dns.resolve', 'dnsx', '1.0.0', '1.0.0',"
+        " %s, %s, %s, %s, %s, %s, '{}', '{}', %s, %s, 'diff test', %s)",
+        (
+            job_id,
+            campaign_id,
+            decision_id,
+            "sha256:" + "a" * 64,
+            "b" * 64,
+            str(uuid7()),
+            uuid4().hex,
+            policy_version,
+            scope_id,
+            refs,
+            actor,
+            trace,
+        ),
+    )
+    conn.execute(
+        "INSERT INTO aegis.evidence (evidence_id, sha256, storage_uri, campaign_id, job_id,"
+        " size_bytes, media_type, kind, classification, source_tool)"
+        " VALUES (%s, %s, %s, %s, %s, 1, 'application/json', 'raw_output', 'INTERNAL', 'dnsx')",
+        (evidence_id, "d" * 64, f"s3://evidence/{job_id}", campaign_id, job_id),
+    )
+    return job_id, evidence_id
+
+
+def _seed_finding(
+    conn: psycopg.Connection[tuple[object, ...]], rule_id: str, campaign_id: str, job_id: str
+) -> str:
+    finding_id = str(uuid7())
+    conn.execute(
+        "INSERT INTO aegis.finding (finding_id, fingerprint, asset_id, rule_id, category, title,"
+        " status, first_seen, last_seen, first_job_id, first_campaign_id)"
+        " SELECT %s, %s, asset_id, %s, 'exposure', %s, 'CANDIDATE', now(), now(), %s, %s"
+        "   FROM aegis.asset WHERE canonical_key = 'dns:findings.lab.aegis.test'",
+        (finding_id, uuid4().hex * 2, rule_id, rule_id, job_id, campaign_id),
+    )
+    return finding_id
+
+
+def _seed_finding_run(
+    conn: psycopg.Connection[tuple[object, ...]],
+    finding_id: str,
+    job: tuple[str, str],
+    *,
+    seen: bool,
+    minute: int,
+) -> None:
+    job_id, evidence_id = job
+    conn.execute(
+        "INSERT INTO aegis.finding_run (finding_id, scan_id, seen, status, severity,"
+        " evidence_id, observed_at)"
+        " VALUES (%s, %s, %s, 'CANDIDATE', 'UNRATED', %s, now() + make_interval(mins => %s))",
+        (finding_id, job_id, seen, evidence_id if seen else None, minute),
+    )
+
+
+@requires_postgres
+def test_project_diff_reads_finding_runs_through_the_campaign_jobs(
+    dsn: str, client: TestClient
+) -> None:
+    created = client.post(
+        f"{support.API}/projects",
+        json={
+            **support.campaign_body(
+                name="Findings Diff", targets={"domains": ["findings.lab.aegis.test"]}
+            ),
+            "start_now": True,
+        },
+        headers={**support.auth(), "Idempotency-Key": "diff-findings-1"},
+    )
+    assert created.status_code == 201, created.text
+    pid = created.json()["project_id"]
+    c1 = created.json()["open_campaign"]["campaign_id"]
+    with psycopg.connect(dsn) as conn:
+        base_job = _seed_job(conn, c1)
+        gone = _seed_finding(conn, "rule.gone", c1, base_job[0])
+        not_rechecked = _seed_finding(conn, "rule.not-rechecked", c1, base_job[0])
+        _seed_finding_run(conn, gone, base_job, seen=True, minute=0)
+        _seed_finding_run(conn, not_rechecked, base_job, seen=True, minute=0)
+    cancelled = client.post(
+        f"{support.API}/campaigns/{c1}/cancel", json={"reason": "done"}, headers=support.auth()
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    started = client.post(
+        f"{support.API}/projects/{pid}/campaigns",
+        headers={**support.auth(), "Idempotency-Key": "diff-findings-2"},
+    )
+    assert started.status_code == 202, started.text
+    c2 = started.json()["campaign_id"]
+    with psycopg.connect(dsn) as conn:
+        first_job = _seed_job(conn, c2)
+        last_job = _seed_job(conn, c2)
+        new = _seed_finding(conn, "rule.new", c2, first_job[0])
+        _seed_finding_run(conn, new, first_job, seen=True, minute=1)
+        # Two jobs of one campaign checked the same finding: the later observation decides.
+        _seed_finding_run(conn, gone, first_job, seen=True, minute=1)
+        _seed_finding_run(conn, gone, last_job, seen=False, minute=2)
+
+    response = client.get(f"{support.API}/projects/{pid}/diff", headers=support.auth())
+    assert response.status_code == 200, response.text
+    findings = response.json()["findings"]
+    assert [item["finding_id"] for item in findings["new"]] == [new]
+    assert [item["finding_id"] for item in findings["fixed"]] == [gone]
+    assert [item["finding_id"] for item in findings["unverified"]] == [not_rechecked]
+    assert findings["counts"] == {
+        "new": 1,
+        "base_uncovered": 0,
+        "open": 0,
+        "fixed": 1,
+        "regressed": 0,
+        "unverified": 1,
+    }

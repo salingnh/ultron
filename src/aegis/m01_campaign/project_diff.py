@@ -267,13 +267,15 @@ def _finding_runs(
 ) -> dict[str, Mapping[str, Any]]:
     rows = connection.execute(
         """
-        SELECT fr.finding_id, fr.seen, fr.status, fr.severity,
+        SELECT DISTINCT ON (fr.finding_id)
+               fr.finding_id, fr.seen, fr.status, fr.severity,
                f.rule_id, f.title, a.canonical_key AS asset_key
-          FROM aegis.finding_run fr
+          FROM aegis.scan_job j
+          JOIN aegis.finding_run fr ON fr.scan_id = j.job_id
           JOIN aegis.finding f ON f.finding_id = fr.finding_id
           JOIN aegis.asset a ON a.asset_id = f.asset_id
-         WHERE fr.scan_id = %s
-         ORDER BY fr.finding_id
+         WHERE j.campaign_id = %s
+         ORDER BY fr.finding_id, fr.observed_at DESC, fr.scan_id DESC
         """,
         (campaign_id,),
     ).fetchall()
