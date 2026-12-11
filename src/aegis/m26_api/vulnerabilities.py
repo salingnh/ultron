@@ -27,6 +27,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi import status as http_status
 
 from aegis import validation
+from aegis.m18_intel.current import current_intel_join
 from aegis.m20_vuln import visibility
 from aegis.m20_vuln.matching import (
     TARGET_PREDICATES,
@@ -72,16 +73,10 @@ QUERY = (
     "        latest.created_at,"
     "        nvd.cvss AS nvd_cvss, k.kev AS kev_json, e.epss AS epss_json"
     "   FROM latest"
-    "   LEFT JOIN vulnerability_current nvd"
-    "     ON nvd.vulnerability_id = latest.vulnerability_id AND nvd.source = 'nvd'"
-    "    AND NOT nvd.withdrawn"
-    "   LEFT JOIN vulnerability_current k"
-    "     ON k.vulnerability_id = latest.vulnerability_id AND k.source = 'kev'"
-    "    AND NOT k.withdrawn"
-    "   LEFT JOIN vulnerability_current e"
-    "     ON e.vulnerability_id = latest.vulnerability_id AND e.source = 'epss'"
-    "    AND NOT e.withdrawn"
-    "  WHERE latest.package_asset_id = %s"
+    + current_intel_join("latest", "nvd", "nvd", "cvss")
+    + current_intel_join("latest", "k", "kev", "kev")
+    + current_intel_join("latest", "e", "epss", "epss")
+    + "  WHERE latest.package_asset_id = %s"
     "    AND (%s::uuid IS NULL OR EXISTS ("
     "          SELECT 1 FROM asset_campaign ac"
     "           WHERE ac.asset_id = latest.package_asset_id AND ac.campaign_id = %s::uuid))"

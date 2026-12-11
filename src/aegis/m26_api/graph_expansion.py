@@ -12,6 +12,7 @@ from psycopg.errors import QueryCanceled
 
 from aegis import validation
 from aegis.contracts_gen.graph.graph_view_v2_schema import EdgeType
+from aegis.m18_intel.current import current_intel_join
 from aegis.m20_vuln.visibility import latest_decision_cte
 from aegis.m23_graph.queries import STALE_AFTER, iso_z
 from aegis.m26_api import graph_view as view
@@ -45,9 +46,9 @@ _CANDIDATES = (
            ) AS pos
       FROM latest l
     """
-    + view.current_intel_join("l", "n", "nvd", "cvss")
-    + view.current_intel_join("l", "k", "kev", "kev")
-    + view.current_intel_join("l", "e", "epss", "epss")
+    + current_intel_join("l", "n", "nvd", "cvss")
+    + current_intel_join("l", "k", "kev", "kev")
+    + current_intel_join("l", "e", "epss", "epss")
     + """
      WHERE l.package_asset_id = %(asset)s::uuid AND l.matched
 )
