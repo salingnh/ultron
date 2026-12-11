@@ -238,14 +238,12 @@ def test_project_targets_merge_nine_runs_and_keep_seed_lineage() -> None:
             runs.append(started.json()["campaign_id"])
 
         with connect(dsn) as db:
-            assert (
-                db.execute(
-                    "SELECT count(DISTINCT t.target_id) AS n FROM campaign_target t "
-                    "JOIN campaign c USING (scope_id) WHERE c.project_id = %s",
-                    (project,),
-                ).fetchone()["n"]
-                == 63
-            )
+            declared = db.execute(
+                "SELECT count(DISTINCT t.target_id) AS n FROM campaign_target t "
+                "JOIN campaign c USING (scope_id) WHERE c.project_id = %s",
+                (project,),
+            ).fetchone()
+            assert declared is not None and declared["n"] == 63
             for run, key in ((runs[0], "first"), (runs[-1], "last")):
                 row = db.execute(
                     """
