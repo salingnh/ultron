@@ -82,7 +82,7 @@ class RelationshipSnapshot:
     valid_to: datetime | None
     source_job_id: str
     confidence: float
-    campaign_id: str
+    campaign_ids: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
