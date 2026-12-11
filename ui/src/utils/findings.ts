@@ -8,16 +8,6 @@ import type {
 
 export type ChipVariant = 'success' | 'warning' | 'accent' | 'danger' | 'neutral';
 
-export const FINDING_STATUS_OPTIONS: readonly FindingStatus[] = [
-  'CANDIDATE',
-  'CORROBORATED',
-  'VERIFIED',
-  'FALSE_POSITIVE',
-  'ACCEPTED_RISK',
-  'FIXED',
-  'REGRESSED',
-];
-
 export const FINDING_SEVERITY_OPTIONS: readonly FindingSeverity[] = [
   'CRITICAL',
   'HIGH',
@@ -40,6 +30,9 @@ export const FINDING_STATUS_META: Record<
   FIXED: { label: 'Đã khắc phục (FIXED)', shortLabel: 'FIXED', variant: 'success' },
   REGRESSED: { label: 'Tái phát (REGRESSED)', shortLabel: 'REGRESSED', variant: 'danger' },
 };
+
+export const FINDING_STATUS_OPTIONS: readonly FindingStatus[] =
+  Object.keys(FINDING_STATUS_META) as FindingStatus[];
 
 export const FINDING_SEVERITY_META: Record<
   FindingSeverity,

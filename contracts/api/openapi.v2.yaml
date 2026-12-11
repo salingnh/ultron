@@ -1142,7 +1142,7 @@ paths:
         in: query
         schema:
           type: array
-          maxItems: 7
+          maxItems: 8
           items:
             $ref: ../finding/finding-status.v2.schema.json
       - name: group_by
