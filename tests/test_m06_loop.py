@@ -101,7 +101,7 @@ def test_a_job_that_did_not_come_through_m05_has_no_plan(database: str) -> None:
 def test_the_denylist_and_the_caps_come_from_the_signed_policy_version(database: str) -> None:
     """A policy adopted after the task was signed must not change the task's limits (review P2)."""
     policy = policy_document(
-        target_denylist=["10.50.0.0/16"],
+        scope_exclusions={"hosts": ["10.50.0.0/16"]},
         rate_limits={
             "requests_per_second_per_host": 1,
             "max_concurrent_connections_per_host": 1,
@@ -119,7 +119,7 @@ def test_the_denylist_and_the_caps_come_from_the_signed_policy_version(database:
             connection,
             campaign_id=campaign.campaign_id,
             policy=policy_document(
-                target_denylist=[], rate_limits={"requests_per_second_per_host": 9}
+                scope_exclusions={"hosts": []}, rate_limits={"requests_per_second_per_host": 9}
             ),
             reason="test: a later policy must not widen a signed job",
             actor={"kind": "operator", "id": "op-g16"},
@@ -127,7 +127,8 @@ def test_the_denylist_and_the_caps_come_from_the_signed_policy_version(database:
         )
     with dict_connection(database) as connection:
         plan = loop.plan_for(connection, job_id, _registry(database))
-    assert plan.target_denylist == ("10.50.0.0/16",)
+    assert plan.scope_exclusions.excludes_host("10.50.0.1")
+    assert plan.legacy_denylist == ()
     assert plan.per_host_rps == 1.0
     assert plan.per_host_max_connections == 1
 

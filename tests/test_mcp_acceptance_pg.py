@@ -260,7 +260,12 @@ def test_a_denylisted_capability_is_not_listed_and_its_call_is_refused() -> None
 
 def test_a_policy_refusal_records_the_session_as_proposer() -> None:
     with migrated_database() as dsn:
-        seeded = seed_campaign(dsn, policy=policy_document(target_denylist=["internal.example"]))
+        seeded = seed_campaign(
+            dsn,
+            policy=policy_document(
+                scope_exclusions={"hosts": ["internal.example", "*.internal.example"]}
+            ),
+        )
         seed_agent_session(
             dsn,
             seeded.campaign_id,

@@ -1,0 +1,8 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aegis.io/contracts/campaign/roe-policy-write.v2.schema.json",
+  "title": "Writable campaign execution settings v2",
+  "type": "object",
+  "allOf": [{ "$ref": "roe-policy.v2.schema.json" }],
+  "properties": { "target_denylist": false }
+}

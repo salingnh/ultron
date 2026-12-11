@@ -9,10 +9,12 @@
         "requests_per_second_per_host": 20,
         "jobs_per_minute": 30
       },
-      "target_denylist": [
-        "169.254.169.254"
-      ],
-      "network_profile": "lab"
+      "network_profile": "lab",
+      "scope_exclusions": {
+        "hosts": [
+          "169.254.169.254"
+        ]
+      }
     }
   },
   "seeds": [

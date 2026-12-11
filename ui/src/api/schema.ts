@@ -1152,8 +1152,8 @@ export interface components {
              * @enum {string}
              */
             network_profile?: "lab" | "internet";
-            /** @description Danh sách mục tiêu bị loại bổ sung. Sandbox luôn cách ly hạ tầng điều khiển/dữ liệu; kiểm tra cấu hình này áp dụng cho mọi job. */
-            target_denylist?: string[];
+            /** @description Danh sách mục tiêu loại trừ trong lịch sử RoE. API chỉ trả lại trường này khi đọc snapshot cũ. */
+            readonly target_denylist?: string[];
             /** @description Phạm vi loại trừ tùy chọn trong snapshot: host chính xác, tên miền con wildcard, IP/CIDR, hoặc tiền tố đường dẫn HTTP theo host hay toàn cục. */
             scope_exclusions?: {
                 hosts?: string[];
@@ -1457,6 +1457,10 @@ export interface components {
                 ProjectRule: "project_run_active" | "project_not_active" | "project_closed" | "authorization_expired";
             };
         };
+        /** Writable campaign execution settings v2 */
+        "roe-policy-write.v2.schema": {
+            target_denylist?: never;
+        } & components["schemas"]["roe-policy.v2.schema"];
         /**
          * Yêu cầu tạo dự án v2
          * @description Body của POST /api/v2/projects. Bắt buộc header Idempotency-Key. Server gán created_by từ principal đã xác minh.
@@ -1465,7 +1469,7 @@ export interface components {
             name: string;
             objective: string;
             targets: components["schemas"]["Targets"];
-            policy: components["schemas"]["roe-policy.v2.schema"];
+            policy: components["schemas"]["roe-policy-write.v2.schema"];
             schedule?: components["schemas"]["project-schedule.v2.schema"] | null;
             /**
              * @description Hành động khi ủy quyền (authorization.valid_until) hết hạn.
@@ -3850,7 +3854,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    policy: components["schemas"]["roe-policy.v2.schema"];
+                    policy: components["schemas"]["roe-policy-write.v2.schema"];
                     /** @default true */
                     apply_to_open_campaign?: boolean;
                 };
@@ -4118,7 +4122,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    policy: components["schemas"]["roe-policy.v2.schema"];
+                    policy: components["schemas"]["roe-policy-write.v2.schema"];
                     reason: string;
                 };
             };
