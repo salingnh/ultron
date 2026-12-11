@@ -26,7 +26,7 @@
       "$ref": "../campaign/campaign-create.v2.schema.json#/$defs/Targets"
     },
     "policy": {
-      "$ref": "../campaign/roe-policy.v2.schema.json"
+      "$ref": "../campaign/roe-policy-write.v2.schema.json"
     },
     "schedule": {
       "oneOf": [

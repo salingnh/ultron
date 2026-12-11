@@ -474,7 +474,6 @@ class PostgresJobService:
                 policy=campaign,
                 record=record,
                 merged_input=merged_input,
-                raw_targets=list(targets.raw),
             )
             depends_on = check_dependencies(
                 conn,
@@ -673,7 +672,7 @@ class PostgresJobService:
                 f"campaign {campaign_id} points at policy {policy_version}, which has no snapshot"
             )
         policy = snapshot[0]
-        validation.validate("campaign/roe-policy.v2.schema.json", policy)
+        validation.validate("campaign/roe-policy-write.v2.schema.json", policy)
         return CampaignPolicy(
             campaign_id=str(row[0]),
             policy_version=policy_version,

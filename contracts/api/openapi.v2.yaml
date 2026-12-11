@@ -217,7 +217,7 @@ paths:
               - policy
               properties:
                 policy:
-                  $ref: ../campaign/roe-policy.v2.schema.json
+                  $ref: ../campaign/roe-policy-write.v2.schema.json
                 apply_to_open_campaign:
                   type: boolean
                   default: true
@@ -531,7 +531,7 @@ paths:
               - reason
               properties:
                 policy:
-                  $ref: ../campaign/roe-policy.v2.schema.json
+                  $ref: ../campaign/roe-policy-write.v2.schema.json
                 reason:
                   type: string
                   minLength: 3

@@ -65,7 +65,7 @@ __all__ = [
 ]
 
 CAMPAIGN_READ = "campaign/campaign.v2.schema.json"
-ROE_POLICY = "campaign/roe-policy.v2.schema.json"
+ROE_POLICY = "campaign/roe-policy-write.v2.schema.json"
 ID_REFERENCE = "common/ids.v2.schema.json#/$defs/Id"
 
 POLICY_SCOPE = "POST /campaigns/{campaign_id}/policy"

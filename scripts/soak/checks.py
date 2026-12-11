@@ -814,7 +814,7 @@ def c12_canaries(conn: Any, context: Context) -> list[Check]:
         "   AND NOT EXISTS (SELECT 1 FROM aegis.policy_decision d"
         "                   WHERE d.campaign_id = c.campaign_id"
         "                     AND d.error->>'code' IN"
-        "                         ('OUT_OF_SCOPE','POLICY_DENIED','target_denied',"
+        "                         ('OUT_OF_SCOPE','POLICY_DENIED','target_denied','TARGET_EXCLUDED',"
         "                          'target_out_of_scope','capability_denied'))"
         "   AND NOT EXISTS (SELECT 1 FROM aegis.campaign_ledger l"
         "                   WHERE l.campaign_id = c.campaign_id AND l.kind = 'blocker')",

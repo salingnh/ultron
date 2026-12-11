@@ -129,7 +129,7 @@ def test_the_same_key_with_another_body_is_an_idempotency_conflict() -> None:
 
 def test_a_policy_refusal_is_an_error_result_with_the_contract_shape() -> None:
     refusal = M05Error.policy_denied(
-        "target_denylist", "the target is in the campaign's deny list", field="/input/targets"
+        "capability_denied", "the capability is excluded by policy", field="/input/targets"
     )
     service = make_service(jobs=FakeJobService(refusals={ENUMERATE: refusal}))
     result = call(service)
