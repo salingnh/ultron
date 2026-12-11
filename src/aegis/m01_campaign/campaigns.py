@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import psycopg
+from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from aegis.common import agent_sessions
@@ -360,22 +361,24 @@ def _counts_by_array(seeds: Sequence[SeedTarget]) -> dict[str, int]:
 
 def get_campaign(connection: psycopg.Connection[Any], campaign_id: str) -> dict[str, Any] | None:
     """The campaign.v2 read model of one campaign, or None when it does not exist."""
-    row = connection.execute(
-        f"""
-        WITH page AS (
-          SELECT {CAMPAIGN_COLUMNS}, p.policy AS policy, s.targets AS targets
-            FROM aegis.campaign c
-            JOIN aegis.policy_snapshot p ON p.policy_version = c.current_policy_version
-            JOIN aegis.scope_snapshot s ON s.scope_id = c.scope_id
-           WHERE c.campaign_id = %s
-        ),
-        {_STATS_CTES}
-        SELECT {_STATS_SELECT}
-          FROM page pg
-          {_STATS_JOINS}
-        """,
-        (campaign_id,),
-    ).fetchone()
+    # M05 reaches this on its own tuple-row connection (`change_status`), so name the row factory.
+    with connection.cursor(row_factory=dict_row) as cursor:
+        row = cursor.execute(
+            f"""
+            WITH page AS (
+              SELECT {CAMPAIGN_COLUMNS}, p.policy AS policy, s.targets AS targets
+                FROM aegis.campaign c
+                JOIN aegis.policy_snapshot p ON p.policy_version = c.current_policy_version
+                JOIN aegis.scope_snapshot s ON s.scope_id = c.scope_id
+               WHERE c.campaign_id = %s
+            ),
+            {_STATS_CTES}
+            SELECT {_STATS_SELECT}
+              FROM page pg
+              {_STATS_JOINS}
+            """,
+            (campaign_id,),
+        ).fetchone()
     return None if row is None else _row_to_wire(row, with_snapshots=True)
 
 

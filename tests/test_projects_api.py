@@ -192,7 +192,15 @@ def test_project_lifecycle_versions_schedule_and_close(client: TestClient) -> No
         == 400
     )
 
-    # Close project cancels open campaign and refuses subsequent mutations with project_closed.
+    # Invalid close body is rejected with 400.
+    bad_close = client.post(
+        f"{support.API}/projects/{pid}/close",
+        json={"reason": "finished", "extra": 1},
+        headers={**support.auth(), "Idempotency-Key": "proj-close-bad"},
+    )
+    assert bad_close.status_code == 400
+
+    # Close project cancels open campaign with 'project_closed' and keeps user reason on project.
     closed = client.post(
         f"{support.API}/projects/{pid}/close",
         json={"reason": "finished"},
@@ -200,12 +208,23 @@ def test_project_lifecycle_versions_schedule_and_close(client: TestClient) -> No
     )
     assert closed.status_code == 200
     assert closed.json()["status"] == "CLOSED"
+    assert closed.json()["status_reason"] == "finished"
     assert closed.json()["closed_at"] is not None
 
     c_after = client.get(
         f"{support.API}/campaigns/{camp['campaign_id']}", headers=support.auth()
     ).json()
     assert c_after["status"] == "CANCELLED"
+    assert c_after["status_reason"] == "project_closed"
+
+    # Repeated close with a new Idempotency-Key returns 200 (idempotent).
+    closed_again = client.post(
+        f"{support.API}/projects/{pid}/close",
+        json={"reason": "finished"},
+        headers={**support.auth(), "Idempotency-Key": "proj-close-2"},
+    )
+    assert closed_again.status_code == 200
+    assert closed_again.json()["status"] == "CLOSED"
 
     after_close = client.patch(
         f"{support.API}/projects/{pid}",

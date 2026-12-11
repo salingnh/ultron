@@ -26,14 +26,20 @@ DECLARE
   image_key text := 'oci:sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
   kind text;
 BEGIN
+  INSERT INTO project (project_id, name, objective, status, on_expiry, created_by)
+    VALUES (camp, 'Artifact findings', '0013 fixture', 'ACTIVE', 'skip_new_runs', '{"kind":"operator","id":"fixture"}');
+  INSERT INTO project_target_version (project_id, version, targets, targets_hash, created_by)
+    VALUES (camp, 1, jsonb_build_object('images', jsonb_build_array(image_digest)), repeat('5', 64), '{"kind":"operator","id":"fixture"}');
+  INSERT INTO project_policy (project_id, version, policy, policy_hash, created_by)
+    VALUES (camp, 1, '{"network_profile":"lab","max_parallel_jobs":10,"max_duration_hours":168}', repeat('5', 64), '{"kind":"operator","id":"fixture"}');
   INSERT INTO policy_snapshot
     VALUES ('roe-13', camp, '{"network_profile":"lab","max_parallel_jobs":10,"max_duration_hours":168}',
             repeat('5', 64), '{"kind":"operator","id":"fixture"}');
   INSERT INTO scope_snapshot
     VALUES (scope, camp, jsonb_build_object('images', jsonb_build_array(image_digest)));
-  INSERT INTO campaign (campaign_id, name, objective, current_policy_version, scope_id, created_by)
+  INSERT INTO campaign (campaign_id, name, objective, current_policy_version, scope_id, created_by, project_id, project_target_version, trigger)
     VALUES (camp, 'Artifact findings', '0013 fixture', 'roe-13', scope,
-            '{"kind":"operator","id":"fixture"}');
+            '{"kind":"operator","id":"fixture"}', camp, 1, 'manual');
   INSERT INTO campaign_target VALUES (image, scope, 'oci_image', image_digest, image_key);
   INSERT INTO asset (asset_id, canonical_key, kind, first_seen, last_seen, first_job_id,
                      normalization_version)

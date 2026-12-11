@@ -19,8 +19,8 @@ assert:
   when the campaign budget is spent (`BudgetExceeded`), and both paths end the session with a
   contract stop reason.
 * **Idle is a decision, not an error.** A session with no job and no new evidence answers `wait`;
-  it returns `idle=True` so M02's own `idle_cycles_before_pause` counter can pause the campaign with
-  a reason (the session never pauses a campaign itself).
+  it returns `idle=True` until `idle_cycles + 1 >= idle_cycles_before_pause`, when M03 ends the
+  session with `decision="stop"` and `stop_reason="no_new_evidence"` so M02 completes the campaign.
 
 `AwaitResult` semantics in G1 (G1.2b is asynchronous acceptance): a capability call returns a job
 id, not the job's output. The node collects the MCP answer, and the *job's* result arrives in a
@@ -308,6 +308,10 @@ class SessionNodes:
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await task
+
+    @property
+    def loaded_context(self) -> CampaignContext | None:
+        return self._loaded
 
     def loaded(self) -> CampaignContext:
         if self._loaded is None:

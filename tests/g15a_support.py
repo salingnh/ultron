@@ -220,8 +220,8 @@ def job_completed_payload(job: dict[str, Any], status: str) -> dict[str, Any]:
 def api_app(dsn: str) -> FastAPI:
     """The M26 app with the campaign/jobs/flow/events routers, as `main.build_registry` mounts."""
     registry = RouterRegistry()
-    register_projects(registry)
     register_campaigns(registry)
+    register_projects(registry)
     register_jobs(registry)
     flow.register(registry)
     events.register(registry)

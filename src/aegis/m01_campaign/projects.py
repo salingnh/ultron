@@ -49,9 +49,12 @@ def _canonical_hash(payload: Mapping[str, Any] | None) -> str:
 
 
 def check_internet_authorization_expiry(
-    policy: Mapping[str, Any], *, now: datetime | None = None
+    policy: Mapping[str, Any],
+    *,
+    now: datetime | None = None,
+    connection: psycopg.Connection[Any] | None = None,
 ) -> None:
-    """Refuse internet runs once `authorization.valid_until` is in the past (UTC date)."""
+    """Refuse internet runs once `authorization.valid_until` is in the past (DB current_date)."""
     if str(policy.get("network_profile") or "internet") != "internet":
         return
     auth = policy.get("authorization")
@@ -60,7 +63,11 @@ def check_internet_authorization_expiry(
     valid_until = auth.get("valid_until")
     if not isinstance(valid_until, str) or not valid_until:
         return
-    today = (now or datetime.now(UTC)).astimezone(UTC).date()
+    if connection is not None and now is None:
+        db_row = connection.execute("SELECT current_date AS today").fetchone()
+        today = db_row["today"] if db_row is not None else datetime.now(UTC).date()
+    else:
+        today = (now or datetime.now(UTC)).astimezone(UTC).date()
     if date.fromisoformat(valid_until) < today:
         raise CampaignPolicyDenied(
             "authorization_expired",
@@ -293,15 +300,18 @@ def _open_campaign_for_project(
 ) -> Mapping[str, Any] | None:
     return connection.execute(
         """
-        SELECT c.campaign_id, c.name, c.status, c.status_reason, c.trigger,
-               c.scheduled_for, c.project_target_version, c.created_at, c.started_at, c.ended_at,
-               (SELECT count(*)::integer FROM aegis.campaign c2
-                 WHERE c2.project_id = c.project_id
-                   AND (c2.created_at, c2.campaign_id) <= (c.created_at, c.campaign_id)) AS run_no
-          FROM aegis.campaign c
-         WHERE c.project_id = %s
-           AND c.status = ANY(%s)
-         ORDER BY c.created_at DESC, c.campaign_id DESC
+        WITH numbered AS (
+            SELECT c.campaign_id, c.name, c.status, c.status_reason, c.trigger,
+                   c.scheduled_for, c.project_target_version, c.created_at,
+                   c.started_at, c.ended_at,
+                   row_number() OVER (ORDER BY c.created_at, c.campaign_id)::integer AS run_no
+              FROM aegis.campaign c
+             WHERE c.project_id = %s
+        )
+        SELECT *
+          FROM numbered
+         WHERE status = ANY(%s)
+         ORDER BY created_at DESC, campaign_id DESC
          LIMIT 1
         """,
         (project_id, list(OPEN_CAMPAIGN_STATUSES)),
@@ -313,14 +323,17 @@ def _latest_campaign_for_project(
 ) -> Mapping[str, Any] | None:
     return connection.execute(
         """
-        SELECT c.campaign_id, c.name, c.status, c.status_reason, c.trigger,
-               c.scheduled_for, c.project_target_version, c.created_at, c.started_at, c.ended_at,
-               (SELECT count(*)::integer FROM aegis.campaign c2
-                 WHERE c2.project_id = c.project_id
-                   AND (c2.created_at, c2.campaign_id) <= (c.created_at, c.campaign_id)) AS run_no
-          FROM aegis.campaign c
-         WHERE c.project_id = %s
-         ORDER BY c.created_at DESC, c.campaign_id DESC
+        WITH numbered AS (
+            SELECT c.campaign_id, c.name, c.status, c.status_reason, c.trigger,
+                   c.scheduled_for, c.project_target_version, c.created_at,
+                   c.started_at, c.ended_at,
+                   row_number() OVER (ORDER BY c.created_at, c.campaign_id)::integer AS run_no
+              FROM aegis.campaign c
+             WHERE c.project_id = %s
+        )
+        SELECT *
+          FROM numbered
+         ORDER BY created_at DESC, campaign_id DESC
          LIMIT 1
         """,
         (project_id,),
@@ -342,7 +355,7 @@ def create_project(
     start_now = bool(body.get("start_now", True))
 
     if start_now:
-        check_internet_authorization_expiry(policy)
+        check_internet_authorization_expiry(policy, connection=connection)
     check_internet_targets(seeds=seed_targets(targets), policy=policy, binder=binder)
 
     project_id = new_id()
@@ -839,7 +852,9 @@ def close_project(
     """Permanently close the project and cancel any open campaign."""
     row = _lock_project(connection, project_id)
     if row["status"] == "CLOSED":
-        raise ProjectRuleConflict(project_id, "project_closed", "Dự án đã đóng vĩnh viễn.")
+        existing = get_project(connection, project_id)
+        assert existing is not None
+        return existing
 
     why = (reason or "").strip() or "closed_by_operator"
     open_c = _open_campaign_for_project(connection, project_id)
@@ -848,7 +863,7 @@ def close_project(
             connection,
             campaign_id=str(open_c["campaign_id"]),
             action="cancel",
-            reason=why,
+            reason="project_closed",
             actor=actor,
             trace_id=trace_id,
         )
@@ -911,7 +926,7 @@ def start_project_campaign(
 
     policy = row["policy"]
     targets = row["targets"]
-    check_internet_authorization_expiry(policy)
+    check_internet_authorization_expiry(policy, connection=connection)
     check_internet_targets(seeds=seed_targets(targets), policy=policy, binder=binder)
 
     count_row = connection.execute(
@@ -921,22 +936,41 @@ def start_project_campaign(
     run_no = (int(count_row["cnt"]) if count_row is not None else 0) + 1
     run_name = f"{row['name']} · #{run_no}"[:180]
 
-    created = create_campaign(
+    try:
+        created = create_campaign(
+            connection,
+            body={
+                "name": run_name,
+                "objective": row["objective"],
+                "targets": targets,
+                "policy": policy,
+                "labels": dict(row["labels"] or {}),
+            },
+            actor=actor,
+            trace_id=trace_id,
+            project_id=project_id,
+            project_target_version=int(row["current_target_version"]),
+            trigger=trigger,
+            scheduled_for=scheduled_for,
+            binder=binder,
+        )
+    except psycopg.errors.UniqueViolation as exc:
+        raise ProjectRuleConflict(
+            project_id,
+            "project_run_active",
+            "Dự án đang có một chiến dịch chưa kết thúc.",
+        ) from exc
+    record_audit(
         connection,
-        body={
-            "name": run_name,
-            "objective": row["objective"],
-            "targets": targets,
-            "policy": policy,
-            "labels": dict(row["labels"] or {}),
-        },
         actor=actor,
+        action="project.campaign_start",
         trace_id=trace_id,
-        project_id=project_id,
-        project_target_version=int(row["current_target_version"]),
-        trigger=trigger,
-        scheduled_for=scheduled_for,
-        binder=binder,
+        details={
+            "project_id": project_id,
+            "campaign_id": created.campaign_id,
+            "run_no": run_no,
+            "trigger": trigger,
+        },
     )
     campaign = get_campaign(connection, created.campaign_id)
     assert campaign is not None
@@ -961,15 +995,27 @@ def list_project_campaigns(
     after_id = after[1] if after else None
     rows = connection.execute(
         """
-        WITH combined AS (
+        WITH numbered_campaigns AS (
+          SELECT c.campaign_id,
+                 c.name,
+                 c.status,
+                 c.status_reason,
+                 c.trigger,
+                 c.scheduled_for,
+                 c.project_target_version,
+                 c.created_at,
+                 c.started_at,
+                 c.ended_at,
+                 row_number() OVER (ORDER BY c.created_at, c.campaign_id)::integer AS run_no
+            FROM aegis.campaign c
+           WHERE c.project_id = %(project_id)s::uuid
+        ),
+        combined AS (
           SELECT 'campaign'::text AS item_kind,
                  c.created_at AS sort_at,
                  c.campaign_id::text AS sort_id,
                  c.campaign_id,
-                 (SELECT count(*)::integer FROM aegis.campaign c2
-                   WHERE c2.project_id = c.project_id
-                     AND (c2.created_at, c2.campaign_id)
-                         <= (c.created_at, c.campaign_id)) AS run_no,
+                 c.run_no,
                  c.name,
                  c.status,
                  c.status_reason,
@@ -983,8 +1029,7 @@ def list_project_campaigns(
                  NULL::text AS outcome,
                  NULL::text AS reason,
                  NULL::uuid AS blocking_campaign_id
-            FROM aegis.campaign c
-           WHERE c.project_id = %(project_id)s::uuid
+            FROM numbered_campaigns c
           UNION ALL
           SELECT 'fire'::text AS item_kind,
                  pf.created_at AS sort_at,

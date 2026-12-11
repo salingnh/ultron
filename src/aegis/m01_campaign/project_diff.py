@@ -108,10 +108,13 @@ def _side_coverage(
     ).fetchone()
     covered_rows = connection.execute(
         """
-        SELECT DISTINCT a.canonical_key
-          FROM aegis.observation o
-          JOIN aegis.asset a ON a.asset_id = o.subject_asset_id
-         WHERE o.campaign_id = %s
+        SELECT DISTINCT subject.canonical_key
+          FROM aegis.scan_job j
+          JOIN aegis.ingestion_inbox ii ON ii.event_id = j.envelope_event_id
+          CROSS JOIN LATERAL jsonb_array_elements_text(ii.coverage->'subjects')
+              AS subject(canonical_key)
+         WHERE j.campaign_id = %s AND j.status = 'SUCCEEDED'
+           AND (ii.coverage->>'complete')::boolean
         """,
         (campaign_id,),
     ).fetchall()
@@ -129,10 +132,27 @@ def _campaign_assets_by_kind(
 ) -> tuple[dict[str, str], dict[str, str]]:
     rows = connection.execute(
         """
+        WITH jobs AS (
+            SELECT job_id FROM aegis.scan_job WHERE campaign_id = %s
+        ), seen AS (
+            SELECT o.subject_asset_id AS asset_id
+              FROM aegis.observation o
+              JOIN jobs j ON j.job_id = o.scan_id
+             WHERE o.polarity = 'present'
+            UNION
+            SELECT p.asset_id
+              FROM aegis.asset_provenance p
+              JOIN jobs j ON j.job_id = p.source_job_id
+            UNION
+            SELECT endpoint.asset_id
+              FROM aegis.relationship_sighting rs
+              JOIN jobs j ON j.job_id = rs.scan_id
+              JOIN aegis.relationship r ON r.relationship_id = rs.relationship_id
+              CROSS JOIN LATERAL (VALUES (r.from_asset_id), (r.to_asset_id)) AS endpoint(asset_id)
+        )
         SELECT a.canonical_key, a.kind
-          FROM aegis.asset_campaign ac
-          JOIN aegis.asset a ON a.asset_id = ac.asset_id
-         WHERE ac.campaign_id = %s
+          FROM seen
+          JOIN aegis.asset a USING (asset_id)
          ORDER BY a.canonical_key
         """,
         (campaign_id,),
@@ -187,7 +207,7 @@ def _symmetric_bucket(
             continue
         tag = "returned" if key in prior_seen else "first_time"
         item = {"canonical_key": key, "kind": curr_items[key], "tag": tag}
-        if key in base_covered or not base_covered:
+        if key in base_covered:
             new_list.append(item)
         else:
             base_uncovered_list.append(item)
@@ -196,7 +216,7 @@ def _symmetric_bucket(
         if key in curr_items:
             continue
         item = {"canonical_key": key, "kind": base_items[key]}
-        if key in curr_covered or not curr_covered:
+        if key in curr_covered:
             gone_list.append(item)
         else:
             uncovered_list.append(item)
@@ -247,13 +267,15 @@ def _finding_runs(
 ) -> dict[str, Mapping[str, Any]]:
     rows = connection.execute(
         """
-        SELECT fr.finding_id, fr.seen, fr.status, fr.severity,
+        SELECT DISTINCT ON (fr.finding_id)
+               fr.finding_id, fr.seen, fr.status, fr.severity,
                f.rule_id, f.title, a.canonical_key AS asset_key
-          FROM aegis.finding_run fr
+          FROM aegis.scan_job j
+          JOIN aegis.finding_run fr ON fr.scan_id = j.job_id
           JOIN aegis.finding f ON f.finding_id = fr.finding_id
           JOIN aegis.asset a ON a.asset_id = f.asset_id
-         WHERE fr.scan_id = %s
-         ORDER BY fr.finding_id
+         WHERE j.campaign_id = %s
+         ORDER BY fr.finding_id, fr.observed_at DESC, fr.scan_id DESC
         """,
         (campaign_id,),
     ).fetchall()

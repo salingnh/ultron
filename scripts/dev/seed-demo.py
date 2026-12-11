@@ -50,10 +50,9 @@ def post_campaign(api_url: str, token: str, body: dict[str, object]) -> dict[str
     )
     with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310 - loopback URL
         payload = json.loads(response.read().decode("utf-8"))
-    open_c = payload.get("open_campaign") if isinstance(payload, dict) else None
-    if not isinstance(open_c, dict) or "campaign_id" not in open_c:
+    if not isinstance(payload, dict) or not isinstance(payload.get("open_campaign"), dict):
         raise SystemExit(f"seed-demo: unexpected answer: {payload!r}")
-    return open_c
+    return payload["open_campaign"]
 
 
 def main(argv: list[str] | None = None) -> int:

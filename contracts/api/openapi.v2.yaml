@@ -351,6 +351,9 @@ paths:
       - projects
       operationId: closeProject
       summary: Đóng vĩnh viễn dự án và hủy lần chạy đang mở (nếu có)
+      description: >-
+        Đóng vĩnh viễn dự án (CLOSED) và hủy chiến dịch đang mở với lý do `project_closed`.
+        Gọi lặp lại trên dự án đã CLOSED trả về 200 (idempotent, không ghi dòng lịch sử mới).
       security:
       - operatorToken: []
       parameters:
