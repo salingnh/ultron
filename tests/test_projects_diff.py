@@ -553,7 +553,7 @@ def _stats(client: TestClient, pid: str) -> dict[str, Any]:
 
 
 @requires_postgres
-def test_project_stats_counts_saved_targets_without_target_rows() -> None:
+def test_project_stats_counts_saved_targets() -> None:
     # The G1.4a fixture reserves roe-1 directly, so keep it in its own database.
     with support.database() as seeded_dsn:
         client, _ = support.build_app(seeded_dsn)
@@ -561,14 +561,11 @@ def test_project_stats_counts_saved_targets_without_target_rows() -> None:
             conn.execute("SET search_path = aegis, public")
             seed_campaign(conn, policy=json.dumps(support.policy()))
             row = conn.execute(
-                "SELECT c.project_id, count(t.target_id) FROM campaign c"
-                " LEFT JOIN project_target t ON t.project_id = c.project_id"
-                " WHERE c.campaign_id = %s GROUP BY c.project_id",
+                "SELECT project_id FROM campaign WHERE campaign_id = %s",
                 (CAMPAIGN_ID,),
             ).fetchone()
             assert row is not None
-            project_id, target_rows = row
-            assert target_rows == 0
+            (project_id,) = row
 
         detail = client.get(f"{support.API}/projects/{project_id}", headers=support.auth())
         assert detail.status_code == 200, detail.text

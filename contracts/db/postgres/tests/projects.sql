@@ -83,11 +83,13 @@ EXCEPTION WHEN unique_violation THEN
     NULL;
 END $$;
 
--- CIDR and keyword targets with NULL canonical_key must be accepted.
-INSERT INTO aegis.project_target (target_id, project_id, version, kind, raw_value, canonical_key)
-VALUES
-    ('01900000-0000-7000-8000-00000000dd01', '01900000-0000-7000-8000-00000000aa01', 1, 'cidr', '10.20.0.0/24', NULL),
-    ('01900000-0000-7000-8000-00000000dd02', '01900000-0000-7000-8000-00000000aa01', 1, 'keyword', 'acme corp', NULL);
+-- The versioned JSON is the project declaration; the old projection is retired.
+DO $$
+BEGIN
+    IF to_regclass('aegis.project_target') IS NOT NULL THEN
+        RAISE EXCEPTION 'obsolete project_target projection still exists';
+    END IF;
+END $$;
 
 -- Status invariants, cols_only, schedule spec, labels, and FKs.
 DO $$

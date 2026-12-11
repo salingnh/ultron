@@ -196,6 +196,62 @@ def test_paging_keeps_edges_on_the_page_of_the_later_endpoint(project_runs: dict
 
 
 @requires_postgres
+def test_project_graph_includes_saved_targets_without_run_membership() -> None:
+    with migrated_database() as dsn:
+        admin, _ = support.build_app(dsn)
+        client = client_for(dsn)
+        url = "HTTPS://Fixture.Lab.Aegis.Test:443/path/../result"
+        key = "url:https://fixture.lab.aegis.test:443/result"
+        created = admin.post(
+            f"{support.API}/projects",
+            json={**support.campaign_body(targets={"urls": [url]}), "start_now": False},
+            headers={**support.auth(), "Idempotency-Key": "saved-graph-project"},
+        )
+        assert created.status_code == 201, created.text
+        project = created.json()["project_id"]
+        initial = get_graph(client, project_id=project)
+        assert initial["campaign_ids"] == initial["edges"] == []
+        (declared,) = initial["nodes"]
+        assert declared["canonical_key"] == key
+        assert declared["campaign_ids"] == []
+        assert declared["project_target_versions"] == [1]
+
+        started = admin.post(
+            f"{support.API}/projects/{project}/campaigns",
+            headers={**support.auth(), "Idempotency-Key": "saved-graph-run"},
+        )
+        assert started.status_code == 202, started.text
+        campaign = started.json()["campaign_id"]
+        before_update = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+        updated = admin.post(
+            f"{support.API}/projects/{project}/targets",
+            json={
+                "targets": {
+                    "urls": ["https://fixture.lab.aegis.test/result"],
+                    "keywords": ["New   Keyword"],
+                }
+            },
+            headers={**support.auth(), "Idempotency-Key": "saved-graph-targets"},
+        )
+        assert updated.status_code == 200, updated.text
+
+        nodes = get_graph(client, project_id=project, node_kinds=["target"])["nodes"]
+        url_node = next(node for node in nodes if node.get("canonical_key") == key)
+        assert url_node["id"] == declared["id"]
+        assert url_node["campaign_ids"] == [campaign]
+        assert url_node["project_target_versions"] == [1, 2]
+        keyword = next(node for node in nodes if node["target_kind"] == "keyword")
+        assert keyword["campaign_ids"] == []
+        assert keyword["project_target_versions"] == [2]
+        assert get_graph(client, project_id=project, q="new keyword")["nodes"] == [keyword]
+        assert get_graph(client, campaign_id=campaign, node_kinds=["target"])["nodes"] == [url_node]
+        historical = get_graph(
+            client, project_id=project, as_of=before_update, node_kinds=["target"]
+        )["nodes"]
+        assert [node["project_target_versions"] for node in historical] == [[1]]
+
+
+@requires_postgres
 def test_project_targets_merge_nine_runs_and_keep_seed_lineage() -> None:
     with migrated_database() as dsn:
         admin, _ = support.build_app(dsn)
