@@ -1,15 +1,27 @@
-import { useEffect, useRef } from 'react';
-import cytoscape, { type Core, type ElementDefinition } from 'cytoscape';
+import { useEffect, useRef, useState } from 'react';
+import cytoscape, { type Core, type Position } from 'cytoscape';
+import type { GraphElement, LayoutMode } from './graphModel';
 
-export function GraphCanvas({ elements, focus, onSelect }: {
-  elements: ElementDefinition[];
+export function GraphCanvas({ elements, focus, onSelect, onExpand, anchor, layout, pathIds }: {
+  elements: GraphElement[];
   focus: string;
   onSelect: (id: string) => void;
+  onExpand: (id: string) => void;
+  anchor: string;
+  layout: LayoutMode;
+  pathIds: ReadonlySet<string>;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const graph = useRef<Core | null>(null);
   const select = useRef(onSelect);
-  useEffect(() => { select.current = onSelect; }, [onSelect]);
+  const expand = useRef(onExpand);
+  const appliedLayout = useRef<LayoutMode>();
+  const worker = useRef<Worker>();
+  const [forceState, setForceState] = useState<'idle' | 'loading' | 'error'>('idle');
+  useEffect(() => {
+    select.current = onSelect;
+    expand.current = onExpand;
+  }, [onSelect, onExpand]);
 
   useEffect(() => {
     if (!container.current) return;
@@ -50,13 +62,23 @@ export function GraphCanvas({ elements, focus, onSelect }: {
         } },
         { selector: 'node:selected', style: { 'border-width': 3, 'border-color': color('--accent') } },
         { selector: 'edge:selected', style: { width: 3, 'line-color': color('--accent') } },
-        { selector: '.dim', style: { opacity: .19 } },
+        { selector: 'node[kind = "host"]', style: {
+          shape: 'round-rectangle', 'background-color': color('--accent-bg'),
+          'border-color': color('--accent'), 'border-width': 1, 'border-style': 'dashed',
+          'text-valign': 'top', 'text-margin-y': -9, padding: '22px',
+        } },
+        { selector: 'node[kind = "vulnerability"]', style: { shape: 'ellipse', 'background-color': color('--warning') } },
+        { selector: '.dim, .path-dim', style: { opacity: .19 } },
+        { selector: 'edge.path-active', style: { width: 3, opacity: 1, 'line-color': color('--accent'), 'target-arrow-color': color('--accent') } },
+        { selector: 'node.path-active', style: { 'border-width': 3, 'border-color': color('--accent') } },
+
       ]);
     };
     restyle();
     const observer = new MutationObserver(restyle);
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     cy.on('tap', 'node, edge', ({ target }) => select.current(target.id()));
+    cy.on('dbltap', 'node', ({ target }) => expand.current(target.id()));
     cy.on('mouseover', 'node', ({ target }) => {
       cy.elements().not(target.closedNeighborhood()).addClass('dim');
     });
@@ -77,6 +99,9 @@ export function GraphCanvas({ elements, focus, onSelect }: {
     });
     resize.observe(host);
     return () => {
+      worker.current?.terminate();
+      worker.current = undefined;
+      appliedLayout.current = undefined;
       observer.disconnect();
       resize.disconnect();
       cy.destroy();
@@ -87,13 +112,58 @@ export function GraphCanvas({ elements, focus, onSelect }: {
   useEffect(() => {
     const cy = graph.current;
     if (!cy) return;
+    const initial = cy.nodes().empty();
+    const ids = new Set(elements.map((element) => element.data.id));
+    const added: string[] = [];
     cy.batch(() => {
-      cy.elements().remove();
-      cy.add(elements);
+      if (initial) {
+        cy.add(elements);
+        return;
+      }
+      // Keep retained nodes mounted and at their previous positions.
+      cy.elements().filter((element) => !ids.has(element.id())).remove();
+      for (const element of elements) {
+        const present = cy.getElementById(element.data.id);
+        if (present.empty()) {
+          cy.add(element);
+          if (element.group === 'nodes') added.push(element.data.id);
+        } else if (element.group === 'nodes') {
+          const node = present.nodes().first();
+          const parent = element.data.parent ?? null;
+          if ((node.parent().first().id() ?? null) !== parent) node.move({ parent });
+          node.data('label', element.data.label);
+        } else {
+          const edge = present.edges().first();
+          if (edge.source().id() !== element.data.source || edge.target().id() !== element.data.target) {
+            edge.move({ source: element.data.source, target: element.data.target });
+          }
+        }
+      }
     });
+    if (!initial && appliedLayout.current === layout) {
+      const selected = cy.getElementById(anchor);
+      const center = selected.isNode() ? selected.position() : { x: 0, y: 0 };
+      cy.batch(() => {
+        for (const [index, id] of added.entries()) {
+          const ring = index < 6 ? 0 : index < 18 ? 1 : 2;
+          const position = index - (ring === 0 ? 0 : ring === 1 ? 6 : 18);
+          const angle = position * 2 * Math.PI / (6 * (ring + 1));
+          const radius = 125 * (ring + 1);
+          cy.getElementById(id).position({
+            x: center.x + radius * Math.cos(angle),
+            y: center.y + radius * Math.sin(angle),
+          });
+        }
+      });
+      return;
+    }
+
+    appliedLayout.current = layout;
+    worker.current?.terminate();
+    worker.current = undefined;
     const dense = elements.length >= 500;
     cy.layout({
-      name: dense ? 'grid' : 'breadthfirst',
+      name: layout === 'concentric' ? 'concentric' : dense ? 'grid' : 'breadthfirst',
       animate: false,
       padding: 42,
       directed: true,
@@ -101,7 +171,46 @@ export function GraphCanvas({ elements, focus, onSelect }: {
       nodeDimensionsIncludeLabels: !dense,
       avoidOverlap: true,
     }).run();
-  }, [elements]);
+
+    setForceState(layout === 'force' ? 'loading' : 'idle');
+    if (layout === 'force') {
+      const task = new Worker(new URL('./forceLayout.worker.ts', import.meta.url), { type: 'module' });
+      worker.current = task;
+      task.onmessage = ({ data }: MessageEvent<Record<string, Position>>) => {
+        if (worker.current !== task) return;
+        cy.batch(() => {
+          cy.nodes().forEach((node) => {
+            if (!node.isParent() && data[node.id()]) node.position(data[node.id()]);
+          });
+        });
+        cy.fit(undefined, 42);
+        setForceState('idle');
+        worker.current = undefined;
+        task.terminate();
+      };
+      task.onerror = () => {
+        if (worker.current === task) {
+          worker.current = undefined;
+          setForceState('error');
+        }
+        task.terminate();
+      };
+      task.postMessage(elements);
+    }
+  }, [elements, layout, anchor]);
+
+  useEffect(() => {
+    const cy = graph.current;
+    if (!cy) return;
+    cy.batch(() => {
+      cy.elements().removeClass('path-dim path-active');
+      if (pathIds.size) {
+        cy.elements().forEach((element) => {
+          element.addClass(pathIds.has(element.id()) ? 'path-active' : 'path-dim');
+        });
+      }
+    });
+  }, [elements, pathIds]);
 
   useEffect(() => {
     const cy = graph.current;
@@ -112,7 +221,7 @@ export function GraphCanvas({ elements, focus, onSelect }: {
       element.select();
       if (element.isNode()) cy.center(element);
     }
-  }, [elements, focus]);
+  }, [focus]);
 
   const zoom = (scale: number) => {
     const cy = graph.current;
@@ -121,6 +230,9 @@ export function GraphCanvas({ elements, focus, onSelect }: {
 
   return (
     <div className="graph-viewport">
+      {forceState !== 'idle' && <p className="graph-layout-status" role={forceState === 'error' ? 'alert' : 'status'}>
+        {forceState === 'error' ? 'Không thể tính bố cục lực hút.' : 'Đang tính bố cục lực hút…'}
+      </p>}
       <div ref={container} className="graph-canvas" role="img" aria-label="Đồ thị nút và quan hệ" />
       <div className="graph-zoom" aria-label="Thu phóng đồ thị">
         <button type="button" className="btn btn-sm" onClick={() => zoom(1.3)} aria-label="Phóng to">+</button>
