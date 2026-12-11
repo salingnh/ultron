@@ -1,5 +1,7 @@
 import type { VulnerabilityCandidate } from '../api/types';
 
+type CandidateScore = Pick<VulnerabilityCandidate, 'kev' | 'epss' | 'cvss_base' | 'vulnerability_id'>;
+
 export type CandidateSortKey = 'rank' | 'epss' | 'cvss' | 'cve_asc' | 'cve_desc';
 
 export interface CandidateCountSummary {
@@ -33,53 +35,50 @@ export function resolveCandidateSeverity(
   return null;
 }
 
-/**
- * Primary operator priority ranking: KEV first, then EPSS desc, then CVSS desc, then CVE ID asc.
- */
-export function compareCandidatesByRank(
-  a: VulnerabilityCandidate,
-  b: VulnerabilityCandidate
-): number {
-  const kevDiff = Number(Boolean(b.kev)) - Number(Boolean(a.kev));
-  if (kevDiff !== 0) return kevDiff;
+function compareCandidates(a: CandidateScore, b: CandidateScore, first: 'cvss_base' | 'epss'): number {
+  const kev = Number(Boolean(b.kev)) - Number(Boolean(a.kev));
+  if (kev !== 0) return kev;
+  const primary = numericScore(b[first]) - numericScore(a[first]);
+  if (primary !== 0) return primary;
+  const second = first === 'cvss_base' ? 'epss' : 'cvss_base';
+  const secondary = numericScore(b[second]) - numericScore(a[second]);
+  return secondary || a.vulnerability_id.localeCompare(b.vulnerability_id);
+}
 
-  const epssDiff = numericScore(b.epss) - numericScore(a.epss);
-  if (epssDiff !== 0) return epssDiff;
+export function compareCandidatesByRank(a: CandidateScore, b: CandidateScore): number {
+  return compareCandidates(a, b, 'epss');
+}
 
-  const cvssDiff = numericScore(b.cvss_base) - numericScore(a.cvss_base);
-  if (cvssDiff !== 0) return cvssDiff;
-
-  return a.vulnerability_id.localeCompare(b.vulnerability_id);
+function compareGraphCandidates(a: CandidateScore, b: CandidateScore): number {
+  return compareCandidates(a, b, 'cvss_base');
 }
 
 /**
  * Returns a new candidate array ordered by KEV -> EPSS -> CVSS -> CVE ID.
  */
-export function rankCandidates(
-  candidates: readonly VulnerabilityCandidate[]
-): VulnerabilityCandidate[] {
+export function rankCandidates<T extends CandidateScore>(candidates: readonly T[]): T[] {
   return [...candidates].sort(compareCandidatesByRank);
 }
 
 /**
  * Sorts candidate list according to the selected VulnerabilityPanel sort key.
  */
-export function sortCandidates(
-  candidates: readonly VulnerabilityCandidate[],
+export function sortCandidates<T extends CandidateScore>(
+  candidates: readonly T[],
   sortKey: CandidateSortKey
-): VulnerabilityCandidate[] {
+): T[] {
   if (sortKey === 'rank') {
-    return rankCandidates(candidates);
+    return [...candidates].sort(compareGraphCandidates);
   }
   return [...candidates].sort((a, b) => {
     switch (sortKey) {
       case 'epss': {
         const diff = numericScore(b.epss) - numericScore(a.epss);
-        return diff !== 0 ? diff : compareCandidatesByRank(a, b);
+        return diff !== 0 ? diff : compareGraphCandidates(a, b);
       }
       case 'cvss': {
         const diff = numericScore(b.cvss_base) - numericScore(a.cvss_base);
-        return diff !== 0 ? diff : compareCandidatesByRank(a, b);
+        return diff !== 0 ? diff : compareGraphCandidates(a, b);
       }
       case 'cve_asc':
         return a.vulnerability_id.localeCompare(b.vulnerability_id);

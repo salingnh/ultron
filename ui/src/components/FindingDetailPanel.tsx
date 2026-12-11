@@ -743,7 +743,11 @@ export const FindingDetailPanel: React.FC<FindingDetailPanelProps> = ({
             Nguồn gốc (Provenance)
           </span>
           <Link
-            to={campaignId ? `/assets?campaign_id=${encodeURIComponent(campaignId)}` : '/assets'}
+            to={'/graph?' + new URLSearchParams({
+              ...(campaignId ? { campaign_id: campaignId } : {}),
+              q: Array.from(finding.asset_key).slice(0, 128).join(''),
+              focus: 'asset:' + finding.asset_id,
+            })}
             style={{ fontSize: 'var(--text-xs)' }}
           >
             Xem trên đồ thị

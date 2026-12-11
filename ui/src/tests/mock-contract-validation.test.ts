@@ -9,7 +9,7 @@ import {
   mockJobs,
   mockCampaignFlow,
   mockAssets,
-  mockAssetGraph,
+  mockGraph,
   mockCapabilities,
 } from '../mock/fixtures';
 import { mockHandlers, resetMockData } from '../mock/handlers';
@@ -215,12 +215,12 @@ describe('Mock Fixtures Contract Validation against OpenAPI v2 Schema', () => {
     }
   });
 
-  it('validates mockAssetGraph matches /assets/{asset_id}/graph 200 schema', () => {
-    const schema = openApiDoc.paths['/assets/{asset_id}/graph']?.get?.responses['200']?.content['application/json']?.schema;
+  it('validates mockGraph matches /graph 200 schema', () => {
+    const schema = openApiDoc.paths['/graph']?.get?.responses['200']?.content['application/json']?.schema;
     expect(schema).toBeDefined();
 
     const validate = ajv.compile(schema);
-    const valid = validate(mockAssetGraph);
+    const valid = validate(mockGraph);
     expect(validate.errors).toBeNull();
     expect(valid).toBe(true);
   });

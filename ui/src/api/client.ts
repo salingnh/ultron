@@ -3,7 +3,6 @@ import type {
   Campaign,
   ScanJob,
   CampaignFlow,
-  AssetGraphResponse,
   AssetGraphNode,
   AssetGraphEdge,
   AssetHistoryResponse,
@@ -299,7 +298,8 @@ export const apiClient = {
   async getGraph(
     params: URLSearchParams,
     signal?: AbortSignal,
-  ): Promise<operations['getGraphView']['responses'][200]['content']['application/json']> {
+  ): Promise<Omit<operations['getGraphView']['responses'][200]['content']['application/json'], '$defs'>> {
+    if (this.isMock) return (await getMockHandlers()).getGraph(params);
     return request('/graph?' + params.toString(), { signal });
   },
 
@@ -307,7 +307,8 @@ export const apiClient = {
     nodeId: string,
     params: URLSearchParams,
     signal?: AbortSignal,
-  ): Promise<operations['getGraphNeighbors']['responses'][200]['content']['application/json']> {
+  ): Promise<Omit<operations['getGraphNeighbors']['responses'][200]['content']['application/json'], '$defs'>> {
+    if (this.isMock) return (await getMockHandlers()).getGraphNeighbors(nodeId);
     return request('/graph/nodes/' + encodeURIComponent(nodeId) + '/neighbors?' + params.toString(), { signal });
   },
 
@@ -539,19 +540,6 @@ export const apiClient = {
       }
       throw err;
     }
-  },
-
-  async getAssetGraph(
-    assetId: string,
-    params: { campaign_id: string; max_hops?: number; as_of?: string; limit?: number }
-  ): Promise<AssetGraphResponse> {
-    if (this.isMock) return (await getMockHandlers()).getAssetGraph(assetId, params);
-    const query = new URLSearchParams();
-    query.set('campaign_id', params.campaign_id);
-    if (params.max_hops) query.set('max_hops', String(params.max_hops));
-    if (params.as_of) query.set('as_of', params.as_of);
-    if (params.limit) query.set('limit', String(params.limit));
-    return request<AssetGraphResponse>(`/assets/${encodeURIComponent(assetId)}/graph?${query.toString()}`);
   },
 
   async getAssetHistory(

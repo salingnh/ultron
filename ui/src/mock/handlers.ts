@@ -3,7 +3,8 @@ import {
   mockJobs,
   mockCampaignFlow,
   mockAssets,
-  mockAssetGraph,
+  mockGraph,
+  mockGraphCandidatePage,
   mockAssetHistoryMap,
   mockAssetVulnerabilitiesMap,
   mockCampaignEvents,
@@ -18,7 +19,6 @@ import type {
   Campaign,
   ScanJob,
   CampaignFlow,
-  AssetGraphResponse,
   AssetHistoryResponse,
   AssetVulnerabilitiesResponse,
   CampaignEventsResponse,
@@ -575,11 +575,16 @@ export const mockHandlers = {
     };
   },
 
-  async getAssetGraph(
-    _assetId?: string,
-    _params?: { campaign_id: string; max_hops?: number; as_of?: string; limit?: number }
-  ): Promise<AssetGraphResponse> {
-    return mockAssetGraph;
+  async getGraph(params: URLSearchParams) {
+    const query = params.get('q')?.toLowerCase();
+    if (!query) return mockGraph;
+    const nodes = mockGraph.nodes.filter((node) => 'canonical_key' in node && node.canonical_key?.toLowerCase().includes(query));
+    return { ...mockGraph, nodes, edges: [] };
+  },
+
+  async getGraphNeighbors(nodeId: string) {
+    const page = mockGraphCandidatePage;
+    return nodeId === page.edges[0].from ? page : { ...page, nodes: [], edges: [], total_items: 0 };
   },
 
   async getAssetHistory(

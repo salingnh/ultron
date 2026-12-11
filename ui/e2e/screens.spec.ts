@@ -179,73 +179,40 @@ for (const theme of ['light', 'dark'] as const) {
       await assertNoHorizontalOverflow(page);
       await captureScreen(page, `04b-activity-${theme}.png`);
 
-      // 5. Asset Graph View Screen (IP -> Service -> Application -> Vulnerability)
-      await page.goto(`/assets?campaign_id=${campaignId}`);
-      await expect(page.getByText('Đồ thị Tri thức & Dịch vụ Tài sản')).toBeVisible();
-      const graphNode = page.locator('.graph-container svg g[role="button"]').first();
-      const emptyGraph = page.getByText('Chưa có dữ liệu đồ thị tài sản cho chiến dịch này');
-      const graphError = page.getByText('Không thể tải đồ thị tài sản cho chiến dịch này');
-      await expect(graphNode.or(emptyGraph).or(graphError)).toBeVisible({ timeout: 15000 });
-      if (await graphError.isVisible()) {
-        await expect(page.getByRole('alert')).toContainText('Đường dẫn (path):');
-        await expect(page.getByRole('alert')).toContainText('Mã lỗi:');
-      }
+      // 5. Project knowledge graph and its shared overview tables
+      await page.goto(`/graph?campaign_id=${campaignId}`);
+      await expect(page.getByRole('heading', { name: 'Đồ thị tri thức' })).toBeVisible();
+      await expect(page.locator('.graph-canvas canvas').first().or(
+        page.getByText('Chưa có tài sản phù hợp.', { exact: false })
+      )).toBeVisible({ timeout: 15000 });
       await assertNoHorizontalOverflow(page);
       await captureScreen(page, `05-asset-graph-provenance-${theme}.png`);
 
-      // 5b. Vulnerability Panel on click (from graph CVE node if present)
-      const vulnNode = page.locator('.graph-container svg g[aria-label^="Ứng viên CVE "]').first();
-      if ((await vulnNode.count()) > 0) {
-        await vulnNode.click();
-        const vulnPanel = page.getByLabel('Bảng chi tiết ứng viên CVE');
-        await expect(vulnPanel).toBeVisible();
-        await expect(vulnPanel.getByText('Ứng viên (chưa xác minh)')).toBeVisible();
-        await captureScreen(page, `05c-vulnerability-panel-${theme}.png`);
-      }
-
-      // 5c. Service Table per campaign + F5 badge click opens CVE panel + F1 graphError isolated from table views
-      await page.getByRole('button', { name: /Bảng Dịch vụ/ }).click();
-      await expect(graphError).toBeHidden();
-      await expect(
-        page.getByRole('table', { name: 'Bảng dịch vụ theo chiến dịch' }).or(
-          page.getByText('Chưa phát hiện dịch vụ nào khớp bộ lọc trong chiến dịch')
-        )
-      ).toBeVisible();
-      const serviceTable = page.getByRole('table', { name: 'Bảng dịch vụ theo chiến dịch' });
-      const candidateBadge = serviceTable.locator('button', { hasText: /ứng viên/ }).first();
-      if ((await candidateBadge.count()) > 0) {
-        const firstSummary = serviceTable.locator('[aria-label^="Tóm tắt ứng viên CVE"]').first();
-        await expect(firstSummary).toContainText(/KEV/);
-        await expect(firstSummary).toContainText(/Critical/);
-        await expect(firstSummary).toContainText(/High/);
-
-        const expanderBtn = serviceTable.locator('button[aria-expanded="false"]').first();
-        if ((await expanderBtn.count()) > 0) {
-          await expect(expanderBtn).toHaveText(/^\+\d+$/);
-          await expanderBtn.click();
-          const collapseBtn = serviceTable.locator('button[aria-expanded="true"]').first();
-          await expect(collapseBtn).toHaveText('Thu gọn');
-          await collapseBtn.click();
-          await expect(serviceTable.locator('button[aria-expanded="false"]').first()).toBeVisible();
-        }
-
-        await candidateBadge.click();
-        const vulnPanel = page.getByLabel('Bảng chi tiết ứng viên CVE');
-        await expect(vulnPanel).toBeVisible();
-        const sortSelect = vulnPanel.getByLabel('Sắp xếp ứng viên CVE');
-        if ((await sortSelect.count()) > 0) {
-          await sortSelect.selectOption('cvss');
-          await sortSelect.selectOption('rank');
-        }
+      await page.getByRole('button', { name: 'Bảng Dịch vụ' }).click();
+      const serviceTable = page.getByRole('table', { name: 'Bảng dịch vụ' });
+      await expect(serviceTable.or(page.getByText('Không tìm thấy dịch vụ hoặc ứng dụng phù hợp.'))).toBeVisible();
+      if (!isRealMode) {
+        await expect(serviceTable.getByText('http_server', { exact: true })).toBeVisible();
+        await expect(serviceTable.getByText('2.4.49', { exact: true })).toBeVisible();
+        await serviceTable.getByRole('button', { name: 'Version' }).click();
+        await expect(serviceTable.getByRole('columnheader', { name: 'Version' })).toHaveAttribute('aria-sort', 'ascending');
+        await page.getByRole('searchbox', { name: 'Lọc dữ liệu đã tải' }).fill('2.4.49');
+        await expect(serviceTable.locator('tbody tr')).toHaveCount(1);
+        await page.getByRole('searchbox', { name: 'Lọc dữ liệu đã tải' }).clear();
       }
       await assertNoHorizontalOverflow(page);
       await captureScreen(page, `05b-service-table-${theme}.png`);
 
-      // 5d. Asset Table View Screen + F1 graphError stays hidden above AssetTable
+      const candidateBadge = serviceTable.getByRole('button', { name: /^[0-9]+ ứng viên$/ }).first();
+      if (await candidateBadge.count()) {
+        await candidateBadge.click();
+        await expect(page.getByLabel('Bảng chi tiết ứng viên CVE')).toBeVisible();
+        await captureScreen(page, `05c-vulnerability-panel-${theme}.png`);
+      }
+
       await page.getByRole('button', { name: 'Bảng Tài sản' }).click();
-      await expect(graphError).toBeHidden();
       await expect(
-        page.getByRole('table', { name: 'Bảng tài sản số' }).or(page.getByText('Không tìm thấy tài sản nào phù hợp'))
+        page.getByRole('table', { name: 'Bảng tài sản số' }).or(page.getByText('Không tìm thấy tài sản nào phù hợp.'))
       ).toBeVisible();
       await assertNoHorizontalOverflow(page);
       await captureScreen(page, `05d-asset-table-${theme}.png`);
@@ -342,31 +309,17 @@ test.describe('Ultron Operations UI - 390px Responsive Verification', () => {
       await assertNoHorizontalOverflow(page);
       await captureScreen(page, `09c-mobile-390-activity-${theme}.png`);
 
-      await page.goto(`/assets?campaign_id=${campaignId}`);
-      await expect(page.getByText('Đồ thị Tri thức & Dịch vụ Tài sản')).toBeVisible();
-      await expect(
-        page
-          .locator('.graph-container svg g[role="button"]')
-          .first()
-          .or(page.getByText('Chưa có dữ liệu đồ thị tài sản cho chiến dịch này'))
-          .or(page.getByText('Không thể tải đồ thị tài sản cho chiến dịch này'))
-      ).toBeVisible({ timeout: 15000 });
+      await page.goto(`/graph?campaign_id=${campaignId}`);
+      await expect(page.getByRole('heading', { name: 'Đồ thị tri thức' })).toBeVisible();
+      await expect(page.locator('.graph-canvas canvas').first().or(
+        page.getByText('Chưa có tài sản phù hợp.', { exact: false })
+      )).toBeVisible({ timeout: 15000 });
       await assertNoHorizontalOverflow(page);
       await captureScreen(page, `09d-mobile-390-assets-${theme}.png`);
 
-      await page.getByRole('button', { name: /Bảng Dịch vụ/ }).click();
-      await expect(
-        page.getByRole('table', { name: 'Bảng dịch vụ theo chiến dịch' }).or(
-          page.getByText('Chưa phát hiện dịch vụ nào khớp bộ lọc trong chiến dịch')
-        )
-      ).toBeVisible();
-      const mobileSvcBadge = page
-        .locator('table[aria-label="Bảng dịch vụ theo chiến dịch"] button', { hasText: /ứng viên/ })
-        .first();
-      if ((await mobileSvcBadge.count()) > 0) {
-        await mobileSvcBadge.click();
-        await expect(page.getByLabel('Bảng chi tiết ứng viên CVE')).toBeVisible();
-      }
+      await page.getByRole('button', { name: 'Bảng Dịch vụ' }).click();
+      const mobileServiceTable = page.getByRole('table', { name: 'Bảng dịch vụ' });
+      await expect(mobileServiceTable.or(page.getByText('Không tìm thấy dịch vụ hoặc ứng dụng phù hợp.'))).toBeVisible();
       await assertNoHorizontalOverflow(page);
 
       await page.goto('/tools');

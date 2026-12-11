@@ -1,8 +1,8 @@
+import type { components } from '../api/schema';
 import type {
   Campaign,
   ScanJob,
   CampaignFlow,
-  AssetGraphResponse,
   AssetHistoryItem,
   AssetVulnerabilitiesResponse,
   EventEnvelope,
@@ -601,169 +601,49 @@ export const mockAssets: Asset[] = [
   },
 ];
 
-export const mockAssetGraph: AssetGraphResponse = {
+const mockGraphAssetId = '01934f6a-0000-7000-8000-0000000000f6';
+const mockGraphAssetNodeId = 'asset:' + mockGraphAssetId;
+const mockGraphCluster: components['schemas']['GraphCveCluster'] = {
+  id: 'cve-cluster:' + mockGraphAssetId, type: 'cve_cluster', kind: 'cve_cluster', anchor: mockGraphAssetNodeId,
+  counts: { total: 1, critical: 1, high: 0, medium: 0, low: 0, none: 0, kev: 1 },
+};
+
+export const mockGraph: Omit<components['schemas']['graph-view.v2.schema'], '$defs'> = {
+  project_id: mockCampaigns[0].project_id!,
+  as_of: null, revision: 14, next_cursor: null,
+  campaign_ids: [mockCampaigns[0].campaign_id],
   nodes: [
-    {
-      asset_id: '01934f6a-0000-7000-8000-0000000000f1',
-      canonical_key: 'dns:internal.example',
-      kind: 'domain',
-      first_seen: '2026-11-15T02:59:10Z',
-      last_seen: '2026-11-20T08:12:30Z',
-      stale: false,
-    },
-    {
-      asset_id: '01934f6a-0000-7000-8000-0000000000f2',
-      canonical_key: 'dns:vpn.internal.example',
-      kind: 'domain',
-      first_seen: '2026-11-20T08:12:30Z',
-      last_seen: '2026-11-20T08:12:30Z',
-      stale: false,
-    },
-    {
-      asset_id: '01934f6a-0000-7000-8000-0000000000f3',
-      canonical_key: 'ip:203.0.113.10',
-      kind: 'ip',
-      first_seen: '2026-11-15T03:59:20Z',
-      last_seen: '2026-11-20T08:13:05Z',
-      stale: false,
-    },
-    {
-      asset_id: '01934f6a-0000-7000-8000-0000000000f4',
-      canonical_key: 'dns:app.internal.example',
-      kind: 'domain',
-      first_seen: '2026-11-20T08:12:30Z',
-      last_seen: '2026-11-20T08:12:30Z',
-      stale: false,
-    },
-    {
-      asset_id: '01934f6a-0000-7000-8000-0000000000f5',
-      canonical_key: 'dns:auth.internal.example',
-      kind: 'domain',
-      first_seen: '2026-11-20T08:12:30Z',
-      last_seen: '2026-11-20T08:12:30Z',
-      stale: false,
-    },
-    {
-      asset_id: '01934f6a-0000-7000-8000-0000000000f6',
-      canonical_key: 'service:203.0.113.10:80/tcp',
-      kind: 'service',
-      first_seen: '2026-11-20T08:16:00Z',
-      last_seen: '2026-11-20T08:18:00Z',
-      stale: false,
-    },
-    {
-      asset_id: '01934f6a-0000-7000-8000-0000000000f7',
-      canonical_key: 'service:203.0.113.10:443/tcp',
-      kind: 'service',
-      first_seen: '2026-11-20T08:16:00Z',
-      last_seen: '2026-11-20T08:18:00Z',
-      stale: false,
-    },
-    {
-      asset_id: '01934f6a-0000-7000-8000-0000000000f8',
-      canonical_key: 'app:http://203.0.113.10:80',
-      kind: 'application',
-      first_seen: '2026-11-20T08:19:00Z',
-      last_seen: '2026-11-20T08:20:00Z',
-      stale: false,
-    },
-    {
-      asset_id: '01934f6a-0000-7000-8000-0000000000f9',
-      canonical_key: 'app:https://203.0.113.10:443',
-      kind: 'application',
-      first_seen: '2026-11-20T08:19:00Z',
-      last_seen: '2026-11-20T08:20:00Z',
-      stale: false,
-    },
+    ...mockAssets.map((asset): components['schemas']['GraphAssetNode'] => ({
+      id: 'asset:' + asset.asset_id, type: 'asset', label: asset.canonical_key, asset_id: asset.asset_id,
+      canonical_key: asset.canonical_key, kind: asset.kind, exposure: asset.exposure ?? undefined, criticality: asset.criticality ?? undefined,
+      first_seen: asset.first_seen, last_seen: asset.last_seen, campaign_ids: [mockCampaigns[0].campaign_id],
+      stale: false, finding_counts: {},
+      ...(asset.asset_id === mockGraphAssetId ? {
+        product: 'http_server', version: '2.4.49', cpe: 'cpe:2.3:a:apache:http_server:2.4.49:*:*:*:*:*:*:*',
+      } : {}),
+    })),
+    mockGraphCluster,
   ],
-  edges: [
-    {
-      type: 'SUBDOMAIN_OF',
-      from: 'dns:vpn.internal.example',
-      to: 'dns:internal.example',
-      observed_at: '2026-11-20T08:12:30Z',
-      valid_from: '2026-11-20T08:12:30Z',
-      valid_to: null,
-      source_job_id: '01934f6a-0000-7000-8000-00000000d001',
-      confidence: 1.0,
-    },
-    {
-      type: 'RESOLVES_TO',
-      from: 'dns:vpn.internal.example',
-      to: 'ip:203.0.113.10',
-      observed_at: '2026-11-20T08:13:05Z',
-      valid_from: '2026-11-20T08:13:05Z',
-      valid_to: null,
-      source_job_id: '01934f6a-0000-7000-8000-00000000d002',
-      confidence: 0.95,
-    },
-    {
-      type: 'SUBDOMAIN_OF',
-      from: 'dns:app.internal.example',
-      to: 'dns:internal.example',
-      observed_at: '2026-11-20T08:12:30Z',
-      valid_from: '2026-11-20T08:12:30Z',
-      valid_to: null,
-      source_job_id: '01934f6a-0000-7000-8000-00000000d001',
-      confidence: 1.0,
-    },
-    {
-      type: 'SUBDOMAIN_OF',
-      from: 'dns:auth.internal.example',
-      to: 'dns:internal.example',
-      observed_at: '2026-11-20T08:12:30Z',
-      valid_from: '2026-11-20T08:12:30Z',
-      valid_to: null,
-      source_job_id: '01934f6a-0000-7000-8000-00000000d001',
-      confidence: 1.0,
-    },
-    {
-      type: 'EXPOSES',
-      from: 'ip:203.0.113.10',
-      to: 'service:203.0.113.10:80/tcp',
-      observed_at: '2026-11-20T08:16:00Z',
-      valid_from: '2026-11-20T08:16:00Z',
-      valid_to: null,
-      source_job_id: '01934f6a-0000-7000-8000-00000000d004',
-      confidence: 1.0,
-    },
-    {
-      type: 'EXPOSES',
-      from: 'ip:203.0.113.10',
-      to: 'service:203.0.113.10:443/tcp',
-      observed_at: '2026-11-20T08:16:00Z',
-      valid_from: '2026-11-20T08:16:00Z',
-      valid_to: null,
-      source_job_id: '01934f6a-0000-7000-8000-00000000d004',
-      confidence: 1.0,
-    },
-    {
-      type: 'SERVES',
-      from: 'service:203.0.113.10:80/tcp',
-      to: 'app:http://203.0.113.10:80',
-      observed_at: '2026-11-20T08:19:00Z',
-      valid_from: '2026-11-20T08:19:00Z',
-      valid_to: null,
-      source_job_id: '01934f6a-0000-7000-8000-00000000d004',
-      confidence: 0.95,
-    },
-    {
-      type: 'SERVES',
-      from: 'service:203.0.113.10:443/tcp',
-      to: 'app:https://203.0.113.10:443',
-      observed_at: '2026-11-20T08:19:00Z',
-      valid_from: '2026-11-20T08:19:00Z',
-      valid_to: null,
-      source_job_id: '01934f6a-0000-7000-8000-00000000d004',
-      confidence: 0.95,
-    },
-  ],
-  truncated: true,
-  limits_applied: {
-    max_hops: 2,
-    limit: 50,
-    timeout_ms: 2000,
-  },
+  edges: [{
+    id: 'aggregate:' + mockGraphAssetId, type: 'AFFECTED_BY',
+    from: mockGraphAssetNodeId, to: mockGraphCluster.id, aggregated_count: 1,
+  }],
+  truncated: true, truncation_reasons: ['edges'],
+  limits_applied: { max_nodes: 2000, max_edges: 5000, timeout_ms: 3000, page_size: 1000 },
+};
+
+export const mockGraphCandidatePage: typeof mockGraph = {
+  ...mockGraph,
+  nodes: [{
+    id: 'vulnerability:CVE-2021-41773', type: 'vulnerability', kind: 'vulnerability', label: 'CVE-2021-41773',
+    vulnerability_id: 'CVE-2021-41773', kev: true, match_method: 'cpe_range', cvss_base: 9.8,
+  }],
+  edges: [{
+    id: 'candidate:CVE-2021-41773', type: 'AFFECTED_BY', from: mockGraphCluster.id,
+    to: 'vulnerability:CVE-2021-41773', match_id: '01934f6a-0000-7000-8000-000000001020',
+  }],
+  truncated: false, truncation_reasons: [], total_items: 1,
+  limits_applied: { ...mockGraph.limits_applied, page_size: 20 },
 };
 
 export const mockProvenanceMap: Record<string, ProvenanceDetail> = {

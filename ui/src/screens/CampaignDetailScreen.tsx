@@ -430,7 +430,10 @@ export const CampaignDetailScreen: React.FC = () => {
             <Link to={`/activity?campaign_id=${campaign.campaign_id}`} className="btn">
               <Activity size={14} /> Nhật ký Agent
             </Link>
-            <Link to={`/assets?campaign_id=${campaign.campaign_id}`} className="btn">
+            <Link to={'/graph?' + new URLSearchParams({
+              ...(campaign.project_id ? { project_id: campaign.project_id } : {}),
+              campaign_id: campaign.campaign_id,
+            })} className="btn">
               <Network size={14} /> Xem Đồ thị Tài sản
             </Link>
           </div>

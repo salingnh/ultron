@@ -8,7 +8,6 @@ import { ProjectListScreen } from './screens/ProjectListScreen';
 import { ProjectDetailScreen } from './screens/ProjectDetailScreen';
 import { ProjectDiffScreen } from './screens/ProjectDiffScreen';
 import { JobTableFlowScreen } from './screens/JobTableFlowScreen';
-import { AssetGraphScreen } from './screens/AssetGraphScreen';
 import { ToolCatalogueScreen } from './screens/ToolCatalogueScreen';
 import { ActivityScreen } from './screens/ActivityScreen';
 import { FindingsScreen } from './screens/FindingsScreen';
@@ -29,7 +28,6 @@ export const App: React.FC = () => {
         <Route path="jobs" element={<JobTableFlowScreen />} />
         <Route path="activity" element={<ActivityScreen />} />
         <Route path="graph" element={<Suspense fallback={<p role="status">Đang mở đồ thị…</p>}><GraphExplorer /></Suspense>} />
-        <Route path="assets" element={<AssetGraphScreen />} />
         <Route path="findings" element={<FindingsScreen />} />
         <Route path="findings/:findingId" element={<FindingsScreen />} />
         <Route path="tools" element={<ToolCatalogueScreen />} />
