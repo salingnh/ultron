@@ -86,7 +86,8 @@ export function GraphCanvas({ elements, focus, onSelect }: {
       animate: false,
       padding: 42,
       directed: true,
-      spacingFactor: 1.45,
+      spacingFactor: 1.6,
+      nodeDimensionsIncludeLabels: true,
       avoidOverlap: true,
     }).run();
   }, [elements]);

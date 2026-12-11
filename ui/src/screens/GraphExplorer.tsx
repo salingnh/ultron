@@ -95,7 +95,6 @@ function GraphDetails({ node, edge, allNodes, historical, onClose }: {
         <p>{kinds[node.kind]} · {node.campaign_ids.length} lượt chạy</p>
         <p>Quan sát gần nhất {new Date(node.last_seen).toLocaleString('vi-VN')}</p>
         {Object.entries(node.finding_counts).map(([status, count]) => <p key={status}>{status} · {count}</p>)}
-        <Link to={'/findings?asset_id=' + encodeURIComponent(node.asset_id)}>Xem finding</Link>
       </>}
       {node?.type === 'target' && <CopyableId value={node.canonical_key || node.label} />}
       {node?.type === 'finding_cluster' && Object.entries(node.counts).map(([status, count]) => <p key={status}>{status} · {count}</p>)}
@@ -292,14 +291,24 @@ export default function GraphExplorer() {
           <div className="graph-details-heading"><strong>Bộ lọc</strong>
             <button className="btn btn-sm graph-filter-toggle" type="button" onClick={() => setFilterOpen(false)} aria-label="Đóng bộ lọc"><X size={16} /></button>
           </div>
-          {filters.map(([key, title, values], index) => <details key={key} open={index === 0 || undefined}>
-            <summary>{title}</summary>
-            {values.map((value) => <label key={value}>
-              <input type="checkbox" checked={params.getAll(key).includes(value)} onChange={(event) => update(key,
-                event.target.checked ? [...params.getAll(key), value] : params.getAll(key).filter((item) => item !== value))} />
-              {key === 'node_kinds' ? kinds[value as GraphNode['kind']] : value}
-            </label>)}
-          </details>)}
+          {filters.map(([key, title, values], index) => {
+            const explicit = params.getAll(key);
+            const selected: readonly string[] = explicit.length ? explicit : values;
+            return (
+              <details key={key} open={index === 0 || undefined}>
+                <summary>{title}</summary>
+                {values.map((value) => (
+                  <label key={value}>
+                    <input type="checkbox" checked={selected.includes(value)}
+                      disabled={selected.length === 1 && selected.includes(value)}
+                      onChange={(event) => update(key,
+                        event.target.checked ? [...selected, value] : selected.filter((item) => item !== value))} />
+                    {key === 'node_kinds' ? kinds[value] : value}
+                  </label>
+                ))}
+              </details>
+            );
+          })}
           <label><input type="checkbox" checked={params.get('kev') === 'true'} onChange={(event) => update('kev', event.target.checked ? ['true'] : [])} /> Chỉ KEV</label>
         </aside>
         <div className="graph-main">
