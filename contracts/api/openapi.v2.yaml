@@ -1175,6 +1175,113 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+  /graph/nodes/{node_id}/neighbors:
+    get:
+      tags: [graph]
+      operationId: getGraphNeighbors
+      summary: Tải hàng xóm hoặc một trang ứng viên CVE
+      security:
+      - operatorToken: []
+      parameters:
+      - name: node_id
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 512
+      - $ref: '#/components/parameters/ProjectIdQuery'
+      - name: campaign_id
+        in: query
+        style: form
+        explode: true
+        schema:
+          type: array
+          minItems: 1
+          maxItems: 5
+          items:
+            $ref: ../common/ids.v2.schema.json#/$defs/Id
+      - name: as_of
+        in: query
+        schema:
+          $ref: ../common/ids.v2.schema.json#/$defs/Timestamp
+      - name: edge_types
+        in: query
+        schema:
+          type: array
+          maxItems: 12
+          items:
+            $ref: ../graph/graph-view.v2.schema.json#/$defs/EdgeType
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+          default: 20
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Kết quả trong giới hạn đồ thị.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GraphView'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /graph/paths:
+    get:
+      tags: [graph]
+      operationId: getGraphPaths
+      summary: Đường nguồn gốc đã quan sát từ mục tiêu đến nút
+      description: Mỗi đường dựa trên sighting của một lượt chạy.
+      security:
+      - operatorToken: []
+      parameters:
+      - $ref: '#/components/parameters/ProjectIdQuery'
+      - name: campaign_id
+        in: query
+        style: form
+        explode: true
+        schema:
+          type: array
+          minItems: 1
+          maxItems: 5
+          items:
+            $ref: ../common/ids.v2.schema.json#/$defs/Id
+      - name: as_of
+        in: query
+        schema:
+          $ref: ../common/ids.v2.schema.json#/$defs/Timestamp
+      - name: to
+        in: query
+        required: true
+        schema:
+          type: string
+          maxLength: 80
+      - name: max_depth
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 8
+          default: 8
+      responses:
+        '200':
+          description: Kết quả trong giới hạn đồ thị.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GraphPaths'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
   /assets:
     get:
       tags:
@@ -2251,6 +2358,8 @@ components:
           schema:
             $ref: ../project/project.v2.schema.json
   schemas:
+    GraphPaths:
+      $ref: ../graph/graph-view.v2.schema.json#/$defs/GraphPaths
     GraphView:
       $ref: ../graph/graph-view.v2.schema.json
     VerificationTerminalReason:
