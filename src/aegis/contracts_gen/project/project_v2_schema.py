@@ -91,7 +91,7 @@ class Project(BaseModel):
     next_fire_at: ids_v2_schema.Timestamp | None = None
     last_fire_failure: FireFailure | None = Field(
         None,
-        description="Lỗi gần nhất khi bộ lập lịch xử lý dự án; null khi không có lỗi đang tồn tại. Được xóa khi lịch tạo được lượt chạy tiếp theo.",
+        description="Lỗi gần nhất khi bộ lập lịch xử lý dự án; null khi không có lỗi đang tồn tại. Được xóa khi lịch tạo được lượt chạy tiếp theo, khi tắt lịch hoặc đóng dự án.",
     )
     open_campaign: CampaignSummary | None = None
     latest_campaign: CampaignSummary | None = None

@@ -305,6 +305,13 @@ def _lock_project(connection: psycopg.Connection[Any], project_id: str) -> Mappi
     return cast(Mapping[str, Any], row)
 
 
+def clear_fire_failure(connection: psycopg.Connection[Any], project_id: str) -> None:
+    """Drop the stored scheduler failure: a run started, or there is no schedule left to fail."""
+    connection.execute(
+        "DELETE FROM aegis.project_fire_failure WHERE project_id = %s", (project_id,)
+    )
+
+
 def _open_campaign_for_project(
     connection: psycopg.Connection[Any], project_id: str
 ) -> Mapping[str, Any] | None:
@@ -720,6 +727,8 @@ def update_project_schedule(
         "UPDATE aegis.project SET current_schedule_version = %s WHERE project_id = %s",
         (next_version, project_id),
     )
+    if spec is None:
+        clear_fire_failure(connection, project_id)
     record_audit(
         connection,
         actor=actor,
@@ -899,6 +908,7 @@ def close_project(
         """,
         (why, Jsonb(dict(actor)), project_id),
     )
+    clear_fire_failure(connection, project_id)
     _record_project_status_change(
         connection,
         project_id=project_id,

@@ -1107,7 +1107,7 @@ export interface components {
             /** @enum {string} */
             on_expiry: "skip_new_runs" | "cancel_active";
             next_fire_at?: components["schemas"]["Timestamp"] | null;
-            /** @description Lỗi gần nhất khi bộ lập lịch xử lý dự án; null khi không có lỗi đang tồn tại. Được xóa khi lịch tạo được lượt chạy tiếp theo. */
+            /** @description Lỗi gần nhất khi bộ lập lịch xử lý dự án; null khi không có lỗi đang tồn tại. Được xóa khi lịch tạo được lượt chạy tiếp theo, khi tắt lịch hoặc đóng dự án. */
             last_fire_failure?: components["schemas"]["FireFailure"] | null;
             open_campaign?: components["schemas"]["CampaignSummary"] | null;
             latest_campaign?: components["schemas"]["CampaignSummary"] | null;

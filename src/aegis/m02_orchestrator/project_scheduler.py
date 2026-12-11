@@ -17,6 +17,7 @@ from aegis.m01_campaign.ids import new_id
 from aegis.m01_campaign.projects import (
     OPEN_CAMPAIGN_STATUSES,
     check_internet_authorization_expiry,
+    clear_fire_failure,
     schedule_next_fires,
     start_project_campaign,
 )
@@ -91,18 +92,25 @@ def _failure_message(error: Exception) -> str:
 def _record_failure(
     conn: psycopg.Connection[Any], *, project_id: str, error: Exception, failed_at: datetime
 ) -> None:
+    """Count one failed pass, unless the user has since closed the project or its schedule."""
+    # FOR SHARE: wait for a concurrent close or schedule change, then judge the committed row.
     conn.execute(
         """
         INSERT INTO aegis.project_fire_failure AS f
           (project_id, failed_at, error_class, message, consecutive_failures)
-        VALUES (%s, %s, %s, %s, 1)
+        SELECT p.project_id, %s, %s, %s, 1
+          FROM aegis.project p
+          JOIN aegis.project_schedule ps
+            ON ps.project_id = p.project_id AND ps.version = p.current_schedule_version
+         WHERE p.project_id = %s AND p.status <> 'CLOSED' AND ps.spec IS NOT NULL
+           FOR SHARE OF p
         ON CONFLICT (project_id) DO UPDATE
            SET failed_at = EXCLUDED.failed_at,
                error_class = EXCLUDED.error_class,
                message = EXCLUDED.message,
                consecutive_failures = f.consecutive_failures + 1
         """,
-        (project_id, failed_at, type(error).__name__[:100], _failure_message(error)),
+        (failed_at, type(error).__name__[:100], _failure_message(error), project_id),
     )
 
 
@@ -267,7 +275,7 @@ def _tick_project(
             outcome="created",
             campaign_id=str(campaign["campaign_id"]),
         )
-        conn.execute("DELETE FROM aegis.project_fire_failure WHERE project_id = %s", (pid,))
+        clear_fire_failure(conn, pid)
         started += 1
     return SchedulerTickReport(started, skipped, cancelled)
 
@@ -282,7 +290,7 @@ def tick_project_scheduler(
 
     Each project has its own transaction. A project that fails is rolled back, logged and counted
     in `projects_failed`; its fire slot stays due for the next pass. The failure is stored for the
-    project read model until the schedule next starts a run.
+    project read model until the schedule next starts a run, is disabled, or the project closes.
     """
     now_utc = (now or datetime.now(UTC)).astimezone(UTC)
     started = 0

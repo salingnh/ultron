@@ -2,7 +2,8 @@
 --
 -- One row per project whose scheduled fire is currently failing: the latest failure and how many
 -- scheduler passes in a row have failed. The row is deleted when the schedule next starts a run,
--- so this is current state, not a history (the worker log keeps the full error).
+-- when the schedule is disabled and when the project is closed, so this is current state, not a
+-- history (the worker log keeps the full error).
 -- `message` is a fixed sentence chosen by M02 from the error type, never the exception text.
 
 BEGIN;

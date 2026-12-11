@@ -13,10 +13,12 @@ from psycopg.rows import dict_row
 
 from aegis import validation
 from aegis.m01_campaign.projects import (
+    close_project,
     create_project,
     get_project,
     list_projects,
     start_project_campaign,
+    update_project_schedule,
 )
 from aegis.m02_orchestrator import project_scheduler
 from aegis.m02_orchestrator.project_scheduler import tick_project_scheduler
@@ -313,3 +315,63 @@ def test_scheduler_failure_is_readable_without_exception_text_until_the_next_run
         tick_project_scheduler(dsn, now=created_at + timedelta(minutes=30)).campaigns_started == 1
     )
     assert failure() is None
+
+
+@requires_postgres
+@pytest.mark.parametrize("end", ["disable_schedule", "close_project"])
+def test_scheduler_failure_does_not_outlive_its_schedule(
+    dsn: str, monkeypatch: pytest.MonkeyPatch, end: str
+) -> None:
+    interval = {"kind": "interval", "every_minutes": 15}
+    with psycopg.connect(dsn, row_factory=dict_row) as conn, conn.transaction():
+        pid = str(
+            create_project(
+                conn,
+                body={
+                    **support.campaign_body(name="Ending"),
+                    "schedule": interval,
+                    "start_now": False,
+                },
+                actor=ACTOR,
+                trace_id="f" * 32,
+            )["project_id"]
+        )
+
+    def broken(conn: psycopg.Connection[Any], **kwargs: Any) -> dict[str, Any]:
+        raise RuntimeError("induced")
+
+    monkeypatch.setattr(project_scheduler, "start_project_campaign", broken)
+    with psycopg.connect(dsn, row_factory=dict_row) as conn:
+        row = conn.execute("SELECT max(created_at) AS at FROM aegis.project_schedule").fetchone()
+    assert row is not None
+    at = row["at"] + timedelta(minutes=20)
+    assert tick_project_scheduler(dsn, now=at).projects_failed == 1
+
+    # A schedule edit keeps the failure until the next fire says otherwise.
+    with psycopg.connect(dsn, row_factory=dict_row) as conn, conn.transaction():
+        edited = update_project_schedule(
+            conn,
+            project_id=pid,
+            spec={"kind": "interval", "every_minutes": 30},
+            actor=ACTOR,
+            trace_id="f" * 32,
+        )
+    assert edited["last_fire_failure"]["consecutive_failures"] == 1
+
+    with psycopg.connect(dsn, row_factory=dict_row) as conn, conn.transaction():
+        if end == "disable_schedule":
+            ended = update_project_schedule(
+                conn, project_id=pid, spec=None, actor=ACTOR, trace_id="f" * 32
+            )
+        else:
+            ended = close_project(conn, project_id=pid, reason=None, actor=ACTOR, trace_id="f" * 32)
+    assert ended["last_fire_failure"] is None
+
+    # A pass that failed just before the user ended the schedule records nothing afterwards.
+    with psycopg.connect(dsn, row_factory=dict_row, autocommit=True) as conn:
+        project_scheduler._record_failure(
+            conn, project_id=pid, error=RuntimeError("late"), failed_at=at
+        )
+        project = get_project(conn, pid)
+    assert project is not None
+    assert project["last_fire_failure"] is None
