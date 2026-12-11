@@ -12,6 +12,7 @@ export function graphLabel(node: GraphNode): string {
   if (node.type === 'cve_cluster') return node.counts.total + ' CVE';
   if (node.type === 'finding_cluster') return node.total + ' finding';
   if (node.type === 'finding') return 'Finding';
+  if (node.type === 'target') return 'Mục tiêu: ' + node.label;
   return node.label;
 }
 

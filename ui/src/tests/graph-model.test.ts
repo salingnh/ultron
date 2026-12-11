@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildGraph, type GraphNode, type GraphEdge } from '../components/graph/graphModel';
+import { buildGraph, graphLabel, type GraphNode, type GraphEdge } from '../components/graph/graphModel';
 
 function asset(id: string, group?: string): GraphNode {
   return {
@@ -16,6 +16,15 @@ const edges: GraphEdge[] = [
 ];
 
 describe('knowledge graph grouping', () => {
+  it('distinguishes a declared target from a discovered asset with the same label', () => {
+    const target: GraphNode = {
+      id: 'target:one', type: 'target', kind: 'target', label: 'seed.example', target_kind: 'domain',
+      target_id: 'one', campaign_ids: [], first_seen: '2026-12-11T00:00:00Z',
+    };
+    expect(graphLabel(target)).toBe('Mục tiêu: seed.example');
+    expect(graphLabel(asset(target.label))).toBe('seed.example');
+  });
+
   it('uses one distinct host total and keeps the external edge when the group collapses', () => {
     const host = 'host:dns:example.test';
     const nodes = [asset('one', 'dns:example.test'), asset('two', 'dns:example.test'), asset('outside')];
