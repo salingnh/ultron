@@ -279,7 +279,7 @@ export const ActivityScreen: React.FC = () => {
               border: `1px solid ${sseConnected ? 'var(--success)' : 'var(--line)'}`,
               fontSize: 'var(--text-xs)',
             }}
-            title="API /activity đọc theo cursor (polling); UI tự làm mới khi có SSE từ /events của chiến dịch"
+            title="API /activity đọc theo cursor (polling); UI tự làm mới khi có SSE từ /events của lượt chạy"
           >
             <Radio size={12} className={sseConnected ? 'pulse-icon' : ''} />
             <span style={{ fontWeight: 600 }}>
@@ -410,7 +410,7 @@ export const ActivityScreen: React.FC = () => {
           <div className="state-title">Chưa có hoạt động agent phù hợp</div>
           <div className="state-desc">
             {items.length === 0 && jobs.length === 0
-              ? 'Chiến dịch này chưa ghi nhận phiên agent, quyết định policy, job hay mục ledger nào.'
+              ? 'Lượt chạy này chưa ghi nhận phiên agent, quyết định policy, job hay mục ledger nào.'
               : 'Không có mục nào khớp với bộ lọc hiện tại.'}
           </div>
         </div>

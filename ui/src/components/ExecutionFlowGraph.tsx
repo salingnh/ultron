@@ -36,7 +36,7 @@ import {
 const WAIT_REASON_LABELS: Record<string, string> = {
   DEPENDENCY_PENDING: 'Chờ job tiền nhiệm (Pending)',
   DEPENDENCY_FAILED: 'Job tiền nhiệm thất bại (Failed)',
-  CAMPAIGN_PAUSED: 'Chiến dịch đang tạm dừng',
+  CAMPAIGN_PAUSED: 'Lượt chạy đang tạm dừng',
   BUDGET_EXHAUSTED: 'Hết hạn mức ngân sách',
   CONCURRENCY_LIMIT: 'Đạt trần job đồng thời',
   RATE_LIMITED: 'Giới hạn tốc độ yêu cầu',

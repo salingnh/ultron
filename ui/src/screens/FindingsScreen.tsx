@@ -437,7 +437,7 @@ export const FindingsScreen: React.FC<{ scope: keyof typeof SCOPE_COPY }> = ({ s
               title={
                 lastLiveEvent
                   ? `Sự kiện gần nhất: ${lastLiveEvent.type} lúc ${lastLiveEvent.time}`
-                  : 'Theo dõi finding.changed.v2 theo chiến dịch'
+                  : 'Theo dõi finding.changed.v2 theo lượt chạy'
               }
             >
               <Radio size={12} /> {sseConnected ? 'SSE finding.changed' : 'SSE chờ kết nối'}
@@ -631,7 +631,7 @@ export const FindingsScreen: React.FC<{ scope: keyof typeof SCOPE_COPY }> = ({ s
           <div className="state-desc">
             {hasActiveFilters
               ? 'Thử xóa bớt bộ lọc trạng thái, mức nghiêm trọng hoặc mã CVE để xem thêm kết quả.'
-              : 'Khi chiến dịch phát hiện lỗ hổng hoặc cấu hình sai được nâng thành finding từ M20, danh sách sẽ hiển thị tại đây.'}
+              : 'Khi một lượt chạy phát hiện lỗ hổng hoặc cấu hình sai được nâng thành finding từ M20, danh sách sẽ hiển thị tại đây.'}
           </div>
           {hasActiveFilters && (
             <button type="button" className="btn btn-sm" onClick={resetFilters}>

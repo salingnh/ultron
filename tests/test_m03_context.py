@@ -34,6 +34,7 @@ from tests.db_support import (
 )
 from tests.db_support import (
     migrated_database,
+    policy_document,
     requires_postgres,
     seed_campaign,
 )
@@ -171,7 +172,9 @@ def _graph_observations(count: int) -> list[dict[str, Any]]:
     ]
 
 
-def _session_deps(dsn: str, observations: list[dict[str, Any]]) -> Any:
+def _session_deps(
+    dsn: str, observations: list[dict[str, Any]], *, model: FakeModelClient | None = None
+) -> Any:
     tool_client = InProcessToolClient(
         service(
             sessions=PostgresSessionDirectory(lambda: _m05_connect(dsn)),
@@ -190,8 +193,30 @@ def _session_deps(dsn: str, observations: list[dict[str, Any]]) -> Any:
         config=CONFIG,
         dsn=dsn,
         tools=_open,
-        model=FakeModelClient(responses=[decision_response("wait", "context built")]),
+        model=model or FakeModelClient(responses=[decision_response("wait", "context built")]),
     )
+
+
+def test_excluded_discovered_host_is_absent_from_planning_context() -> None:
+    with migrated_database() as dsn:
+        seeded = seed_campaign(
+            dsn, policy=policy_document(scope_exclusions={"hosts": ["10.9.0.1"]})
+        )
+        model = FakeModelClient(responses=[decision_response("wait", "scope checked")])
+        deps = _session_deps(dsn, _graph_observations(2), model=model)
+        request = session_request(
+            campaign_id=seeded.campaign_id,
+            session_id=f"{seeded.campaign_id}:scope",
+            objective="Check the currently discovered addresses",
+        )
+
+        result = run(run_session(request, deps))
+
+        assert result.outcome.job_ids == ()
+        assert len(model.calls) == 1
+        sent = model.calls[0].model_dump_json()
+        assert "ip:10.9.0.1" not in sent
+        assert "ip:10.9.0.2" in sent
 
 
 def test_a_cut_observation_window_is_not_a_cut_decision_context() -> None:
