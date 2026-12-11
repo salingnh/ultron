@@ -32,6 +32,7 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi import status as http_status
 
 from aegis import validation
+from aegis.m20_vuln.severity import ASSESSABLE_STATUSES
 from aegis.m26_api.app import API_PREFIX
 from aegis.m26_api.db import ConnectionDep
 from aegis.m26_api.errors import INPUT_INVALID, ApiError
@@ -53,8 +54,6 @@ SNAPSHOT_PATH = "/reports/snapshot"
 DELTA_PATH = "/reports/delta"
 #: Operations this router implements; the conformance test compares it with the contract.
 REPORT_OPERATIONS = ("getSnapshotReport", "getDeltaReport")
-#: Statuses that keep an asset in the exposure inventory (everything that still needs an answer).
-OPEN_STATUSES = ("CANDIDATE", "CORROBORATED", "VERIFIED", "REGRESSED")
 SEVERITY_ORDER = ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO", "UNRATED")
 
 _ERROR_400 = {"description": "Lỗi chuẩn (error.v2): tham số sai"}
@@ -225,7 +224,7 @@ def snapshot_report(
         [_finding_item(row, evidence.get(str(row["finding_id"]), [])) for row in rows]
     )
     open_finding_assets = {
-        str(row["asset_id"]) for row in rows if str(row["status_at"]) in OPEN_STATUSES
+        str(row["asset_id"]) for row in rows if str(row["status_at"]) in ASSESSABLE_STATUSES
     }
     inventory = {
         str(row["asset_id"]): _asset_item(row)
