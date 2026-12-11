@@ -103,9 +103,9 @@ export const ProjectDetailScreen: React.FC = () => {
   const [limits, setLimits] = useState<PlatformLimits | null>(null);
 
   const loadProjectAndRuns = useCallback(
-    async (projectId: string, showSkipped: boolean) => {
+    async (projectId: string, showSkipped: boolean, showLoading: boolean = true) => {
       try {
-        setLoading(true);
+        if (showLoading) setLoading(true);
         setError(null);
         const [projData, runsData] = await Promise.all([
           apiClient.getProject(projectId),
@@ -117,7 +117,7 @@ export const ProjectDetailScreen: React.FC = () => {
       } catch (err: unknown) {
         setError(toUiError(err, `/projects/${projectId}`));
       } finally {
-        setLoading(false);
+        if (showLoading) setLoading(false);
       }
     },
     []
@@ -188,6 +188,8 @@ export const ProjectDetailScreen: React.FC = () => {
       setProject(updated);
       setLifecycleModal(null);
       setActionSuccess(`Đã cập nhật trạng thái dự án thành ${updated.status}.`);
+      // Closing cancels the open run server-side, so the run history on screen is stale.
+      await loadProjectAndRuns(project.project_id, includeSkipped, false);
     } catch (err: unknown) {
       setActionError(toUiError(err, `/projects/${project.project_id}/${lifecycleModal}`));
     } finally {
