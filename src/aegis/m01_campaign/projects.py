@@ -216,6 +216,7 @@ def _project_row_to_wire(
         },
         "max_cost_per_day_usd": max_cost_day,
         "max_tokens_per_day": max_tokens_day,
+        "chat_max_cost_usd_per_day": float(row["chat_max_cost_usd_per_day"]),
         "labels": dict(row["labels"] or {}),
         "created_at": timestamp(row["created_at"]),
         "closed_at": timestamp(row["closed_at"]) if row["closed_at"] is not None else None,
@@ -577,7 +578,7 @@ def update_project(
     actor: Mapping[str, Any],
     trace_id: str,
 ) -> dict[str, Any]:
-    """PATCH /projects/{id}: update name, on_expiry, or labels."""
+    """PATCH /projects/{id}: update name, on_expiry, labels or the daily chat cost cap."""
     row = _lock_project(connection, project_id)
     if row["status"] == "CLOSED":
         raise ProjectRuleConflict(project_id, "project_closed", "Dự án đã đóng vĩnh viễn.")
@@ -585,16 +586,18 @@ def update_project(
     new_name = body["name"] if "name" in body else row["name"]
     new_on_expiry = body["on_expiry"] if "on_expiry" in body else row["on_expiry"]
     new_labels = body["labels"] if "labels" in body else row["labels"]
+    new_chat_cap = body.get("chat_max_cost_usd_per_day")
 
     connection.execute(
         """
         UPDATE aegis.project
            SET name = %s,
                on_expiry = %s,
-               labels = %s
+               labels = %s,
+               chat_max_cost_usd_per_day = coalesce(%s, chat_max_cost_usd_per_day)
          WHERE project_id = %s
         """,
-        (new_name, new_on_expiry, Jsonb(dict(new_labels or {})), project_id),
+        (new_name, new_on_expiry, Jsonb(dict(new_labels or {})), new_chat_cap, project_id),
     )
     record_audit(
         connection,

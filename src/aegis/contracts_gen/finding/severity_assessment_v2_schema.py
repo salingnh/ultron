@@ -81,7 +81,7 @@ class Inputs(BaseModel):
     intel_snapshot_ids: list[str] | None = None
 
 
-class Kind4(StrEnum):
+class Kind5(StrEnum):
     agent = "agent"
     rule = "rule"
     operator = "operator"
@@ -91,7 +91,7 @@ class AssessedBy(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    kind: Kind4
+    kind: Kind5
     session_id: ids_v2_schema.Id | None = None
     model: str | None = None
     prompt_version: str | None = None
@@ -116,7 +116,7 @@ class Trigger(StrEnum):
     verification = "verification"
 
 
-class Kind5(StrEnum):
+class Kind6(StrEnum):
     finding = "finding"
     finding_source = "finding_source"
     evidence = "evidence"
@@ -128,7 +128,7 @@ class RawSignal(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    kind: Kind5
+    kind: Kind6
     ref: constr(max_length=500) = Field(
         ...,
         description="ID bản ghi đã lưu; finding_source dùng '<finding_id>/<scan_id>/<provider>'.",
@@ -165,7 +165,7 @@ class RecommendedActions(RootModel[list[RecommendedAction]]):
     root: list[RecommendedAction] = Field(..., max_length=20)
 
 
-class Kind6(StrEnum):
+class Kind7(StrEnum):
     evidence = "evidence"
     intel = "intel"
     observation = "observation"
@@ -176,7 +176,7 @@ class SourceRef1(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    kind: Kind6
+    kind: Kind7
     ref: constr(max_length=500)
 
 
