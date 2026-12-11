@@ -39,7 +39,7 @@ def seed_campaign(dsn: str) -> None:
     `DEFERRABLE INITIALLY DEFERRED` (0001:121, :138), so the snapshot and the campaign are inserted
     in one transaction and the foreign keys are checked at commit.
     """
-    actor = json.dumps({"kind": "operator", "operator_id": "g1.2a"}, sort_keys=True)
+    actor = json.dumps({"kind": "operator", "id": "g1.2a"}, sort_keys=True)
     # 0009 requires a roe-policy.v2 shape for a new snapshot; these are the mandatory limits.
     policy = json.dumps(
         {"network_profile": "lab", "max_parallel_jobs": 1, "max_duration_hours": 1},
