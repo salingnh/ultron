@@ -381,8 +381,18 @@ def ddl_enum(table: str, column: str) -> set[str]:
 
     The baseline is written from the catalog (`CONSTRAINT <table>_<column>_check CHECK ((<column> =
     ANY (ARRAY['a'::text, ...])))`); an older file spelled the same constraint
-    `CHECK (col IN ('a', ...))`. Both are one constraint in the database, so the gate accepts both.
+    `CHECK (col IN ('a', ...))`. A replacement added by a migration takes precedence.
     """
+    alterations = re.findall(rf"ALTER TABLE (?:aegis\.)?{table}\s+(.*?);", ddl, re.S)
+    for alteration in reversed(alterations):
+        replacement = re.search(
+            rf"ADD CONSTRAINT {table}_{column}_check\s+"
+            rf"CHECK \(\s*{column}\s+IN\s*\(([^)]*)\)\s*\)",
+            alteration,
+        )
+        if replacement is not None:
+            return set(re.findall(r"'([^']+)'", replacement.group(1)))
+
     block = re.search(rf"CREATE TABLE (?:aegis\.)?{table} \((.*?)\n\);", ddl, re.S)
     if block is None:
         return set()
