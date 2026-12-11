@@ -298,7 +298,8 @@ def test_project_diff_reads_finding_runs_through_the_campaign_jobs(
         return {item["finding_id"] for item in findings[bucket]}
 
     assert ids("open") == {
-        persisting[status] for status in ("CANDIDATE", "CORROBORATED", "VERIFIED", "REGRESSED")
+        persisting[status]
+        for status in ("CANDIDATE", "CORROBORATED", "CONFIRMED", "VERIFIED", "REGRESSED")
     }
     assert ids("fixed") == {gone, persisting["FIXED"]}
     assert ids("unverified") == {
@@ -309,7 +310,7 @@ def test_project_diff_reads_finding_runs_through_the_campaign_jobs(
     assert findings["counts"] == {
         "new": 1,
         "base_uncovered": 0,
-        "open": 4,
+        "open": 5,
         "fixed": 2,
         "regressed": 0,
         "unverified": 3,

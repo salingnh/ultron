@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
@@ -9,7 +9,7 @@ import { mergeTimeline } from '../utils/timeline';
 
 const PROJECT = '01934f6a-0000-7000-8000-000000001001';
 const CAMPAIGN = '01934f6a-0000-7000-8000-000000000001';
-const PENDING = ['CANDIDATE', 'CORROBORATED', 'VERIFIED', 'REGRESSED'];
+const PENDING = ['CANDIDATE', 'CORROBORATED', 'REGRESSED'];
 
 const renderApp = (path: string) =>
   render(
@@ -48,15 +48,22 @@ describe('Project -> Campaign navigation', () => {
     }
   );
 
-  it('asks only for findings awaiting a human decision on the triage queue', async () => {
-    const list = vi.spyOn(apiClient, 'listFindings');
-    renderApp('/triage');
-    expect(await screen.findByRole('heading', { name: 'Hàng đợi xác nhận' })).toBeInTheDocument();
-    await waitFor(() => expect(list).toHaveBeenCalled());
-    expect(list.mock.calls[0][0]).toMatchObject({ status: PENDING });
-    expect(list.mock.calls[0][0]).not.toHaveProperty('project_id');
-    expect(list.mock.calls[0][0]).not.toHaveProperty('campaign_id');
-  });
+  it.each(['/triage', '/triage?status=CONFIRMED', '/triage?status=VERIFIED'])(
+    'queries only statuses an operator can confirm at %s',
+    async (path) => {
+      const list = vi.spyOn(apiClient, 'listFindings');
+      renderApp(path);
+      expect(await screen.findByRole('heading', { name: 'Hàng đợi xác nhận' })).toBeInTheDocument();
+      await waitFor(() => expect(list).toHaveBeenCalled());
+      expect(list.mock.calls[0][0]).toMatchObject({ status: PENDING });
+      const picker = screen.getByLabelText('Lọc theo trạng thái finding');
+      expect(picker).toHaveValue('ALL');
+      expect(within(picker).getAllByRole('option').map((option) => option.getAttribute('value')))
+        .toEqual(['ALL', ...PENDING]);
+      expect(list.mock.calls[0][0]).not.toHaveProperty('project_id');
+      expect(list.mock.calls[0][0]).not.toHaveProperty('campaign_id');
+    }
+  );
 
   it('scopes the project findings tab by the project in the URL', async () => {
     const list = vi.spyOn(apiClient, 'listFindings');
@@ -65,6 +72,10 @@ describe('Project -> Campaign navigation', () => {
     await waitFor(() => expect(list).toHaveBeenCalled());
     expect(list.mock.calls[0][0]).toMatchObject({ project_id: PROJECT });
     expect(list.mock.calls[0][0]).not.toHaveProperty('campaign_id');
+    expect(list.mock.calls[0][0]).not.toHaveProperty('status');
+    const picker = screen.getByLabelText('Lọc theo trạng thái finding');
+    expect(within(picker).getByRole('option', { name: /CONFIRMED/ })).toBeInTheDocument();
+    expect(within(picker).getByRole('option', { name: /VERIFIED/ })).toBeInTheDocument();
   });
 
   it('scopes the run results tab by the campaign in the URL and shows the breadcrumb', async () => {
@@ -73,6 +84,10 @@ describe('Project -> Campaign navigation', () => {
     expect(await screen.findByRole('heading', { name: 'Kết quả & xác nhận' })).toBeInTheDocument();
     await waitFor(() => expect(list).toHaveBeenCalled());
     expect(list.mock.calls[0][0]).toMatchObject({ campaign_id: CAMPAIGN });
+    expect(list.mock.calls[0][0]).not.toHaveProperty('status');
+    const picker = screen.getByLabelText('Lọc theo trạng thái finding');
+    expect(within(picker).getByRole('option', { name: /CONFIRMED/ })).toBeInTheDocument();
+    expect(within(picker).getByRole('option', { name: /VERIFIED/ })).toBeInTheDocument();
     const crumbs = screen.getByRole('navigation', { name: 'Đường dẫn phân cấp' });
     expect(within(crumbs).getByRole('link', { name: 'Dự án' })).toHaveAttribute('href', '/projects');
     expect(crumbs).toHaveTextContent('Lượt #1');
@@ -84,6 +99,22 @@ describe('Project -> Campaign navigation', () => {
     expect(await screen.findByRole('table', { name: 'Bảng tài sản số' })).toBeInTheDocument();
     await waitFor(() => expect(graph).toHaveBeenCalled());
     expect(graph.mock.calls[0][0]?.get('project_id')).toBe(PROJECT);
+
+    fireEvent.click(screen.getByText('Trạng thái finding'));
+    const confirmed = screen.getByRole('checkbox', { name: 'CONFIRMED' });
+    expect(confirmed).toBeChecked();
+    fireEvent.click(confirmed);
+    await waitFor(() => {
+      const statuses = graph.mock.lastCall?.[0]?.getAll('finding_status');
+      expect(statuses).toHaveLength(7);
+      expect(statuses).not.toContain('CONFIRMED');
+    });
+    fireEvent.click(confirmed);
+    await waitFor(() => {
+      const statuses = graph.mock.lastCall?.[0]?.getAll('finding_status');
+      expect(statuses).toHaveLength(8);
+      expect(statuses).toContain('CONFIRMED');
+    });
   });
 
   it('refuses a run that belongs to another project', async () => {

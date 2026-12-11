@@ -38,10 +38,10 @@ def test_the_shape_names_every_required_key_and_every_enum_of_the_contract() -> 
     branch = document["properties"]["source_refs"]["items"]["properties"]["kind"]["enum"]
     for value in branch:
         assert value in shape, value
-    # no key the contract does not require is advertised
+    # Optional fields stay distinct from required fields.
     for key in output.get("properties") or {}:
         if key not in output["required"]:
-            assert f"{key} (" not in shape, key
+            assert f"{key} (" in shape.split("Optional keys: ", 1)[1], key
 
 
 def test_the_prompt_carries_the_generated_shape() -> None:

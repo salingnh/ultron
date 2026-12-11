@@ -339,7 +339,7 @@ def get_project_route(
 @router.patch(
     "/projects/{project_id}",
     operation_id="updateProject",
-    summary="Cập nhật tên, hành động khi hết hạn ủy quyền (on_expiry) hoặc labels của dự án",
+    summary="Cập nhật thông tin và ngưỡng phân loại finding của dự án",
     responses={400: _ERROR_400, 401: _ERROR_401, 404: _ERROR_404, 409: _ERROR_409},
 )
 def update_project_route(

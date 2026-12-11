@@ -157,6 +157,13 @@ class Failure(BaseModel):
     session_id: ids_v2_schema.Id | None = None
 
 
+class Confidence(RootModel[confloat(ge=0.0, le=1.0)]):
+    root: confloat(ge=0.0, le=1.0) = Field(
+        ...,
+        description="Model-reported confidence that the stored evidence substantiates the finding.",
+    )
+
+
 class Reasons(RootModel[list[Reason]]):
     root: list[Reason] = Field(..., max_length=20, min_length=1)
 
@@ -236,6 +243,10 @@ class SeverityAssessment(BaseModel):
         None,
         description="Lần đánh giá tự động không tạo được kết quả hợp lệ. Có failure thì severity bắt buộc UNRATED và assessed_by là rule/operator; agent không được đứng tên bản ghi fallback.",
     )
+    confidence: confloat(ge=0.0, le=1.0) | None = Field(
+        None,
+        description="Model-reported confidence that the stored evidence substantiates the finding.",
+    )
 
 
 class ModelOutput(BaseModel):
@@ -247,3 +258,4 @@ class ModelOutput(BaseModel):
     source_refs: SourceRefs
     uncertainty: Uncertainty
     recommended_actions: RecommendedActions
+    confidence: Confidence | None = None

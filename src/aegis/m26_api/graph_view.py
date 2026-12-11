@@ -482,7 +482,9 @@ def get_graph_view(
     edge_types: Annotated[list[EdgeType] | None, Query(max_length=12)] = None,
     severity: Annotated[list[Severity] | None, Query(max_length=7)] = None,
     kev: Annotated[bool | None, Query()] = None,
-    finding_status: Annotated[list[FindingStatus] | None, Query(max_length=7)] = None,
+    finding_status: Annotated[
+        list[FindingStatus] | None, Query(max_length=len(FindingStatus))
+    ] = None,
     group_by: Annotated[Literal["asset", "host"], Query()] = "host",
     q: Annotated[str | None, Query(max_length=128)] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_NODES)] = 1000,

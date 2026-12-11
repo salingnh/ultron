@@ -32,7 +32,8 @@ from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi import status as http_status
 
 from aegis import validation
-from aegis.m20_vuln.severity import ASSESSABLE_STATUSES
+from aegis.common.finding_transitions import OPEN_FINDING_STATUSES
+from aegis.contracts_gen.finding.severity_assessment_v2_schema import Severity
 from aegis.m26_api.app import API_PREFIX
 from aegis.m26_api.db import ConnectionDep
 from aegis.m26_api.errors import INPUT_INVALID, ApiError
@@ -54,7 +55,7 @@ SNAPSHOT_PATH = "/reports/snapshot"
 DELTA_PATH = "/reports/delta"
 #: Operations this router implements; the conformance test compares it with the contract.
 REPORT_OPERATIONS = ("getSnapshotReport", "getDeltaReport")
-SEVERITY_ORDER = ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO", "UNRATED")
+SEVERITY_ORDER = tuple(member.value for member in Severity)
 
 _ERROR_400 = {"description": "Lỗi chuẩn (error.v2): tham số sai"}
 _ERROR_401 = {"description": "Lỗi chuẩn (error.v2): thiếu hoặc sai operator token"}
@@ -233,7 +234,7 @@ def snapshot_report(
         [_finding_item(row, evidence.get(str(row["finding_id"]), [])) for row in rows]
     )
     open_finding_assets = {
-        str(row["asset_id"]) for row in rows if str(row["status_at"]) in ASSESSABLE_STATUSES
+        str(row["asset_id"]) for row in rows if str(row["status_at"]) in OPEN_FINDING_STATUSES
     }
     inventory = {
         str(row["asset_id"]): _asset_item(row)
