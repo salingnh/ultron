@@ -1072,3 +1072,34 @@ def test_0020_projects_cutover_backfills_and_enforces_not_null() -> None:
                 "  'CREATED', 'roe-1', %s, %s)",
                 (s_idx, actor),
             )
+
+
+@requires_postgres
+def test_0026_preserves_saved_targets_without_the_old_projection() -> None:
+    from tests.support_ingestion import CAMPAIGN_ID, seed_campaign
+
+    plan = contract_migrations()
+    index = next(
+        index
+        for index, migration in enumerate(plan)
+        if migration.path.name == "0026_project_targets_from_versions.sql"
+    )
+    with throwaway_database() as dsn, psycopg.connect(dsn, autocommit=True) as conn:
+        conn.execute("SET search_path = aegis, public")
+        apply_migrations(conn, plan[:index])
+        seed_campaign(conn)
+        sql = (
+            "SELECT v.targets, v.targets_hash FROM project_target_version v"
+            " JOIN campaign c ON c.project_id = v.project_id"
+            " AND c.project_target_version = v.version WHERE c.campaign_id = %s"
+        )
+        before = conn.execute(sql, (CAMPAIGN_ID,)).fetchone()
+        assert before is not None and before[0] == {"domains": ["seed.internal.example"]}
+        assert conn.execute(
+            "SELECT to_regclass('aegis.project_target') IS NOT NULL"
+        ).fetchone() == (True,)
+
+        result = apply_migrations(conn, plan)
+        assert plan[index].version in result.applied
+        assert conn.execute("SELECT to_regclass('aegis.project_target')").fetchone() == (None,)
+        assert conn.execute(sql, (CAMPAIGN_ID,)).fetchone() == before

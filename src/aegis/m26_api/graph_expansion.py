@@ -181,6 +181,8 @@ def _fragment(
         view.OVERVIEW,
         {
             **params,
+            "saved_targets": "[]",
+            "project_only": False,
             "asset_ids": ids,
             "root": root,
             "group_key": group,

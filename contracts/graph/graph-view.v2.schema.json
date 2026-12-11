@@ -386,7 +386,7 @@
           "description": "Ascending project target versions that contain the identity and are visible as of the query. A path contains its run’s declared version."
         }
       },
-      "description": "One node per project and declared target identity. Overview membership contains the selected runs; paths retain one run’s lineage."
+      "description": "One node per project and declared target identity. Overview membership contains the selected runs. Targets saved without a run appear in project-wide views with an empty campaign_ids array. Paths retain one run’s lineage."
     },
     "GraphCveCluster": {
       "type": "object",

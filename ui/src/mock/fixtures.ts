@@ -28,6 +28,21 @@ export const mockCampaigns: Campaign[] = [
     status: 'RUNNING',
     policy_version: 'roe-1',
     scope_id: '01934f6a-0000-7000-8000-0000000000a1',
+    progress: {
+      stages: [
+        { stage: 'recon', status: 'done', jobs_total: 2, jobs_done: 2, jobs_failed: 0 },
+        { stage: 'port_service', status: 'failed', jobs_total: 2, jobs_done: 1, jobs_failed: 1 },
+        { stage: 'fingerprint', status: 'running', jobs_total: 1, jobs_done: 0, jobs_failed: 0 },
+        { stage: 'vuln_match', status: 'pending', jobs_total: 0, jobs_done: 0, jobs_failed: 0 },
+        { stage: 'verification', status: 'pending', jobs_total: 0, jobs_done: 0, jobs_failed: 0 },
+        { stage: 'other', status: 'pending', jobs_total: 0, jobs_done: 0, jobs_failed: 0 },
+      ],
+      current_activity: { summary: 'decision web.probe_http approved', at: '2026-11-20T09:00:00Z' },
+      blockers_total: 1,
+      policy_denied: 1,
+      new_assets: 4,
+      new_findings: 2,
+    },
     created_at: '2026-11-20T08:00:00Z',
     started_at: '2026-11-20T08:05:00Z',
     targets: {

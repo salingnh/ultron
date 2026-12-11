@@ -135,6 +135,8 @@ export const CampaignLayout: React.FC = () => {
       setCampaign(updated);
       setModalAction(null);
       setActionReason('');
+      // Action responses carry no `progress`; only GET /campaigns/{id} does.
+      void loadCampaign(campaign.campaign_id, false);
     } catch (err: unknown) {
       setActionError(
         toUiError(err, `/campaigns/${campaign.campaign_id}/${modalAction}`)
