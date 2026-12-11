@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
+  AlertTriangle,
   CalendarClock,
   ChevronLeft,
   Edit3,
@@ -489,6 +490,44 @@ export const ProjectDetailScreen: React.FC = () => {
         >
           <strong>Dự án đã đóng vĩnh viễn ({formatIsoDateTime(project.closed_at)}):</strong> Mọi thao tác
           chỉnh sửa mục tiêu, RoE, lịch chạy hoặc khởi chạy lượt mới đều bị khóa.
+        </div>
+      )}
+
+      {!isClosed && project.last_fire_failure && (
+        <div
+          className="card"
+          role="alert"
+          style={{
+            marginBottom: 16,
+            backgroundColor: 'var(--warning-bg)',
+            borderColor: 'var(--warning)',
+            color: 'var(--warning)',
+            fontSize: 'var(--text-sm)',
+            overflowWrap: 'anywhere',
+          }}
+        >
+          <strong style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <AlertTriangle size={16} /> Lịch chạy của dự án đang bị lỗi
+          </strong>
+          <p style={{ marginTop: 4 }}>
+            {project.last_fire_failure.message} Lỗi liên tiếp{' '}
+            {project.last_fire_failure.consecutive_failures} lần, gần nhất lúc{' '}
+            {formatIsoDateTime(project.last_fire_failure.failed_at)} (mã lỗi{' '}
+            <span className="mono">{project.last_fire_failure.error_class}</span>).
+          </p>
+          <p style={{ marginTop: 4 }}>
+            {project.status === 'PAUSED'
+              ? 'Dự án đang tạm dừng nên hệ thống không thử lại. Bấm "Kích hoạt lại" để thử.'
+              : 'Hệ thống tự thử lại. Cảnh báo tự tắt khi lịch tạo được lượt chạy mới.'}
+          </p>
+          <p style={{ marginTop: 4, fontWeight: 600 }}>Bạn có thể:</p>
+          <ul style={{ margin: '4px 0 0', paddingLeft: 20 }}>
+            <li>Kiểm tra mục tiêu, chính sách RoE và lịch chạy của dự án bên dưới.</li>
+            <li>Gửi Project ID và mã lỗi cho quản trị hệ thống để xem log của worker.</li>
+            {project.status === 'ACTIVE' && (
+              <li>Bấm "Tạm dừng" nếu muốn ngừng thử lại trong lúc xử lý.</li>
+            )}
+          </ul>
         </div>
       )}
 

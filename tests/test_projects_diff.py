@@ -421,6 +421,99 @@ def test_project_diff_needs_base_coverage_and_tags_returned_by_finding(
     assert [item["canonical_key"] for item in covered["versions"]["changed"]] == [key]
 
 
+def _observe_assets(
+    conn: psycopg.Connection[tuple[object, ...]], campaign_id: str, job_id: str, *keys: str
+) -> None:
+    """The job reports each of `keys` as present."""
+    _cover(conn, job_id)
+    row = conn.execute(
+        "INSERT INTO aegis.graph_revision (campaign_id, causal_job_id, envelope_event_id)"
+        " VALUES (%s, %s, %s) RETURNING revision",
+        (campaign_id, job_id, job_id),
+    ).fetchone()
+    assert row is not None
+    for key in keys:
+        conn.execute(
+            "INSERT INTO aegis.observation (observation_id, campaign_id, scan_id,"
+            " envelope_event_id, revision, subject_asset_id, predicate, value, value_hash,"
+            " provider, provider_version, observed_at) SELECT %s, %s, %s, %s, %s, asset_id,"
+            " 'dns.record', %s, %s, 'dnsx', '1.0.0', now() FROM aegis.asset"
+            " WHERE canonical_key = %s",
+            (str(uuid7()), campaign_id, job_id, job_id, row[0], Jsonb(key), uuid4().hex * 2, key),
+        )
+
+
+@requires_postgres
+def test_project_diff_tags_returned_assets_only_after_a_job_saw_them(
+    dsn: str, client: TestClient
+) -> None:
+    domains = ["dns:seen.lab.aegis.test", "dns:unseen.lab.aegis.test"]
+    services = ["service:10.9.0.1:443/tcp", "service:10.9.0.2:443/tcp"]
+    seen_before = [domains[0], services[0]]
+    created = client.post(
+        f"{support.API}/projects",
+        json={
+            **support.campaign_body(
+                name="Sighting Diff",
+                targets={"domains": [key.removeprefix("dns:") for key in domains]},
+            ),
+            "start_now": True,
+        },
+        headers={**support.auth(), "Idempotency-Key": "diff-sighting-1"},
+    )
+    assert created.status_code == 201, created.text
+    pid = created.json()["project_id"]
+    runs = [created.json()["open_campaign"]["campaign_id"]]
+
+    def next_run() -> str:
+        cancelled = client.post(
+            f"{support.API}/campaigns/{runs[-1]}/cancel",
+            json={"reason": "done"},
+            headers=support.auth(),
+        )
+        assert cancelled.status_code == 200, cancelled.text
+        started = client.post(
+            f"{support.API}/projects/{pid}/campaigns",
+            headers={**support.auth(), "Idempotency-Key": f"diff-sighting-{len(runs) + 1}"},
+        )
+        assert started.status_code == 202, started.text
+        runs.append(str(started.json()["campaign_id"]))
+        return str(runs[-1])
+
+    # Run 1: all four assets are members of the campaign, but its job sees only two of them.
+    with psycopg.connect(dsn) as conn:
+        for key in services:
+            conn.execute(
+                "WITH added AS (INSERT INTO aegis.asset (asset_id, canonical_key, kind,"
+                " first_seen, last_seen, normalization_version)"
+                " VALUES (%s, %s, 'service', now(), now(), 'aegis-norm/1') RETURNING asset_id)"
+                " INSERT INTO aegis.asset_campaign (asset_id, campaign_id, first_seen)"
+                " SELECT asset_id, %s, now() FROM added",
+                (str(uuid7()), key, runs[0]),
+            )
+        job1 = _seed_job(conn, runs[0])
+        _observe_assets(conn, runs[0], job1[0], *seen_before)
+
+    # Run 2, the base, checks all four completely and sees none.
+    base = next_run()
+    with psycopg.connect(dsn) as conn:
+        _cover(conn, _seed_job(conn, base)[0], *domains, *services)
+
+    current = next_run()
+    with psycopg.connect(dsn) as conn:
+        job3 = _seed_job(conn, current)
+        _observe_assets(conn, current, job3[0], *domains, *services)
+
+    response = client.get(f"{support.API}/projects/{pid}/diff", headers=support.auth())
+    assert response.status_code == 200, response.text
+    body = response.json()
+    for bucket, keys in (("assets", domains), ("services", services)):
+        assert {item["canonical_key"]: item["tag"] for item in body[bucket]["new"]} == {
+            keys[0]: "returned",
+            keys[1]: "first_time",
+        }
+
+
 def test_every_contract_finding_status_is_open_fixed_or_operator_closed() -> None:
     # The diff reads "open" from ASSESSABLE_STATUSES: a new contract status must be placed.
     classified = [*ASSESSABLE_STATUSES, *OPERATOR_FINAL, "FIXED"]

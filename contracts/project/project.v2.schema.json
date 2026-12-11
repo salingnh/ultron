@@ -85,6 +85,17 @@
         }
       ]
     },
+    "last_fire_failure": {
+      "description": "Lỗi gần nhất khi bộ lập lịch xử lý dự án; null khi không có lỗi đang tồn tại. Được xóa khi lịch tạo được lượt chạy tiếp theo, khi tắt lịch hoặc đóng dự án.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/FireFailure"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "open_campaign": {
       "oneOf": [
         {
@@ -174,6 +185,36 @@
         "PAUSED",
         "CLOSED"
       ]
+    },
+    "FireFailure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "failed_at",
+        "error_class",
+        "message",
+        "consecutive_failures"
+      ],
+      "properties": {
+        "failed_at": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Timestamp"
+        },
+        "error_class": {
+          "description": "Tên lớp lỗi, để tra log worker.",
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,99}$"
+        },
+        "message": {
+          "description": "Câu mô tả cố định theo loại lỗi; không chứa nội dung exception.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "consecutive_failures": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
     },
     "CampaignSummary": {
       "type": "object",

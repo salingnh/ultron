@@ -951,6 +951,11 @@ export interface components {
         };
         /** @enum {string} */
         ProjectStatus: "ACTIVE" | "PAUSED" | "CLOSED";
+        /**
+         * Format: date-time
+         * @description RFC 3339, luôn UTC, có hậu tố Z.
+         */
+        Timestamp: string;
         /** @description UUIDv7 dạng chuỗi chữ thường (sắp theo thời gian, sinh ở phía dịch vụ). */
         Id: string;
         /**
@@ -958,11 +963,6 @@ export interface components {
          * @enum {string}
          */
         CampaignStatus: "CREATED" | "RUNNING" | "WAITING" | "PAUSED" | "COMPLETED" | "FAILED" | "CANCELLED";
-        /**
-         * Format: date-time
-         * @description RFC 3339, luôn UTC, có hậu tố Z.
-         */
-        Timestamp: string;
         /**
          * Format: aegis-ip-or-cidr
          * @description Seed IP hoặc CIDR, giữ raw; M07 chuẩn hóa về sau. Không interface scope ID hoặc netmask dạng dotted.
@@ -1065,6 +1065,14 @@ export interface components {
             at?: string;
             days_of_week?: number[];
         } & (unknown & unknown & unknown);
+        FireFailure: {
+            failed_at: components["schemas"]["Timestamp"];
+            /** @description Tên lớp lỗi, để tra log worker. */
+            error_class: string;
+            /** @description Câu mô tả cố định theo loại lỗi; không chứa nội dung exception. */
+            message: string;
+            consecutive_failures: number;
+        };
         CampaignSummary: {
             campaign_id: components["schemas"]["Id"];
             run_no: number;
@@ -1099,6 +1107,8 @@ export interface components {
             /** @enum {string} */
             on_expiry: "skip_new_runs" | "cancel_active";
             next_fire_at?: components["schemas"]["Timestamp"] | null;
+            /** @description Lỗi gần nhất khi bộ lập lịch xử lý dự án; null khi không có lỗi đang tồn tại. Được xóa khi lịch tạo được lượt chạy tiếp theo, khi tắt lịch hoặc đóng dự án. */
+            last_fire_failure?: components["schemas"]["FireFailure"] | null;
             open_campaign?: components["schemas"]["CampaignSummary"] | null;
             latest_campaign?: components["schemas"]["CampaignSummary"] | null;
             campaigns_total: number;
@@ -1117,6 +1127,14 @@ export interface components {
             $defs: {
                 /** @enum {string} */
                 ProjectStatus: "ACTIVE" | "PAUSED" | "CLOSED";
+                FireFailure: {
+                    failed_at: components["schemas"]["Timestamp"];
+                    /** @description Tên lớp lỗi, để tra log worker. */
+                    error_class: string;
+                    /** @description Câu mô tả cố định theo loại lỗi; không chứa nội dung exception. */
+                    message: string;
+                    consecutive_failures: number;
+                };
                 CampaignSummary: {
                     campaign_id: components["schemas"]["Id"];
                     run_no: number;
