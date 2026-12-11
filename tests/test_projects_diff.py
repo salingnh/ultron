@@ -75,6 +75,14 @@ def test_project_diff_two_runs_with_target_versions_and_coverage(
     )
     assert started2.status_code == 202, started2.text
     c2 = started2.json()["campaign_id"]
+    assert (
+        client.post(
+            f"{support.API}/campaigns/{c2}/cancel",
+            json={"reason": "done run 2"},
+            headers=support.auth(),
+        ).status_code
+        == 200
+    )
 
     # Default diff compares latest (#2) against previous (#1).
     diff_resp = client.get(f"{support.API}/projects/{pid}/diff", headers=support.auth())
@@ -89,7 +97,13 @@ def test_project_diff_two_runs_with_target_versions_and_coverage(
     assert diff["base"]["campaign_id"] == c1
     assert diff["base"]["run_no"] == 1
     assert diff["base"]["target_version"] == 1
-    assert any(item["canonical_key"] == "dns:b.lab.aegis.test" for item in diff["assets"]["new"])
+    assert diff["campaign"]["status"] == diff["base"]["status"] == "CANCELLED"
+    assert diff["coverage"] == {
+        side: {"jobs_succeeded": 0, "jobs_incomplete": 0, "subjects_covered": 0}
+        for side in ("campaign", "base")
+    }
+    assert diff["assets"]["new"] == []
+    assert diff["assets"]["base_uncovered"] == []
     assert diff["truncated"] is False
 
     # Explicit query params also work and unknown campaign returns 404.
@@ -98,6 +112,14 @@ def test_project_diff_two_runs_with_target_versions_and_coverage(
         headers=support.auth(),
     )
     assert explicit.status_code == 200
+    reversed_diff = client.get(
+        f"{support.API}/projects/{pid}/diff?campaign_id={c1}&base_campaign_id={c2}",
+        headers=support.auth(),
+    )
+    assert reversed_diff.status_code == 200
+    reversed_assets = reversed_diff.json()["assets"]
+    assert reversed_assets["gone"] == []
+    assert reversed_assets["uncovered"] == []
     with psycopg.connect(dsn) as conn:
         cnt = conn.execute(
             "SELECT count(*) FROM aegis.campaign WHERE project_id = %s", (pid,)
