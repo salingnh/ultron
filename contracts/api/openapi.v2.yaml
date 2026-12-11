@@ -1093,6 +1093,8 @@ paths:
         chạy của dự án. Nếu truyền cả hai, mỗi lượt chạy phải thuộc dự án. Cạnh lấy nguồn
         từ sighting mới nhất trong phạm vi đã chọn và còn hiệu lực tại as_of. Trang kế tiếp
         bổ sung các cạnh khi đầu mút thứ hai đã có mặt. Dùng cùng bộ lọc khi tiếp tục trang.
+        Nút tài sản có thể kèm exposure, criticality và thông tin sản phẩm được quan sát
+        trong phạm vi đã chọn tại as_of.
       security:
       - operatorToken: []
       parameters:
