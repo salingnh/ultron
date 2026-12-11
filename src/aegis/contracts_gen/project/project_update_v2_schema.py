@@ -3,7 +3,7 @@
 
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, constr
+from pydantic import BaseModel, ConfigDict, confloat, constr
 
 
 class OnExpiry(StrEnum):
@@ -17,4 +17,5 @@ class ProjectUpdate(BaseModel):
     )
     name: constr(min_length=1, max_length=180) | None = None
     on_expiry: OnExpiry | None = None
+    chat_max_cost_usd_per_day: confloat(ge=0.0, le=1000.0) | None = None
     labels: dict[str, constr(max_length=200)] | None = None

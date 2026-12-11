@@ -99,6 +99,10 @@ class Project(BaseModel):
     spend_to_date: SpendToDate
     max_cost_per_day_usd: confloat(ge=0.0) | None
     max_tokens_per_day: conint(ge=0) | None
+    chat_max_cost_usd_per_day: confloat(ge=0.0) = Field(
+        ...,
+        description="Trần chi phí hỏi đáp (chat) mỗi ngày UTC của dự án, USD. 0 = tắt chat. Không tính vào ngân sách của lượt chạy.",
+    )
     labels: dict[str, str] | None = None
     created_at: ids_v2_schema.Timestamp
     closed_at: ids_v2_schema.Timestamp | None = None

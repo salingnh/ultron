@@ -366,13 +366,13 @@ class Actor(BaseModel):
     )
 
 
-class Kind1(Enum):
+class Kind2(Enum):
     operator = "operator"
     module = "module"
 
 
 class RequestedBy(Actor):
-    kind: Kind1 | None = None
+    kind: Kind2 | None = None
 
 
 class ProposedBy(Actor):

@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from aegis.m04_model.deployment import model_status
+from aegis.m26_api.chat_assistant import ChatModel
 from aegis.m26_api.errors import UnhandledErrorMiddleware, install_error_handlers
 from aegis.m26_api.operator import EvidenceHistoryGrants, OperatorAuthenticator
 from aegis.m26_api.registry import RouterRegistry
@@ -77,6 +78,7 @@ def create_app(
     cors_origins: Sequence[str] | None = None,
     graph_driver: Any | None = None,
     severity_client: tuple[Any, str, str] | None = None,
+    chat_model: ChatModel | None = None,
 ) -> FastAPI:
     """Build the API app from `registry` (empty by default until a card registers routers).
 
@@ -88,7 +90,8 @@ def create_app(
     `graph_driver` is the Neo4j driver the graph read routes (G1.4b) use; the graph route
     fails loudly on a missing one, like the database dependency does. `severity_client` is the
     `(ModelClient, provider, model)` tuple of the live C07 runtime; None means the deployment has
-    no model and every severity assessment stores an honest UNRATED record.
+    no model and every severity assessment stores an honest UNRATED record. `chat_model` is the
+    model of the campaign Q&A; None answers a question with 503.
     """
     routers = registry if registry is not None else RouterRegistry()
     app = FastAPI(
@@ -104,6 +107,7 @@ def create_app(
     app.state.evidence_history_grants = evidence_history_grants
     app.state.graph_driver = graph_driver
     app.state.severity_client = severity_client
+    app.state.chat_model = chat_model
     install_error_handlers(app)
     _drop_default_422(app)
     # Added before CORSMiddleware so Starlette wraps UnhandledErrorMiddleware inside CORS: an

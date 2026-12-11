@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aegis.io/contracts/agent/campaign-chat.v2.schema.json",
+  "title": "Hỏi đáp chỉ đọc về một chiến dịch v2",
+  "description": "Câu trả lời do một lời gọi model riêng sinh ra, chỉ từ bản ghi của chiến dịch; không gửi gì vào phiên agent, không gọi tool, không tạo job. `answer` là văn bản thuần (không phải HTML/Markdown); `[n]` trong đó trỏ tới `citations[n-1]`.",
+  "$ref": "#/$defs/Exchange",
+  "$defs": {
+    "Question": {
+      "type": "object",
+      "required": ["question"],
+      "additionalProperties": false,
+      "properties": {
+        "question": { "type": "string", "minLength": 1, "maxLength": 2000, "pattern": "\\S" }
+      }
+    },
+    "Citation": {
+      "type": "object",
+      "required": ["kind", "id"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["campaign", "policy", "activity", "job", "finding", "asset"] },
+        "id": {
+          "description": "job/finding/asset: id của bản ghi. activity: `entry_id` của activity.v2. campaign: campaign_id. policy: policy_version.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "Budget": {
+      "type": "object",
+      "required": ["max_cost_usd_per_day", "spent_today_usd"],
+      "additionalProperties": false,
+      "properties": {
+        "max_cost_usd_per_day": {
+          "description": "project.chat_max_cost_usd_per_day; 0 = chat đã tắt.",
+          "type": "number",
+          "minimum": 0
+        },
+        "spent_today_usd": {
+          "description": "Chi phí chat của dự án trong ngày UTC hiện tại.",
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "Entry": {
+      "type": "object",
+      "required": ["chat_id", "status", "question", "answer", "citations", "model", "input_tokens", "output_tokens", "cost_usd", "actor", "created_at"],
+      "additionalProperties": false,
+      "properties": {
+        "chat_id": { "$ref": "../common/ids.v2.schema.json#/$defs/Id" },
+        "status": {
+          "description": "no_data: bản ghi của chiến dịch không trả lời được. failed: model không trả được câu trả lời hợp lệ; chi phí (nếu có) vẫn tính.",
+          "enum": ["answered", "no_data", "failed"]
+        },
+        "question": { "type": "string" },
+        "answer": { "type": "string" },
+        "citations": { "type": "array", "items": { "$ref": "#/$defs/Citation" } },
+        "model": { "type": "string" },
+        "served_model": { "type": "string" },
+        "input_tokens": { "type": "integer", "minimum": 0 },
+        "output_tokens": { "type": "integer", "minimum": 0 },
+        "cost_usd": { "type": "number", "minimum": 0 },
+        "actor": { "$ref": "../common/ids.v2.schema.json#/$defs/Actor" },
+        "created_at": { "$ref": "../common/ids.v2.schema.json#/$defs/Timestamp" }
+      }
+    },
+    "Exchange": {
+      "type": "object",
+      "required": ["answer", "citations", "entry", "budget"],
+      "additionalProperties": false,
+      "properties": {
+        "answer": { "type": "string" },
+        "citations": { "type": "array", "items": { "$ref": "#/$defs/Citation" } },
+        "entry": { "$ref": "#/$defs/Entry" },
+        "budget": { "$ref": "#/$defs/Budget" }
+      }
+    },
+    "Transcript": {
+      "type": "object",
+      "required": ["items", "truncated", "budget"],
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "description": "Cũ trước, mới sau; chỉ giữ các lượt mới nhất khi `truncated`.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/Entry" }
+        },
+        "truncated": { "type": "boolean" },
+        "budget": { "$ref": "#/$defs/Budget" }
+      }
+    }
+  }
+}

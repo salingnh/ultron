@@ -851,6 +851,71 @@ paths:
           $ref: '#/components/responses/Error'
         '404':
           $ref: '#/components/responses/Error'
+  /campaigns/{campaign_id}/chat:
+    parameters:
+    - $ref: '#/components/parameters/CampaignId'
+    get:
+      tags:
+      - campaigns
+      operationId: getCampaignChat
+      summary: Transcript hỏi đáp về chiến dịch (cũ trước), kèm trần và chi phí chat hôm nay
+      security:
+      - operatorToken: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: ../agent/campaign-chat.v2.schema.json#/$defs/Transcript
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+      - campaigns
+      operationId: askCampaignChat
+      summary: Hỏi một câu về dữ liệu đã ghi của chiến dịch (chỉ đọc)
+      description: 'Một lời gọi model riêng, không phải phiên agent: không gửi gì vào lượt chạy,
+        không gọi tool, không tạo job hay đổi trạng thái. Chỉ trả lời từ bản ghi của chiến dịch
+        (activity, quyết định policy, job, asset, finding, policy) đọc bằng truy vấn chỉ đọc có
+        trần. Mỗi ý trong câu trả lời trích id bản ghi.
+
+        409 `POLICY_DENIED`: `rule=chat_disabled` (trần = 0) hoặc `rule=chat_daily_cap`
+        (đã dùng hết trần chi phí chat trong ngày UTC của dự án). 429 `RATE_LIMITED`: dự án đang có
+        một câu hỏi khác chưa trả lời xong. 503 `DEPENDENCY_MISSING`: triển khai chưa cấu hình model.
+
+        '
+      security:
+      - operatorToken: []
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ../agent/campaign-chat.v2.schema.json#/$defs/Question
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: ../agent/campaign-chat.v2.schema.json
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
   /capabilities:
     get:
       tags:

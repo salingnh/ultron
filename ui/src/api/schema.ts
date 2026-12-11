@@ -430,6 +430,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/campaigns/{campaign_id}/chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                campaign_id: components["parameters"]["CampaignId"];
+            };
+            cookie?: never;
+        };
+        /** Transcript hỏi đáp về chiến dịch (cũ trước), kèm trần và chi phí chat hôm nay */
+        get: operations["getCampaignChat"];
+        put?: never;
+        /**
+         * Hỏi một câu về dữ liệu đã ghi của chiến dịch (chỉ đọc)
+         * @description Một lời gọi model riêng, không phải phiên agent: không gửi gì vào lượt chạy, không gọi tool, không tạo job hay đổi trạng thái. Chỉ trả lời từ bản ghi của chiến dịch (activity, quyết định policy, job, asset, finding, policy) đọc bằng truy vấn chỉ đọc có trần. Mỗi ý trong câu trả lời trích id bản ghi.
+         *     409 `POLICY_DENIED`: `rule=chat_disabled` (trần = 0) hoặc `rule=chat_daily_cap` (đã dùng hết trần chi phí chat trong ngày UTC của dự án). 429 `RATE_LIMITED`: dự án đang có một câu hỏi khác chưa trả lời xong. 503 `DEPENDENCY_MISSING`: triển khai chưa cấu hình model.
+         */
+        post: operations["askCampaignChat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/capabilities": {
         parameters: {
             query?: never;
@@ -1192,6 +1216,8 @@ export interface components {
             };
             max_cost_per_day_usd: number | null;
             max_tokens_per_day: number | null;
+            /** @description Trần chi phí hỏi đáp (chat) mỗi ngày UTC của dự án, USD. 0 = tắt chat. Không tính vào ngân sách của lượt chạy. */
+            chat_max_cost_usd_per_day: number;
             labels?: {
                 [key: string]: string;
             };
@@ -1305,12 +1331,13 @@ export interface components {
         };
         /**
          * Cập nhật thông tin dự án v2
-         * @description Body của PATCH /api/v2/projects/{id}. Cho phép cập nhật tên, hành động khi hết hạn ủy quyền (on_expiry) và labels.
+         * @description Body của PATCH /api/v2/projects/{id}. Cho phép cập nhật tên, hành động khi hết hạn ủy quyền (on_expiry), labels và trần chi phí chat mỗi ngày (chat_max_cost_usd_per_day).
          */
         "project-update.v2.schema": {
             name?: string;
             /** @enum {string} */
             on_expiry?: "skip_new_runs" | "cancel_active";
+            chat_max_cost_usd_per_day?: number;
             labels?: {
                 [key: string]: string;
             };
@@ -2111,6 +2138,51 @@ export interface components {
                 };
             };
         } & (unknown & unknown);
+        Citation: {
+            /** @enum {unknown} */
+            kind: "campaign" | "policy" | "activity" | "job" | "finding" | "asset";
+            /** @description job/finding/asset: id của bản ghi. activity: `entry_id` của activity.v2. campaign: campaign_id. policy: policy_version. */
+            id: string;
+        };
+        "$defs-Entry": {
+            chat_id: components["schemas"]["Id"];
+            /**
+             * @description no_data: bản ghi của chiến dịch không trả lời được. failed: model không trả được câu trả lời hợp lệ; chi phí (nếu có) vẫn tính.
+             * @enum {unknown}
+             */
+            status: "answered" | "no_data" | "failed";
+            question: string;
+            answer: string;
+            citations: components["schemas"]["Citation"][];
+            model: string;
+            served_model?: string;
+            input_tokens: number;
+            output_tokens: number;
+            cost_usd: number;
+            actor: components["schemas"]["Actor"];
+            created_at: components["schemas"]["Timestamp"];
+        };
+        "$defs-Budget": {
+            /** @description project.chat_max_cost_usd_per_day; 0 = chat đã tắt. */
+            max_cost_usd_per_day: number;
+            /** @description Chi phí chat của dự án trong ngày UTC hiện tại. */
+            spent_today_usd: number;
+        };
+        Transcript: {
+            /** @description Cũ trước, mới sau; chỉ giữ các lượt mới nhất khi `truncated`. */
+            items: components["schemas"]["$defs-Entry"][];
+            truncated: boolean;
+            budget: components["schemas"]["$defs-Budget"];
+        };
+        Question: {
+            question: string;
+        };
+        Exchange: {
+            answer: string;
+            citations: components["schemas"]["Citation"][];
+            entry: components["schemas"]["$defs-Entry"];
+            budget: components["schemas"]["$defs-Budget"];
+        };
         /** @description Đích mạng mà giới hạn nói tới, do M06 ghi từ chính audit của broker / task đã ký; không tách từ `message`. Vắng mặt khi giới hạn không nói về một đích duy nhất, hoặc kết quả được ghi trước khi có trường này. */
         LimitationDestination: {
             /** @description Tên hoặc địa chỉ tool đã yêu cầu. */
@@ -4078,6 +4150,64 @@ export interface operations {
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    getCampaignChat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                campaign_id: components["parameters"]["CampaignId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Transcript"];
+                };
+            };
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    askCampaignChat: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                campaign_id: components["parameters"]["CampaignId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Question"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Exchange"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            429: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     listCapabilities: {
