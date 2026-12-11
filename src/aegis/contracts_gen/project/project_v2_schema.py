@@ -73,6 +73,86 @@ class CampaignSummary(BaseModel):
     ended_at: ids_v2_schema.Timestamp | None = None
 
 
+class FindingSeverityCounts(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    critical: conint(ge=0)
+    high: conint(ge=0)
+    medium: conint(ge=0)
+    low: conint(ge=0)
+    info: conint(ge=0)
+
+
+class LastRunDelta(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    new: conint(ge=0)
+    resolved: conint(ge=0)
+    returned: conint(ge=0)
+    base_campaign_id: ids_v2_schema.Id
+    head_campaign_id: ids_v2_schema.Id
+
+
+class RunCoverage(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    covered_targets: conint(ge=0)
+    total_targets: conint(ge=0)
+
+
+class StaleAssets(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    count: conint(ge=0) = Field(
+        ..., description="Assets last observed before as_of minus stale_after_days."
+    )
+    stale_after_days: conint(ge=1)
+
+
+class ProjectStats(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    as_of: ids_v2_schema.Timestamp
+    targets_total: conint(ge=0) | None = Field(
+        ...,
+        description="Number of stored target rows in the current version; null if unavailable.",
+    )
+    assets_by_kind: dict[str, conint(ge=0)] = Field(
+        ...,
+        description="Distinct current assets attributed to any campaign of this project.",
+    )
+    exposed_services: conint(ge=0) = Field(
+        ..., description="Service assets whose latest recorded port state is open."
+    )
+    findings_open_by_severity: FindingSeverityCounts = Field(
+        ...,
+        description="Current open findings at each rated severity. UNRATED has no severity bucket.",
+    )
+    confirmed_cves: conint(ge=0) = Field(
+        ..., description="Distinct vulnerability IDs on VERIFIED findings."
+    )
+    corroborated_cves: conint(ge=0) = Field(
+        ..., description="Distinct vulnerability IDs on CORROBORATED findings."
+    )
+    kev_open: conint(ge=0) = Field(
+        ..., description="Open findings with at least one current KEV entry."
+    )
+    last_run_delta: LastRunDelta | None = Field(
+        ...,
+        description="Finding diff of the latest two COMPLETED runs. New counts first_time and returned counts returned tags in new and base_uncovered, plus regressed. Resolved counts fixed. Null with fewer than two completed runs.",
+    )
+    coverage_last_run: RunCoverage | None = Field(
+        ...,
+        description="Coverage for the latest COMPLETED run. A target is covered when its canonical key is in a successful job's complete ingestion coverage subjects, the same evidence the project diff uses for base_uncovered. Targets without canonical keys remain uncovered. Null if the project has no completed run or its target snapshot is unavailable.",
+    )
+    stale_assets: StaleAssets
+
+
 class Project(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -110,4 +190,8 @@ class Project(BaseModel):
     ai_confirm_min_confidence: confloat(ge=0.0, le=1.0) | None = Field(
         None,
         description="Minimum confidence for AI confirmation. Null disables AI confirmation.",
+    )
+    stats: ProjectStats | None = Field(
+        None,
+        description="Computed read-only inventory and finding statistics as of this request.",
     )

@@ -11,7 +11,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Danh sách dự án */
+        /**
+         * Danh sách dự án
+         * @description Includes computed inventory and finding statistics in each project's stats.
+         */
         get: operations["listProjects"];
         put?: never;
         /** Tạo dự án dài hạn kèm mục tiêu, RoE và lịch tùy chọn */
@@ -31,7 +34,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Chi tiết dự án, cấu hình RoE/lịch hiện hành và lần chạy gần nhất */
+        /**
+         * Chi tiết dự án, cấu hình RoE/lịch hiện hành và lần chạy gần nhất
+         * @description Includes computed inventory and finding statistics in stats.
+         */
         get: operations["getProject"];
         put?: never;
         post?: never;
@@ -1036,6 +1042,29 @@ export interface components {
          * @enum {string}
          */
         CampaignStatus: "CREATED" | "RUNNING" | "WAITING" | "PAUSED" | "COMPLETED" | "FAILED" | "CANCELLED";
+        FindingSeverityCounts: {
+            critical: number;
+            high: number;
+            medium: number;
+            low: number;
+            info: number;
+        };
+        LastRunDelta: {
+            new: number;
+            resolved: number;
+            returned: number;
+            base_campaign_id: components["schemas"]["Id"];
+            head_campaign_id: components["schemas"]["Id"];
+        };
+        RunCoverage: {
+            covered_targets: number;
+            total_targets: number;
+        };
+        StaleAssets: {
+            /** @description Assets last observed before as_of minus stale_after_days. */
+            count: number;
+            stale_after_days: number;
+        };
         /**
          * Format: aegis-ip-or-cidr
          * @description Seed IP hoặc CIDR, giữ raw; M07 chuẩn hóa về sau. Không interface scope ID hoặc netmask dạng dotted.
@@ -1173,6 +1202,30 @@ export interface components {
         };
         /** @enum {string} */
         Severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO" | "UNRATED";
+        ProjectStats: {
+            as_of: components["schemas"]["Timestamp"];
+            /** @description Number of stored target rows in the current version; null if unavailable. */
+            targets_total: number | null;
+            /** @description Distinct current assets attributed to any campaign of this project. */
+            assets_by_kind: {
+                [key: string]: number;
+            };
+            /** @description Service assets whose latest recorded port state is open. */
+            exposed_services: number;
+            /** @description Current open findings at each rated severity. UNRATED has no severity bucket. */
+            findings_open_by_severity: components["schemas"]["FindingSeverityCounts"];
+            /** @description Distinct vulnerability IDs on VERIFIED findings. */
+            confirmed_cves: number;
+            /** @description Distinct vulnerability IDs on CORROBORATED findings. */
+            corroborated_cves: number;
+            /** @description Open findings with at least one current KEV entry. */
+            kev_open: number;
+            /** @description Finding diff of the latest two COMPLETED runs. New counts first_time and returned counts returned tags in new and base_uncovered, plus regressed. Resolved counts fixed. Null with fewer than two completed runs. */
+            last_run_delta: components["schemas"]["LastRunDelta"] | null;
+            /** @description Coverage for the latest COMPLETED run. A target is covered when its canonical key is in a successful job's complete ingestion coverage subjects, the same evidence the project diff uses for base_uncovered. Targets without canonical keys remain uncovered. Null if the project has no completed run or its target snapshot is unavailable. */
+            coverage_last_run: components["schemas"]["RunCoverage"] | null;
+            stale_assets: components["schemas"]["StaleAssets"];
+        };
         /**
          * Dự án v2 (đọc)
          * @description Read model của GET /api/v2/projects/{id} và phần tử của GET /api/v2/projects.
@@ -1213,6 +1266,8 @@ export interface components {
             severity_min_report?: components["schemas"]["Severity"] | null;
             /** @description Minimum confidence for AI confirmation. Null disables AI confirmation. */
             ai_confirm_min_confidence?: number | null;
+            /** @description Computed read-only inventory and finding statistics as of this request. */
+            stats?: components["schemas"]["ProjectStats"] | null;
             $defs: {
                 /** @enum {string} */
                 ProjectStatus: "ACTIVE" | "PAUSED" | "CLOSED";
@@ -1238,6 +1293,53 @@ export interface components {
                     created_at: components["schemas"]["Timestamp"];
                     started_at?: components["schemas"]["Timestamp"];
                     ended_at?: components["schemas"]["Timestamp"];
+                };
+                ProjectStats: {
+                    as_of: components["schemas"]["Timestamp"];
+                    /** @description Number of stored target rows in the current version; null if unavailable. */
+                    targets_total: number | null;
+                    /** @description Distinct current assets attributed to any campaign of this project. */
+                    assets_by_kind: {
+                        [key: string]: number;
+                    };
+                    /** @description Service assets whose latest recorded port state is open. */
+                    exposed_services: number;
+                    /** @description Current open findings at each rated severity. UNRATED has no severity bucket. */
+                    findings_open_by_severity: components["schemas"]["FindingSeverityCounts"];
+                    /** @description Distinct vulnerability IDs on VERIFIED findings. */
+                    confirmed_cves: number;
+                    /** @description Distinct vulnerability IDs on CORROBORATED findings. */
+                    corroborated_cves: number;
+                    /** @description Open findings with at least one current KEV entry. */
+                    kev_open: number;
+                    /** @description Finding diff of the latest two COMPLETED runs. New counts first_time and returned counts returned tags in new and base_uncovered, plus regressed. Resolved counts fixed. Null with fewer than two completed runs. */
+                    last_run_delta: components["schemas"]["LastRunDelta"] | null;
+                    /** @description Coverage for the latest COMPLETED run. A target is covered when its canonical key is in a successful job's complete ingestion coverage subjects, the same evidence the project diff uses for base_uncovered. Targets without canonical keys remain uncovered. Null if the project has no completed run or its target snapshot is unavailable. */
+                    coverage_last_run: components["schemas"]["RunCoverage"] | null;
+                    stale_assets: components["schemas"]["StaleAssets"];
+                };
+                FindingSeverityCounts: {
+                    critical: number;
+                    high: number;
+                    medium: number;
+                    low: number;
+                    info: number;
+                };
+                LastRunDelta: {
+                    new: number;
+                    resolved: number;
+                    returned: number;
+                    base_campaign_id: components["schemas"]["Id"];
+                    head_campaign_id: components["schemas"]["Id"];
+                };
+                RunCoverage: {
+                    covered_targets: number;
+                    total_targets: number;
+                };
+                StaleAssets: {
+                    /** @description Assets last observed before as_of minus stale_after_days. */
+                    count: number;
+                    stale_after_days: number;
                 };
             };
         };

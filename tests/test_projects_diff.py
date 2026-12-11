@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
+from datetime import datetime
+from time import perf_counter
 from typing import Any
 from uuid import uuid4
 
@@ -14,10 +16,12 @@ from psycopg.types.json import Jsonb
 
 from aegis import validation
 from aegis.contracts_gen.finding.finding_status_v2_schema import FindingStatus
+from aegis.m01_campaign.project_stats import _finding_delta
 from aegis.m20_vuln.findings import OPERATOR_FINAL
 from aegis.m20_vuln.severity import ASSESSABLE_STATUSES
 from aegis.m27_ingestion.ids import uuid7
 from tests import campaign_support as support
+from tests.severity_support import KEV_ADDED_CVE, sync_kev_added
 
 requires_postgres = pytest.mark.skipif(
     not os.environ.get(support.DSN_ENV),
@@ -191,14 +195,25 @@ def _seed_finding(
     campaign_id: str,
     job_id: str,
     asset_key: str = "dns:findings.lab.aegis.test",
+    *,
+    vulnerability_ids: tuple[str, ...] = (),
 ) -> str:
     finding_id = str(uuid7())
     conn.execute(
         "INSERT INTO aegis.finding (finding_id, fingerprint, asset_id, rule_id, category, title,"
-        " status, first_seen, last_seen, first_job_id, first_campaign_id)"
-        " SELECT %s, %s, asset_id, %s, 'exposure', %s, 'CANDIDATE', now(), now(), %s, %s"
+        " status, first_seen, last_seen, first_job_id, first_campaign_id, vulnerability_ids)"
+        " SELECT %s, %s, asset_id, %s, 'exposure', %s, 'CANDIDATE', now(), now(), %s, %s, %s"
         "   FROM aegis.asset WHERE canonical_key = %s",
-        (finding_id, uuid4().hex * 2, rule_id, rule_id, job_id, campaign_id, asset_key),
+        (
+            finding_id,
+            uuid4().hex * 2,
+            rule_id,
+            rule_id,
+            job_id,
+            campaign_id,
+            list(vulnerability_ids),
+            asset_key,
+        ),
     )
     return finding_id
 
@@ -519,3 +534,280 @@ def test_every_contract_finding_status_is_open_fixed_or_operator_closed() -> Non
     # The diff reads "open" from ASSESSABLE_STATUSES: a new contract status must be placed.
     classified = [*ASSESSABLE_STATUSES, *OPERATOR_FINAL, "FIXED"]
     assert sorted(classified) == sorted(str(status) for status in FindingStatus)
+
+
+def _complete(conn: psycopg.Connection[tuple[object, ...]], cid: str) -> None:
+    conn.execute(
+        "UPDATE aegis.campaign SET status = 'COMPLETED', ended_at = now() WHERE campaign_id = %s",
+        (cid,),
+    )
+
+
+def _stats(client: TestClient, pid: str) -> dict[str, Any]:
+    response = client.get(f"{support.API}/projects/{pid}", headers=support.auth())
+    assert response.status_code == 200, response.text
+    result: dict[str, Any] = response.json()["stats"]
+    return result
+
+
+@requires_postgres
+def test_project_stats_uses_completed_run_evidence(dsn: str, client: TestClient) -> None:
+    key = "dns:stats.lab.aegis.test"
+    project = client.post(
+        f"{support.API}/projects",
+        json={
+            **support.campaign_body(name="Project Stats", targets={"domains": [key[4:]]}),
+            "start_now": False,
+        },
+        headers={**support.auth(), "Idempotency-Key": "stats-create"},
+    )
+    assert project.status_code == 201, project.text
+    pid = project.json()["project_id"]
+    empty = _stats(client, pid)
+    assert datetime.fromisoformat(empty["as_of"]).utcoffset() is not None
+    assert empty["targets_total"] == 1
+    assert empty["assets_by_kind"] == {}
+    assert empty["coverage_last_run"] is empty["last_run_delta"] is None
+    assert empty["stale_assets"] == {"count": 0, "stale_after_days": 30}
+    assert empty["findings_open_by_severity"] == dict.fromkeys(
+        ("critical", "high", "medium", "low", "info"), 0
+    )
+    assert empty["confirmed_cves"] == empty["corroborated_cves"] == empty["kev_open"] == 0
+    assert empty["exposed_services"] == 0
+
+    def start(tag: str) -> str:
+        result = client.post(
+            f"{support.API}/projects/{pid}/campaigns",
+            headers={**support.auth(), "Idempotency-Key": f"stats-{tag}"},
+        )
+        assert result.status_code == 202, result.text
+        return str(result.json()["campaign_id"])
+
+    first = start("first")
+    with psycopg.connect(dsn) as conn:
+        first_job = _seed_job(conn, first)
+        _cover(conn, first_job[0], key)
+        old_finding = _seed_finding(conn, "rule.old", first, first_job[0], key)
+        _seed_finding_run(conn, old_finding, first_job, seen=True, minute=0)
+        _complete(conn, first)
+    one = _stats(client, pid)
+    assert one["coverage_last_run"] == {"covered_targets": 1, "total_targets": 1}
+    assert one["last_run_delta"] is None
+
+    second = start("second")
+    with psycopg.connect(dsn) as conn:
+        second_job = _seed_job(conn, second)
+        _seed_finding_run(conn, old_finding, second_job, seen=False, minute=0, status="FIXED")
+        new = _seed_finding(
+            conn,
+            "rule.new",
+            second,
+            second_job[0],
+            key,
+            vulnerability_ids=(KEV_ADDED_CVE, KEV_ADDED_CVE),
+        )
+        _seed_finding_run(conn, new, second_job, seen=True, minute=0)
+        conn.execute(
+            "UPDATE aegis.finding SET severity = 'HIGH', status = 'VERIFIED' WHERE finding_id = %s",
+            (new,),
+        )
+        corroborated = _seed_finding(
+            conn,
+            "rule.corroborated",
+            second,
+            second_job[0],
+            key,
+            vulnerability_ids=(KEV_ADDED_CVE,),
+        )
+        conn.execute(
+            "UPDATE aegis.finding SET severity = 'MEDIUM', status = 'CORROBORATED'"
+            " WHERE finding_id = %s",
+            (corroborated,),
+        )
+        service_id = str(uuid7())
+        conn.execute(
+            "INSERT INTO aegis.asset (asset_id, canonical_key, kind, first_seen, last_seen,"
+            " normalization_version) VALUES (%s, 'svc:192.0.2.3:443/tcp', 'service',"
+            " now() - interval '31 days', now() - interval '31 days', 'aegis-norm/1')",
+            (service_id,),
+        )
+        conn.execute(
+            "INSERT INTO aegis.asset_campaign (asset_id, campaign_id, first_seen)"
+            " VALUES (%s, %s, now() - interval '31 days')",
+            (service_id, second),
+        )
+        _cover(conn, second_job[0], "dns:other-coverage.lab.aegis.test")
+        revision = conn.execute(
+            "INSERT INTO aegis.graph_revision (campaign_id, causal_job_id, envelope_event_id)"
+            " VALUES (%s, %s, %s) RETURNING revision",
+            (second, second_job[0], second_job[0]),
+        ).fetchone()
+        assert revision is not None
+        conn.execute(
+            "INSERT INTO aegis.observation (observation_id, campaign_id, scan_id,"
+            " envelope_event_id, revision, subject_asset_id, predicate, value, value_hash,"
+            " provider, provider_version, observed_at) VALUES (%s, %s, %s, %s, %s, %s,"
+            " 'net.port_state', %s, %s, 'fixture', '1.0.0', now() - interval '31 days')",
+            (
+                str(uuid7()),
+                second,
+                second_job[0],
+                second_job[0],
+                revision[0],
+                service_id,
+                Jsonb("open"),
+                "f" * 64,
+            ),
+        )
+        _complete(conn, second)
+
+    sync_kev_added(dsn)
+    cancelled = start("cancelled")
+    assert (
+        client.post(
+            f"{support.API}/campaigns/{cancelled}/cancel",
+            json={"reason": "synthetic fixture"},
+            headers=support.auth(),
+        ).status_code
+        == 200
+    )
+    updated = client.post(
+        f"{support.API}/projects/{pid}/targets",
+        headers={**support.auth(), "Idempotency-Key": "stats-update-targets"},
+        json={"targets": {"domains": ["stats.lab.aegis.test", "added.lab.aegis.test"]}},
+    )
+    assert updated.status_code == 200, updated.text
+    assert (
+        client.post(
+            f"{support.API}/projects/{pid}/close",
+            headers={**support.auth(), "Idempotency-Key": "stats-close"},
+            json={"reason": "synthetic fixture"},
+        ).status_code
+        == 200
+    )
+
+    stats = _stats(client, pid)
+    assert stats["targets_total"] == 2
+    assert stats["assets_by_kind"] == {"domain": 1, "service": 1}
+    assert stats["exposed_services"] == 1
+    assert stats["confirmed_cves"] == stats["corroborated_cves"] == 1
+    assert stats["kev_open"] == 2
+    assert stats["findings_open_by_severity"]["high"] == 1
+    assert stats["findings_open_by_severity"]["medium"] == 1
+    assert stats["stale_assets"] == {"count": 1, "stale_after_days": 30}
+    assert stats["coverage_last_run"] == {"covered_targets": 0, "total_targets": 1}
+    assert stats["last_run_delta"] == {
+        "new": 1,
+        "resolved": 1,
+        "returned": 0,
+        "base_campaign_id": first,
+        "head_campaign_id": second,
+    }
+    listed = client.get(f"{support.API}/projects?status=CLOSED&limit=50", headers=support.auth())
+    assert listed.status_code == 200, listed.text
+    item = next(entry for entry in listed.json()["items"] if entry["project_id"] == pid)
+    assert item["status"] == "CLOSED"
+    stats.pop("as_of")
+    item["stats"].pop("as_of")
+    assert item["stats"] == stats
+    assert (
+        client.get(f"{support.API}/projects/{uuid4()}", headers=support.auth()).status_code == 404
+    )
+
+
+@pytest.mark.benchmark
+@requires_postgres
+def test_project_stats_page_p95(dsn: str, client: TestClient) -> None:
+    for i in range(50):
+        domain = f"stats-benchmark-{i}.lab.aegis.test"
+        created = client.post(
+            f"{support.API}/projects",
+            json={
+                **support.campaign_body(name=f"Benchmark {i}", targets={"domains": [domain]}),
+                "start_now": True,
+            },
+            headers={**support.auth(), "Idempotency-Key": f"stats-bench-{i}"},
+        )
+        assert created.status_code == 201, created.text
+        pid = created.json()["project_id"]
+        cid = created.json()["open_campaign"]["campaign_id"]
+        for run in range(3):
+            with psycopg.connect(dsn) as conn:
+                job = _seed_job(conn, cid)
+                _cover(conn, job[0], f"dns:{domain}")
+                for n in range(4):
+                    finding = _seed_finding(conn, f"rule.bench-{n}", cid, job[0], f"dns:{domain}")
+                    _seed_finding_run(conn, finding, job, seen=True, minute=n)
+                conn.execute(
+                    """
+                    WITH extra AS (
+                        INSERT INTO aegis.asset (
+                            asset_id, canonical_key, kind, first_seen, last_seen,
+                            normalization_version
+                        )
+                        SELECT gen_random_uuid(),
+                               CASE WHEN n <= 10 THEN 'dns:' || n || '.' || %s || '.' || %s
+                                    ELSE 'svc:192.0.2.' || %s || ':' || (%s * 20 + n) || '/tcp'
+                                 END,
+                               CASE WHEN n <= 10 THEN 'domain' ELSE 'service' END,
+                               now(), now(), 'aegis-norm/1'
+                          FROM generate_series(1, 20) n
+                        RETURNING asset_id, kind
+                    ), memberships AS (
+                        INSERT INTO aegis.asset_campaign (asset_id, campaign_id, first_seen)
+                        SELECT asset_id, %s, now() FROM extra
+                    ), revision AS (
+                        INSERT INTO aegis.graph_revision (
+                            campaign_id, causal_job_id, envelope_event_id
+                        ) VALUES (%s, %s, %s) RETURNING revision
+                    )
+                    INSERT INTO aegis.observation (
+                        observation_id, campaign_id, scan_id, envelope_event_id, revision,
+                        subject_asset_id, predicate, value, value_hash, provider,
+                        provider_version, observed_at
+                    )
+                    SELECT gen_random_uuid(), %s, %s, %s, r.revision, e.asset_id,
+                           'net.port_state', '"open"', repeat('a', 64), 'fixture', '1.0.0', now()
+                      FROM extra e CROSS JOIN revision r
+                     WHERE e.kind = 'service'
+                    """,
+                    (run, domain, i + 1, run, cid, cid, job[0], job[0], cid, job[0], job[0]),
+                )
+                _complete(conn, cid)
+            if run < 2:
+                started = client.post(
+                    f"{support.API}/projects/{pid}/campaigns",
+                    headers={**support.auth(), "Idempotency-Key": f"stats-bench-start-{i}-{run}"},
+                )
+                assert started.status_code == 202, started.text
+                cid = started.json()["campaign_id"]
+
+    elapsed: list[float] = []
+    with client:
+        for _ in range(40):
+            started_at = perf_counter()
+            response = client.get(f"{support.API}/projects?limit=50", headers=support.auth())
+            elapsed.append((perf_counter() - started_at) * 1000)
+            assert response.status_code == 200, response.text
+            assert len(response.json()["items"]) == 50
+            assert all(
+                item["stats"]["last_run_delta"] is not None for item in response.json()["items"]
+            )
+    p95 = sorted(elapsed)[37]
+    print(
+        f"Project stats page p95={p95:.1f} ms "
+        "(50 projects, 150 completed runs, 3050 assets, 1500 open services, 600 findings)"
+    )
+    assert p95 <= 300
+
+
+def test_finding_delta_counts_tags_before_diff_truncation() -> None:
+    buckets = {
+        "new": [{"tag": "first_time"}] * 201,
+        "base_uncovered": [{"tag": "first_time"}, {"tag": "returned"}],
+        "fixed": [{"finding_id": "fixed"}],
+        "regressed": [{"finding_id": "regressed"}],
+        "open": [{"finding_id": "still-open"}],
+        "unverified": [{"finding_id": "unverified"}],
+    }
+    assert _finding_delta(buckets) == {"new": 202, "resolved": 1, "returned": 2}

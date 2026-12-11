@@ -33,6 +33,7 @@ from aegis.m01_campaign import (
     update_project_schedule,
     update_project_targets,
 )
+from aegis.m01_campaign.project_stats import project_stats
 from aegis.m26_api.db import ConnectionDep
 from aegis.m26_api.errors import INPUT_INVALID, ApiError
 from aegis.m26_api.idempotency import IdempotencyConflict, lock_key, replay, request_hash, store
@@ -297,9 +298,19 @@ def list_projects_route(
         limit=limit,
         after=after,
     )
-    page: dict[str, Any] = {"items": [_contract_response(item) for item in items]}
+    stats = project_stats(db, {item["project_id"]: item["target_version"] for item in items})
+    page: dict[str, Any] = {
+        "items": [{**item, "stats": stats[item["project_id"]]} for item in items]
+    }
     if next_after is not None:
         page["next_cursor"] = _encode_cursor(*next_after)
+    problem = next(validation.openapi_response_validator("/projects").iter_errors(page), None)
+    if problem is not None:
+        raise ApiError(
+            http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "INTERNAL_ERROR",
+            f"project list violates OpenAPI at {problem.json_path}: {problem.message}",
+        )
     return page
 
 
@@ -321,7 +332,8 @@ def get_project_route(
     project = get_project(db, project_id)
     if project is None:
         raise _not_found(project_id)
-    return _contract_response(project)
+    stats = project_stats(db, {project_id: project["target_version"]})
+    return _contract_response({**project, "stats": stats[project_id]})
 
 
 @router.patch(

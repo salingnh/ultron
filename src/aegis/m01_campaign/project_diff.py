@@ -108,25 +108,35 @@ def _side_coverage(
         """,
         (campaign_id,),
     ).fetchone()
-    covered_rows = connection.execute(
-        """
-        SELECT DISTINCT subject.canonical_key
-          FROM aegis.scan_job j
-          JOIN aegis.ingestion_inbox ii ON ii.event_id = j.envelope_event_id
-          CROSS JOIN LATERAL jsonb_array_elements_text(ii.coverage->'subjects')
-              AS subject(canonical_key)
-         WHERE j.campaign_id = %s AND j.status = 'SUCCEEDED'
-           AND (ii.coverage->>'complete')::boolean
-        """,
-        (campaign_id,),
-    ).fetchall()
-    covered_keys = {str(r["canonical_key"]) for r in covered_rows}
+    covered_keys = covered_subjects(connection, [campaign_id]).get(campaign_id, set())
     cov = {
         "jobs_succeeded": int(job_row["succeeded"]) if job_row is not None else 0,
         "jobs_incomplete": int(job_row["incomplete"]) if job_row is not None else 0,
         "subjects_covered": len(covered_keys),
     }
     return cov, covered_keys
+
+
+def covered_subjects(
+    connection: psycopg.Connection[Any], campaign_ids: list[str]
+) -> dict[str, set[str]]:
+    """Canonical subjects covered by a successful job with complete ingestion coverage."""
+    covered_rows = connection.execute(
+        """
+        SELECT DISTINCT j.campaign_id, subject.canonical_key
+          FROM aegis.scan_job j
+          JOIN aegis.ingestion_inbox ii ON ii.event_id = j.envelope_event_id
+          CROSS JOIN LATERAL jsonb_array_elements_text(ii.coverage->'subjects')
+              AS subject(canonical_key)
+         WHERE j.campaign_id = ANY(%s) AND j.status = 'SUCCEEDED'
+           AND (ii.coverage->>'complete')::boolean
+        """,
+        (campaign_ids,),
+    ).fetchall()
+    covered: dict[str, set[str]] = {}
+    for row in covered_rows:
+        covered.setdefault(str(row["campaign_id"]), set()).add(row["canonical_key"])
+    return covered
 
 
 def _seen_assets(
@@ -194,27 +204,6 @@ def _prior_seen_keys(
     ).fetchall()
     rows = _seen_assets(connection, [r["campaign_id"] for r in earlier])
     return {str(r["canonical_key"]) for r in rows}
-
-
-def _prior_seen_findings(
-    connection: psycopg.Connection[Any], *, project_id: str, before_campaign_id: str
-) -> set[str]:
-    """Findings that a job of an earlier run of the project actually saw."""
-    rows = connection.execute(
-        """
-        SELECT DISTINCT fr.finding_id
-          FROM aegis.campaign c
-          JOIN aegis.scan_job j ON j.campaign_id = c.campaign_id
-          JOIN aegis.finding_run fr ON fr.scan_id = j.job_id
-         WHERE c.project_id = %s
-           AND fr.seen
-           AND (c.created_at, c.campaign_id) < (
-               SELECT created_at, campaign_id FROM aegis.campaign WHERE campaign_id = %s
-           )
-        """,
-        (project_id, before_campaign_id),
-    ).fetchall()
-    return {str(r["finding_id"]) for r in rows}
 
 
 def _symmetric_bucket(
@@ -290,24 +279,95 @@ def _version_observations(
     return result
 
 
-def _finding_runs(
-    connection: psycopg.Connection[Any], campaign_id: str
-) -> dict[str, Mapping[str, Any]]:
+def finding_comparison_rows(
+    connection: psycopg.Connection[Any], head_ids: list[str], base_ids: list[str]
+) -> tuple[dict[str, dict[str, Mapping[str, Any]]], dict[str, set[str]]]:
+    """Fetch latest finding assessments and earlier sightings for a page of run pairs."""
     rows = connection.execute(
         """
-        SELECT DISTINCT ON (fr.finding_id)
-               fr.finding_id, fr.seen, fr.status, fr.severity,
-               f.rule_id, f.title, a.canonical_key AS asset_key
-          FROM aegis.scan_job j
-          JOIN aegis.finding_run fr ON fr.scan_id = j.job_id
-          JOIN aegis.finding f ON f.finding_id = fr.finding_id
-          JOIN aegis.asset a ON a.asset_id = f.asset_id
-         WHERE j.campaign_id = %s
-         ORDER BY fr.finding_id, fr.observed_at DESC, fr.scan_id DESC
+        WITH latest AS (
+            SELECT DISTINCT ON (j.campaign_id, fr.finding_id)
+                   j.campaign_id, fr.finding_id, fr.seen, fr.status, fr.severity,
+                   f.rule_id, f.title, a.canonical_key AS asset_key
+              FROM aegis.scan_job j
+              JOIN aegis.finding_run fr ON fr.scan_id = j.job_id
+              JOIN aegis.finding f ON f.finding_id = fr.finding_id
+              JOIN aegis.asset a ON a.asset_id = f.asset_id
+             WHERE j.campaign_id = ANY(%s)
+             ORDER BY j.campaign_id, fr.finding_id, fr.observed_at DESC, fr.scan_id DESC
+        ), earlier AS (
+            SELECT DISTINCT head.campaign_id, fr.finding_id
+              FROM aegis.campaign head
+              JOIN aegis.campaign prior ON prior.project_id = head.project_id
+               AND (prior.created_at, prior.campaign_id) < (head.created_at, head.campaign_id)
+              JOIN aegis.scan_job j ON j.campaign_id = prior.campaign_id
+              JOIN aegis.finding_run fr ON fr.scan_id = j.job_id
+             WHERE head.campaign_id = ANY(%s) AND fr.seen
+        )
+        SELECT *, false AS prior FROM latest
+        UNION ALL
+        SELECT campaign_id, finding_id, NULL, NULL, NULL, NULL, NULL, NULL, true FROM earlier
         """,
-        (campaign_id,),
+        (head_ids + base_ids, head_ids),
     ).fetchall()
-    return {str(r["finding_id"]): r for r in rows}
+    by_campaign: dict[str, dict[str, Mapping[str, Any]]] = {}
+    prior_seen: dict[str, set[str]] = {}
+    for row in rows:
+        cid, fid = str(row["campaign_id"]), str(row["finding_id"])
+        if row["prior"]:
+            prior_seen.setdefault(cid, set()).add(fid)
+        else:
+            by_campaign.setdefault(cid, {})[fid] = row
+    return by_campaign, prior_seen
+
+
+def finding_diff_buckets(
+    curr_findings: Mapping[str, Mapping[str, Any]],
+    base_findings: Mapping[str, Mapping[str, Any]],
+    prior_findings: set[str],
+    base_covered: set[str],
+) -> dict[str, list[dict[str, Any]]]:
+    """Classify findings before truncation for the diff and project overview."""
+    f_buckets: dict[str, list[dict[str, Any]]] = {
+        "new": [],
+        "base_uncovered": [],
+        "open": [],
+        "fixed": [],
+        "regressed": [],
+        "unverified": [],
+    }
+    for fid in sorted(set(curr_findings) | set(base_findings)):
+        cur = curr_findings.get(fid)
+        prev = base_findings.get(fid)
+        row = cur or prev
+        assert row is not None
+        item: dict[str, Any] = {
+            "finding_id": fid,
+            "rule_id": row["rule_id"],
+            "asset_key": row["asset_key"],
+            "title": row["title"],
+            "severity": row["severity"],
+            "status": row["status"],
+        }
+        if cur is not None and prev is None:
+            item["tag"] = "returned" if fid in prior_findings else "first_time"
+            if str(row["asset_key"]) in base_covered:
+                f_buckets["new"].append(item)
+            else:
+                f_buckets["base_uncovered"].append(item)
+        elif cur is not None and prev is not None:
+            if prev["status"] == "FIXED" and cur["seen"]:
+                f_buckets["regressed"].append(item)
+            elif not cur["seen"] or cur["status"] == "FIXED":
+                f_buckets["fixed"].append(item)
+            elif cur["status"] in OPEN_FINDING_STATUSES:
+                f_buckets["open"].append(item)
+            else:
+                f_buckets["unverified"].append(item)
+        elif prev is not None:
+            f_buckets["unverified"].append(item)
+
+    return f_buckets
 
 
 def diff_project_campaigns(
@@ -374,50 +434,13 @@ def diff_project_campaigns(
         "counts": {"changed": len(v_changed), "base_uncovered": len(v_base_uncovered)},
     }
 
-    curr_findings = _finding_runs(connection, curr_id)
-    base_findings = _finding_runs(connection, base_id)
-    prior_findings = _prior_seen_findings(
-        connection, project_id=project_id, before_campaign_id=curr_id
+    finding_runs, earlier = finding_comparison_rows(connection, [curr_id], [base_id])
+    f_buckets = finding_diff_buckets(
+        finding_runs.get(curr_id, {}),
+        finding_runs.get(base_id, {}),
+        earlier.get(curr_id, set()),
+        base_covered,
     )
-    f_buckets: dict[str, list[dict[str, Any]]] = {
-        "new": [],
-        "base_uncovered": [],
-        "open": [],
-        "fixed": [],
-        "regressed": [],
-        "unverified": [],
-    }
-    for fid in sorted(set(curr_findings) | set(base_findings)):
-        cur = curr_findings.get(fid)
-        prev = base_findings.get(fid)
-        row = cur or prev
-        assert row is not None
-        item: dict[str, Any] = {
-            "finding_id": fid,
-            "rule_id": row["rule_id"],
-            "asset_key": row["asset_key"],
-            "title": row["title"],
-            "severity": row["severity"],
-            "status": row["status"],
-        }
-        if cur is not None and prev is None:
-            item["tag"] = "returned" if fid in prior_findings else "first_time"
-            if str(row["asset_key"]) in base_covered:
-                f_buckets["new"].append(item)
-            else:
-                f_buckets["base_uncovered"].append(item)
-        elif cur is not None and prev is not None:
-            if prev["status"] == "FIXED" and cur["seen"]:
-                f_buckets["regressed"].append(item)
-            elif not cur["seen"] or cur["status"] == "FIXED":
-                f_buckets["fixed"].append(item)
-            elif cur["status"] in OPEN_FINDING_STATUSES:
-                f_buckets["open"].append(item)
-            else:
-                f_buckets["unverified"].append(item)
-        elif prev is not None:
-            f_buckets["unverified"].append(item)
-
     f_counts = {k: len(v) for k, v in f_buckets.items()}
     t_findings = any(c > DIFF_BUCKET_LIMIT for c in f_counts.values())
     findings_bucket: dict[str, Any] = {
