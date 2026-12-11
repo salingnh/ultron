@@ -17,12 +17,18 @@ DECLARE
   sess uuid := '01900000-0000-7000-8000-0000000004a1';
   blocked int := 0;
 BEGIN
+  INSERT INTO project (project_id,name,objective,status,on_expiry,created_by) VALUES
+    (camp_a,'Actor attribution','C05 fixture','ACTIVE','skip_new_runs','{"kind":"operator","id":"soc-1"}');
+  INSERT INTO project_target_version (project_id,version,targets,targets_hash,created_by) VALUES
+    (camp_a,1,'{"domains":["actor.example"]}',repeat('a',64),'{"kind":"operator","id":"soc-1"}');
+  INSERT INTO project_policy (project_id,version,policy,policy_hash,created_by) VALUES
+    (camp_a,1,'{"network_profile":"lab","max_parallel_jobs":10,"max_duration_hours":168}',repeat('a',64),'{"kind":"operator","id":"soc-1"}');
   INSERT INTO policy_snapshot VALUES
     ('roe-10',camp_a,'{"network_profile":"lab","max_parallel_jobs":10,"max_duration_hours":168}',repeat('a',64),'{"kind":"operator","id":"soc-1"}');
   INSERT INTO scope_snapshot VALUES
     (scope_a,camp_a,'{"domains":["actor.example"]}');
-  INSERT INTO campaign (campaign_id,name,objective,current_policy_version,scope_id,created_by) VALUES
-    (camp_a,'Actor attribution','C05 fixture','roe-10',scope_a,'{"kind":"operator","id":"soc-1"}');
+  INSERT INTO campaign (campaign_id,name,objective,current_policy_version,scope_id,created_by,project_id,project_target_version,trigger) VALUES
+    (camp_a,'Actor attribution','C05 fixture','roe-10',scope_a,'{"kind":"operator","id":"soc-1"}',camp_a,1,'manual');
   INSERT INTO campaign_target VALUES
     (seed_domain, scope_a,'domain','actor.example','dns:actor.example');
   -- 0012: a proposer must be a real agent session of the same campaign.

@@ -19,15 +19,24 @@ DECLARE
   blocked int := 0; shape_blocked int := 0; provenance_blocked int := 0;
   seed_list text;
 BEGIN
+  INSERT INTO project (project_id,name,objective,status,on_expiry,created_by) VALUES
+    (camp_a,'Seed reference A','C02 fixture','ACTIVE','skip_new_runs','{"kind":"operator","id":"fixture"}'),
+    (camp_b,'Seed reference B','C02 fixture','ACTIVE','skip_new_runs','{"kind":"operator","id":"fixture"}');
+  INSERT INTO project_target_version (project_id,version,targets,targets_hash,created_by) VALUES
+    (camp_a,1,'{"domains":["seed.example"],"ips":["10.20.0.0/24"],"keywords":["acme corp"]}',repeat('4',64),'{"kind":"operator","id":"fixture"}'),
+    (camp_b,1,'{"domains":["other.example"]}',repeat('5',64),'{"kind":"operator","id":"fixture"}');
+  INSERT INTO project_policy (project_id,version,policy,policy_hash,created_by) VALUES
+    (camp_a,1,'{"network_profile":"lab","max_parallel_jobs":10,"max_duration_hours":168}',repeat('4',64),'{"kind":"operator","id":"fixture"}'),
+    (camp_b,1,'{"network_profile":"lab","max_parallel_jobs":10,"max_duration_hours":168}',repeat('5',64),'{"kind":"operator","id":"fixture"}');
   INSERT INTO policy_snapshot VALUES
     ('roe-4',camp_a,'{"network_profile":"lab","max_parallel_jobs":10,"max_duration_hours":168}',repeat('4',64),'{"kind":"operator","id":"fixture"}'),
     ('roe-5',camp_b,'{"network_profile":"lab","max_parallel_jobs":10,"max_duration_hours":168}',repeat('5',64),'{"kind":"operator","id":"fixture"}');
   INSERT INTO scope_snapshot VALUES
     (scope_a,camp_a,'{"domains":["seed.example"],"ips":["10.20.0.0/24"],"keywords":["acme corp"]}'),
     (scope_b,camp_b,'{"domains":["other.example"]}');
-  INSERT INTO campaign (campaign_id,name,objective,current_policy_version,scope_id,created_by) VALUES
-    (camp_a,'Seed reference A','C02 fixture','roe-4',scope_a,'{"kind":"operator","id":"fixture"}'),
-    (camp_b,'Seed reference B','C02 fixture','roe-5',scope_b,'{"kind":"operator","id":"fixture"}');
+  INSERT INTO campaign (campaign_id,name,objective,current_policy_version,scope_id,created_by,project_id,project_target_version,trigger) VALUES
+    (camp_a,'Seed reference A','C02 fixture','roe-4',scope_a,'{"kind":"operator","id":"fixture"}',camp_a,1,'manual'),
+    (camp_b,'Seed reference B','C02 fixture','roe-5',scope_b,'{"kind":"operator","id":"fixture"}',camp_b,1,'manual');
   -- campaign_target keeps the seed kind and raw value; keyword and CIDR have no canonical_key.
   INSERT INTO campaign_target VALUES
     (seed_domain, scope_a,'domain','seed.example','dns:seed.example'),

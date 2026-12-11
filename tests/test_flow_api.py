@@ -145,7 +145,7 @@ def test_the_flow_is_the_campaign_session_decisions_and_jobs_with_their_state() 
         campaign_node = nodes[graph["campaign"].campaign_id]
         assert campaign_node["type"] == "campaign"
         assert campaign_node["status"] == "RUNNING"
-        assert campaign_node["label"] == "flow read model"
+        assert campaign_node["label"] == "flow read model · #1"
         assert campaign_node["started_at"].endswith("Z")
 
         assert nodes[graph["session"]]["type"] == "session"
