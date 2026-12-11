@@ -328,7 +328,7 @@
             "null"
           ],
           "minimum": 0,
-          "description": "Number of stored target rows in the current version; null if unavailable."
+          "description": "Number of entries in the saved current target arrays returned by this response."
         },
         "assets_by_kind": {
           "type": "object",
@@ -345,7 +345,7 @@
         },
         "findings_open_by_severity": {
           "$ref": "#/$defs/FindingSeverityCounts",
-          "description": "Current open findings at each rated severity. UNRATED has no severity bucket."
+          "description": "Current open findings at each severity, including UNRATED findings."
         },
         "confirmed_cves": {
           "type": "integer",
@@ -397,7 +397,8 @@
         "high",
         "medium",
         "low",
-        "info"
+        "info",
+        "unrated"
       ],
       "properties": {
         "critical": {
@@ -417,6 +418,10 @@
           "minimum": 0
         },
         "info": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unrated": {
           "type": "integer",
           "minimum": 0
         }

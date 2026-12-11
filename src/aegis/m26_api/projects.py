@@ -298,7 +298,7 @@ def list_projects_route(
         limit=limit,
         after=after,
     )
-    stats = project_stats(db, {item["project_id"]: item["target_version"] for item in items})
+    stats = project_stats(db, {item["project_id"]: item["targets"] for item in items})
     page: dict[str, Any] = {
         "items": [{**item, "stats": stats[item["project_id"]]} for item in items]
     }
@@ -332,7 +332,7 @@ def get_project_route(
     project = get_project(db, project_id)
     if project is None:
         raise _not_found(project_id)
-    stats = project_stats(db, {project_id: project["target_version"]})
+    stats = project_stats(db, {project_id: project["targets"]})
     return _contract_response({**project, "stats": stats[project_id]})
 
 

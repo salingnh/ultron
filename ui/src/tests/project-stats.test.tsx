@@ -8,7 +8,7 @@ const STATS: ProjectStats = {
   targets_total: 4,
   assets_by_kind: { domain: 12, service: 7 },
   exposed_services: 5,
-  findings_open_by_severity: { critical: 1, high: 2, medium: 3, low: 0, info: 6 },
+  findings_open_by_severity: { critical: 1, high: 2, medium: 3, low: 0, info: 6, unrated: 2 },
   confirmed_cves: 8,
   corroborated_cves: 9,
   kev_open: 10,
@@ -33,7 +33,7 @@ describe('ProjectStatsBlock', () => {
     expect(fact('Tài sản theo loại')).toHaveTextContent('domain: 12 · service: 7');
     expect(fact('Dịch vụ đang mở cổng')).toHaveTextContent('5');
     expect(fact('Finding đang mở theo mức độ')).toHaveTextContent(
-      'CRITICAL 1 · HIGH 2 · MEDIUM 3 · LOW 0 · INFO 6'
+      'CRITICAL 1 · HIGH 2 · MEDIUM 3 · LOW 0 · INFO 6 · UNRATED 2'
     );
     expect(fact('CVE đã xác minh (VERIFIED)')).toHaveTextContent('8');
     expect(fact('CVE đã đối chứng (CORROBORATED)')).toHaveTextContent('9');

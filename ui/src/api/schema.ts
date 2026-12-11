@@ -1048,6 +1048,7 @@ export interface components {
             medium: number;
             low: number;
             info: number;
+            unrated: number;
         };
         LastRunDelta: {
             new: number;
@@ -1204,7 +1205,7 @@ export interface components {
         Severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO" | "UNRATED";
         ProjectStats: {
             as_of: components["schemas"]["Timestamp"];
-            /** @description Number of stored target rows in the current version; null if unavailable. */
+            /** @description Number of entries in the saved current target arrays returned by this response. */
             targets_total: number | null;
             /** @description Distinct current assets attributed to any campaign of this project. */
             assets_by_kind: {
@@ -1212,7 +1213,7 @@ export interface components {
             };
             /** @description Service assets whose latest recorded port state is open. */
             exposed_services: number;
-            /** @description Current open findings at each rated severity. UNRATED has no severity bucket. */
+            /** @description Current open findings at each severity, including UNRATED findings. */
             findings_open_by_severity: components["schemas"]["FindingSeverityCounts"];
             /** @description Distinct vulnerability IDs on VERIFIED findings. */
             confirmed_cves: number;
@@ -1296,7 +1297,7 @@ export interface components {
                 };
                 ProjectStats: {
                     as_of: components["schemas"]["Timestamp"];
-                    /** @description Number of stored target rows in the current version; null if unavailable. */
+                    /** @description Number of entries in the saved current target arrays returned by this response. */
                     targets_total: number | null;
                     /** @description Distinct current assets attributed to any campaign of this project. */
                     assets_by_kind: {
@@ -1304,7 +1305,7 @@ export interface components {
                     };
                     /** @description Service assets whose latest recorded port state is open. */
                     exposed_services: number;
-                    /** @description Current open findings at each rated severity. UNRATED has no severity bucket. */
+                    /** @description Current open findings at each severity, including UNRATED findings. */
                     findings_open_by_severity: components["schemas"]["FindingSeverityCounts"];
                     /** @description Distinct vulnerability IDs on VERIFIED findings. */
                     confirmed_cves: number;
@@ -1324,6 +1325,7 @@ export interface components {
                     medium: number;
                     low: number;
                     info: number;
+                    unrated: number;
                 };
                 LastRunDelta: {
                     new: number;

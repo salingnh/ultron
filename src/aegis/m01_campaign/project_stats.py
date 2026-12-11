@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -12,9 +12,10 @@ from aegis.m20_vuln.severity import ASSESSABLE_STATUSES
 
 from .campaigns import timestamp
 from .project_diff import covered_subjects, finding_comparison_rows, finding_diff_buckets
+from .targets import SEED_ARRAY_KINDS
 
 STALE_ASSET_DAYS = 30
-SEVERITIES = ("critical", "high", "medium", "low", "info")
+SEVERITIES = ("critical", "high", "medium", "low", "info", "unrated")
 
 _PROJECT_ASSETS = """
     SELECT DISTINCT c.project_id, ac.asset_id
@@ -25,17 +26,18 @@ _PROJECT_ASSETS = """
 
 
 def project_stats(
-    connection: psycopg.Connection[Any], versions: Mapping[str, int]
+    connection: psycopg.Connection[Any],
+    targets_by_project: Mapping[str, Mapping[str, Sequence[str]]],
 ) -> dict[str, dict[str, Any]]:
-    if not versions:
+    if not targets_by_project:
         return {}
 
-    ids = list(versions)
+    ids = list(targets_by_project)
     as_of = datetime.now(UTC)
     stats: dict[str, dict[str, Any]] = {
         pid: {
             "as_of": timestamp(as_of),
-            "targets_total": None,
+            "targets_total": sum(len(targets.get(kind, ())) for kind in SEED_ARRAY_KINDS),
             "assets_by_kind": {},
             "exposed_services": 0,
             "findings_open_by_severity": dict.fromkeys(SEVERITIES, 0),
@@ -46,19 +48,8 @@ def project_stats(
             "coverage_last_run": None,
             "stale_assets": {"count": 0, "stale_after_days": STALE_ASSET_DAYS},
         }
-        for pid in ids
+        for pid, targets in targets_by_project.items()
     }
-    targets = connection.execute(
-        """
-        SELECT t.project_id, count(*) AS total
-          FROM unnest(%s::uuid[], %s::int[]) page(project_id, version)
-          JOIN aegis.project_target t USING (project_id, version)
-         GROUP BY t.project_id
-        """,
-        (ids, list(versions.values())),
-    ).fetchall()
-    for row in targets:
-        stats[str(row["project_id"])]["targets_total"] = row["total"]
 
     inventory = connection.execute(
         "WITH project_assets AS ("
@@ -110,6 +101,7 @@ def project_stats(
                count(DISTINCT finding_id) FILTER (WHERE severity = 'MEDIUM') AS medium,
                count(DISTINCT finding_id) FILTER (WHERE severity = 'LOW') AS low,
                count(DISTINCT finding_id) FILTER (WHERE severity = 'INFO') AS info,
+               count(DISTINCT finding_id) FILTER (WHERE severity = 'UNRATED') AS unrated,
                count(DISTINCT vid) FILTER (WHERE status = 'VERIFIED') AS confirmed_cves,
                count(DISTINCT vid) FILTER (WHERE status = 'CORROBORATED') AS corroborated_cves,
                count(DISTINCT finding_id) FILTER (WHERE kev.vulnerability_id IS NOT NULL)

@@ -82,6 +82,7 @@ class FindingSeverityCounts(BaseModel):
     medium: conint(ge=0)
     low: conint(ge=0)
     info: conint(ge=0)
+    unrated: conint(ge=0)
 
 
 class LastRunDelta(BaseModel):
@@ -120,7 +121,7 @@ class ProjectStats(BaseModel):
     as_of: ids_v2_schema.Timestamp
     targets_total: conint(ge=0) | None = Field(
         ...,
-        description="Number of stored target rows in the current version; null if unavailable.",
+        description="Number of entries in the saved current target arrays returned by this response.",
     )
     assets_by_kind: dict[str, conint(ge=0)] = Field(
         ...,
@@ -131,7 +132,7 @@ class ProjectStats(BaseModel):
     )
     findings_open_by_severity: FindingSeverityCounts = Field(
         ...,
-        description="Current open findings at each rated severity. UNRATED has no severity bucket.",
+        description="Current open findings at each severity, including UNRATED findings.",
     )
     confirmed_cves: conint(ge=0) = Field(
         ..., description="Distinct vulnerability IDs on VERIFIED findings."
