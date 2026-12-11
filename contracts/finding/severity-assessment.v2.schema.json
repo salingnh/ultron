@@ -255,6 +255,12 @@
     "failure": {
       "description": "Lần đánh giá tự động không tạo được kết quả hợp lệ. Có failure thì severity bắt buộc UNRATED và assessed_by là rule/operator; agent không được đứng tên bản ghi fallback.",
       "$ref": "#/$defs/Failure"
+    },
+    "confidence": {
+      "description": "Model-reported confidence that the stored evidence substantiates the finding.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
     }
   },
   "allOf": [
@@ -416,6 +422,9 @@
         },
         "recommended_actions": {
           "$ref": "#/properties/recommended_actions"
+        },
+        "confidence": {
+          "$ref": "#/properties/confidence"
         }
       }
     }

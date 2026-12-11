@@ -53,6 +53,8 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from aegis import validation
+from aegis.common.finding_transitions import OPEN_FINDING_STATUSES, rule_for
+from aegis.common.finding_write import AiConfirmationForbidden, write_transition
 from aegis.common.ports import Budget, BudgetExceeded, ModelClient
 from aegis.contracts_gen.agent.model_request_v2_schema import ModelRequest
 from aegis.contracts_gen.agent.model_response_v2_schema import FinishReason
@@ -116,7 +118,7 @@ FAILURE_ATTEMPT = 1
 CITABLE_INTEL_SOURCES = ("nvd", "kev", "epss")
 #: Statuses whose severity is still being assessed: a finding that describes an open issue. A
 #: closed finding (FIXED/FALSE_POSITIVE/ACCEPTED_RISK) keeps its last record instead.
-ASSESSABLE_STATUSES = ("CANDIDATE", "CORROBORATED", "VERIFIED", "REGRESSED")
+ASSESSABLE_STATUSES = OPEN_FINDING_STATUSES
 
 
 class SeverityError(RuntimeError):
@@ -395,13 +397,26 @@ def _revision_document(conn: psycopg.Connection[Any], finding: Mapping[str, Any]
         " ORDER BY created_at DESC, match_id DESC LIMIT 1",
         (asset_id, vulnerability_ids),
     ).fetchone()
+    finding_status = str(finding["status"])
+    transition_seq = int(finding["transition_seq"])
+    if finding_status == "CONFIRMED":
+        # An assessment's own confirmation is an output of this revision. Reuse the
+        # assessment on retry if the stored evidence and intel inputs are unchanged.
+        confirmation = conn.execute(
+            "SELECT from_status FROM finding_transition"
+            " WHERE finding_id = %s AND seq = %s AND confirmed_by = 'ai'",
+            (finding_id, transition_seq),
+        ).fetchone()
+        if confirmation is not None:
+            finding_status = str(confirmation["from_status"])
+            transition_seq -= 1
     return {
         "finding": {
             "finding_id": finding_id,
             "asset_id": asset_id,
             "rule_id": str(finding["rule_id"]),
-            "status": str(finding["status"]),
-            "transition_seq": int(finding["transition_seq"]),
+            "status": finding_status,
+            "transition_seq": transition_seq,
             "vulnerability_ids": vulnerability_ids,
             "first_seen": _stamp(finding["first_seen"]),
             "last_seen": _stamp(finding["last_seen"]),
@@ -589,14 +604,22 @@ def _answer_shape_cached() -> str:
 
 def _answer_shape(schema: Mapping[str, Any]) -> str:
     output = _deref(schema, schema["$defs"]["ModelOutput"])
-    parts: list[str] = []
-    for key in output.get("required") or ():
-        described = _described(_deref(schema, (output.get("properties") or {})[key]), schema)
-        parts.append(f"{key} ({described})")
+    required = set(output.get("required") or ())
+    required_fields, optional_fields = [], []
+    for key, property_schema in output["properties"].items():
+        details = _deref(schema, property_schema)
+        if key in required:
+            required_fields.append(f"{key} ({_described(details, schema)})")
+        else:
+            description = details.get("description") or _described(details, schema)
+            optional_fields.append(f"{key} ({description.rstrip('.')})")
+    optional = f" Optional keys: {', '.join(optional_fields)}." if optional_fields else ""
     return (
-        "Answer with one JSON object and nothing else, using exactly these keys: "
-        + ", ".join(parts)
-        + ". No other keys."
+        "Answer with one JSON object and nothing else. Required keys: "
+        + ", ".join(required_fields)
+        + "."
+        + optional
+        + " No other keys."
     )
 
 
@@ -1047,6 +1070,8 @@ class SeverityAssessor:
                 "prompt_version": self._prompt_version,
             },
         }
+        if "confidence" in response.parsed:
+            record["confidence"] = response.parsed["confidence"]
         problems = validation.problems(SEVERITY_SCHEMA, record)
         if problems:
             pointer, message = problems[0]
@@ -1232,6 +1257,44 @@ class SeverityAssessor:
             is not None
         )
 
+    def _confirm_from_assessment(
+        self, context: _Context, record: Mapping[str, Any], session_id: str
+    ) -> None:
+        status = str(context.finding["status"])
+        confidence = record.get("confidence")
+        reason = "\n".join(record["reasons"])[:4000].strip()
+        evidence_ids = list(
+            dict.fromkeys(ref["ref"] for ref in record["source_refs"] if ref["kind"] == "evidence")
+        )
+        if (
+            confidence is None
+            or not reason
+            or not evidence_ids
+            or rule_for(status, "CONFIRMED", "M24") is None
+        ):
+            return
+        try:
+            write_transition(
+                self._conn,
+                finding_id=str(context.finding["finding_id"]),
+                from_status=status,
+                to_status="CONFIRMED",
+                reason=reason,
+                evidence_id=None,
+                evidence_ids=evidence_ids,
+                actor={"kind": "agent", "id": session_id},
+                cause="assessment",
+                old_severity=str(context.finding["severity"]),
+                new_severity=str(record["severity"]),
+                seq=int(context.finding["transition_seq"]) + 1,
+                producer="M24",
+                campaign_id=context.campaign_id,
+                assessment_confidence=float(confidence),
+            )
+        except AiConfirmationForbidden:
+            # An ineligible assessment still supplies severity and history.
+            return
+
     def _store(
         self,
         context: _Context,
@@ -1273,6 +1336,10 @@ class SeverityAssessor:
             session_id,
             code=None if failure is None else str(failure.get("code") or ""),
         )
+        # The ledger takes a campaign row lock on a separate connection. Finish it before
+        # inserting the confirmation outbox event, whose campaign FK locks that same row.
+        if kind == "agent" and session_id is not None:
+            self._confirm_from_assessment(context, record, session_id)
         return Assessment(
             assessment_id=assessment_id,
             finding_id=str(context.finding["finding_id"]),

@@ -8,7 +8,7 @@ from typing import Any
 
 import psycopg
 
-from aegis.m20_vuln.severity import ASSESSABLE_STATUSES
+from aegis.common.finding_transitions import OPEN_FINDING_STATUSES
 
 from .campaigns import timestamp
 from .errors import ProjectNotFound, ProjectRuleConflict
@@ -360,7 +360,7 @@ def finding_diff_buckets(
                 f_buckets["regressed"].append(item)
             elif not cur["seen"] or cur["status"] == "FIXED":
                 f_buckets["fixed"].append(item)
-            elif cur["status"] in ASSESSABLE_STATUSES:
+            elif cur["status"] in OPEN_FINDING_STATUSES:
                 f_buckets["open"].append(item)
             else:
                 f_buckets["unverified"].append(item)

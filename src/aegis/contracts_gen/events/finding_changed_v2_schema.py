@@ -15,6 +15,7 @@ class Cause(StrEnum):
     verification = "verification"
     operator = "operator"
     regression_check = "regression_check"
+    assessment = "assessment"
 
 
 class FindingChanged(BaseModel):

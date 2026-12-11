@@ -176,6 +176,26 @@
         }
       ]
     },
+    "severity_min_report": {
+      "description": "Minimum severity for the default project triage list. Null shows all severities.",
+      "anyOf": [
+        {
+          "$ref": "../finding/severity-assessment.v2.schema.json#/$defs/Severity"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "ai_confirm_min_confidence": {
+      "description": "Minimum confidence for AI confirmation. Null disables AI confirmation.",
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1
+    },
     "stats": {
       "description": "Computed read-only inventory and finding statistics as of this request.",
       "oneOf": [

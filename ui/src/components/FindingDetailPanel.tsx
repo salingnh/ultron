@@ -31,7 +31,7 @@ import {
   FINDING_STATUS_META,
   formatAssessmentTrigger,
   formatTransitionCause,
-  getAllowedOperatorTransitions,
+  getReasonOnlyOperatorTransitions,
   getLatestTransitionSeq,
   isSafeHttpUrl,
   resolveSourceRefLink,
@@ -106,7 +106,7 @@ export const FindingDetailPanel: React.FC<FindingDetailPanelProps> = ({
   onClose,
 }) => {
   const allowedTargets = useMemo(
-    () => (finding ? getAllowedOperatorTransitions(finding.status) : []),
+    () => (finding ? getReasonOnlyOperatorTransitions(finding.status) : []),
     [finding]
   );
 
@@ -130,7 +130,7 @@ export const FindingDetailPanel: React.FC<FindingDetailPanelProps> = ({
       setTargetStatus('');
       return;
     }
-    const targets = getAllowedOperatorTransitions(finding.status);
+    const targets = getReasonOnlyOperatorTransitions(finding.status);
     setTargetStatus((prev) => (prev && targets.includes(prev) ? prev : targets[0] || ''));
     setClientReasonError(undefined);
     setServerFieldError(null);

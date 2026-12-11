@@ -11,6 +11,7 @@ from ..campaign import (
     roe_policy_v2_schema,
 )
 from ..common import ids_v2_schema
+from ..finding import severity_assessment_v2_schema
 from . import project_schedule_v2_schema
 
 
@@ -182,6 +183,14 @@ class Project(BaseModel):
     labels: dict[str, str] | None = None
     created_at: ids_v2_schema.Timestamp
     closed_at: ids_v2_schema.Timestamp | None = None
+    severity_min_report: severity_assessment_v2_schema.Severity | None = Field(
+        None,
+        description="Minimum severity for the default project triage list. Null shows all severities.",
+    )
+    ai_confirm_min_confidence: confloat(ge=0.0, le=1.0) | None = Field(
+        None,
+        description="Minimum confidence for AI confirmation. Null disables AI confirmation.",
+    )
     stats: ProjectStats | None = Field(
         None,
         description="Computed read-only inventory and finding statistics as of this request.",
