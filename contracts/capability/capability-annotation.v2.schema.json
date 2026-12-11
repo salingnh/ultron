@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aegis.io/contracts/capability/capability-annotation.v2.schema.json",
+  "title": "CapabilityAnnotation v2",
+  "description": "Khai báo `x-aegis-capability` bắt buộc ở mỗi schema input trong contracts/capabilities/: capability id và bước của thanh tiến độ chiến dịch. Thiếu khai báo hoặc stage ngoài enum thì M05 không nhận manifest.",
+  "type": "object",
+  "required": [
+    "id",
+    "stage"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "$ref": "../common/ids.v2.schema.json#/$defs/CapabilityId"
+    },
+    "stage": {
+      "$ref": "../campaign/campaign.v2.schema.json#/$defs/StageName"
+    }
+  }
+}

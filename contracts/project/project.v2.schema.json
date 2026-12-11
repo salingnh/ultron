@@ -299,6 +299,10 @@
         },
         "ended_at": {
           "$ref": "../common/ids.v2.schema.json#/$defs/Timestamp"
+        },
+        "progress": {
+          "description": "Chỉ có ở mục campaign của GET /api/v2/projects/{project_id}/campaigns.",
+          "$ref": "../campaign/campaign.v2.schema.json#/$defs/Progress"
         }
       }
     },

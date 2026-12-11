@@ -32,6 +32,7 @@ from urllib.parse import urldefrag, urljoin
 from jsonschema import Draft202012Validator
 
 from aegis import validation
+from aegis.m05_registry.stages import ANNOTATION
 
 __all__ = [
     "CompiledSchema",
@@ -92,13 +93,13 @@ def _document(relative_path: str) -> tuple[dict[str, Any], str]:
 
 
 def _absolutize(node: Any, base: str) -> Any:
-    """Rewrite every `$ref` to an absolute URI and drop per-document `$id`/`$schema`."""
+    """Rewrite every `$ref` to an absolute URI; drop `$id`/`$schema` and the stage annotation."""
     if isinstance(node, Mapping):
         out: dict[str, Any] = {}
         for key, value in node.items():
             if key == "$ref" and isinstance(value, str):
                 out[key] = urljoin(base, value)
-            elif key in {"$id", "$schema"}:
+            elif key in {"$id", "$schema", ANNOTATION}:
                 continue
             else:
                 out[key] = _absolutize(value, base)

@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://aegis.io/contracts/capabilities/tls/fingerprint.v2.schema.json",
   "title": "tls.fingerprint v2",
+  "x-aegis-capability": {"id": "tls.fingerprint", "stage": "fingerprint"},
   "description": "Input của tlsx: đọc chứng chỉ và tham số phiên TLS của endpoint đã biết mở. targets là khóa service:<ip>:<port>/tcp của asset đã biết (M05 phân giải thành TargetRef); job không mở cổng mới, không dò tên từ SAN/CT log và không nhận UDP. hosts là các cặp (service, name) để bắt tay TLS theo virtual host (item 137): tlsx nhận name:port nên SNI là name; chứng chỉ và phiên của endpoint theo tên nằm trên application app:https://<name>:<port>, target IP giữ subject service như cũ. ports là tập cổng của chính các target đó: targetBinding=required dựng binding egress từ input.ports, nên một cổng nằm trong khóa mà thiếu ở đây sẽ không được broker mở.",
   "type": "object",
   "required": [

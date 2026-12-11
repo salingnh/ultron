@@ -38,6 +38,7 @@ from aegis.m26_api.db import ConnectionDep
 from aegis.m26_api.errors import INPUT_INVALID, ApiError
 from aegis.m26_api.idempotency import IdempotencyConflict, lock_key, replay, request_hash, store
 from aegis.m26_api.operator import Principal, require_principal
+from aegis.m26_api.progress import campaign_progress
 from aegis.m26_api.registry import RouterEntry, RouterRegistry
 from aegis.m26_api.tracing import TRACEPARENT_HEADER, current_trace_id, traceparent
 
@@ -805,6 +806,10 @@ def list_project_campaigns_route(
         )
     except ProjectNotFound as error:
         raise _not_found(project_id) from error
+    runs = [item["campaign"] for item in items if "campaign" in item]
+    progress = campaign_progress(db, {run["campaign_id"]: run["status"] for run in runs})
+    for run in runs:
+        run["progress"] = progress[run["campaign_id"]]
     page: dict[str, Any] = {"items": items}
     if next_after is not None:
         page["next_cursor"] = _encode_cursor(*next_after)
