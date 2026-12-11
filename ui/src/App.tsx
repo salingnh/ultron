@@ -23,7 +23,6 @@ export const App: React.FC = () => {
         <Route path="projects/:id" element={<ProjectDetailScreen />} />
         <Route path="projects/:id/diff" element={<ProjectDiffScreen />} />
         <Route path="campaigns" element={<CampaignListScreen />} />
-        <Route path="campaigns/new" element={<CampaignCreateScreen />} />
         <Route path="campaigns/:id" element={<CampaignDetailScreen />} />
         <Route path="jobs" element={<JobTableFlowScreen />} />
         <Route path="activity" element={<ActivityScreen />} />

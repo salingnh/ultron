@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { Eye, Plus, Layers, Filter, Clock, DollarSign, Activity, Key } from 'lucide-react';
+import { Eye, Layers, Filter, Clock, DollarSign, Activity, Key } from 'lucide-react';
 import { ApiError, apiClient, toUiError } from '../api/client';
 import type { Campaign, CampaignStatus, UiError } from '../api/types';
 import { StatusChip } from '../components/StatusChip';
@@ -81,14 +81,6 @@ export const CampaignListScreen: React.FC = () => {
             <option value="FAILED">Thất bại (FAILED)</option>
             <option value="CANCELLED">Đã hủy (CANCELLED)</option>
           </select>
-
-          <Link
-            to="/campaigns/new"
-            className="btn btn-primary"
-            title="Tạo chiến dịch mới tuân thủ Idempotency-Key và RoE Policy"
-          >
-            <Plus size={15} /> Tạo chiến dịch
-          </Link>
         </div>
       </div>
 

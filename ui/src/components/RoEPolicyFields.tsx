@@ -446,7 +446,7 @@ export const RoEPolicyFields: React.FC<RoEPolicyFieldsProps> = ({
             />
             <InlineFieldError clientError={clientErrors.maxLlmTokens} serverError={serverErrors.maxLlmTokens} />
             <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>
-              Một phiên model thật dùng khoảng 24k token (chiến dịch 5 phiên ~120k token).
+              Một phiên model thật dùng khoảng 24k token (lượt chạy 5 phiên ~120k token).
             </div>
           </div>
 
@@ -507,7 +507,7 @@ export const RoEPolicyFields: React.FC<RoEPolicyFieldsProps> = ({
                 }}
               >
                 Cảnh báo: {parsedMaxSessions} phiên thấp hơn tối thiểu {minSessionsForChain} phiên cho chuỗi{' '}
-                {enabledCapabilitiesCount} capability; chiến dịch có thể hết ngân sách trước khi kết thúc.
+                {enabledCapabilitiesCount} capability; lượt chạy có thể hết ngân sách trước khi kết thúc.
               </div>
             )}
             <InlineFieldError
