@@ -1042,29 +1042,6 @@ export interface components {
          * @enum {string}
          */
         CampaignStatus: "CREATED" | "RUNNING" | "WAITING" | "PAUSED" | "COMPLETED" | "FAILED" | "CANCELLED";
-        FindingSeverityCounts: {
-            critical: number;
-            high: number;
-            medium: number;
-            low: number;
-            info: number;
-        };
-        LastRunDelta: {
-            new: number;
-            resolved: number;
-            returned: number;
-            base_campaign_id: components["schemas"]["Id"];
-            head_campaign_id: components["schemas"]["Id"];
-        };
-        RunCoverage: {
-            covered_targets: number;
-            total_targets: number;
-        };
-        StaleAssets: {
-            /** @description Assets last observed before as_of minus stale_after_days. */
-            count: number;
-            stale_after_days: number;
-        };
         /**
          * @description Bước của lần chạy, theo đúng thứ tự hiển thị. Mỗi capability khai báo bước của mình ở `x-aegis-capability.stage` của schema input.
          * @enum {string}
@@ -1104,6 +1081,29 @@ export interface components {
             new_assets: number;
             /** @description Số finding xuất hiện lần đầu ở lần chạy này. */
             new_findings: number;
+        };
+        FindingSeverityCounts: {
+            critical: number;
+            high: number;
+            medium: number;
+            low: number;
+            info: number;
+        };
+        LastRunDelta: {
+            new: number;
+            resolved: number;
+            returned: number;
+            base_campaign_id: components["schemas"]["Id"];
+            head_campaign_id: components["schemas"]["Id"];
+        };
+        RunCoverage: {
+            covered_targets: number;
+            total_targets: number;
+        };
+        StaleAssets: {
+            /** @description Assets last observed before as_of minus stale_after_days. */
+            count: number;
+            stale_after_days: number;
         };
         /**
          * Format: aegis-ip-or-cidr
