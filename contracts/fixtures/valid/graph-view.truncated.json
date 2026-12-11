@@ -1,0 +1,103 @@
+{
+  "project_id": "019a0000-0000-7000-8000-000000000001",
+  "campaign_ids": [
+    "019a0000-0000-7000-8000-000000000002",
+    "019a0000-0000-7000-8000-000000000003"
+  ],
+  "as_of": null,
+  "revision": 17,
+  "nodes": [
+    {
+      "id": "asset:019a0000-0000-7000-8000-000000000004",
+      "type": "asset",
+      "kind": "ip",
+      "asset_id": "019a0000-0000-7000-8000-000000000004",
+      "label": "192.0.2.10",
+      "canonical_key": "ip:192.0.2.10",
+      "campaign_ids": [
+        "019a0000-0000-7000-8000-000000000002",
+        "019a0000-0000-7000-8000-000000000003"
+      ],
+      "first_seen": "2026-11-25T12:00:00Z",
+      "last_seen": "2026-11-25T12:00:00Z",
+      "stale": false,
+      "finding_counts": {}
+    },
+    {
+      "id": "asset:019a0000-0000-7000-8000-000000000005",
+      "type": "asset",
+      "kind": "service",
+      "asset_id": "019a0000-0000-7000-8000-000000000005",
+      "label": "192.0.2.10:443/tcp",
+      "canonical_key": "service:192.0.2.10:443/tcp",
+      "campaign_ids": [
+        "019a0000-0000-7000-8000-000000000002",
+        "019a0000-0000-7000-8000-000000000003"
+      ],
+      "first_seen": "2026-11-25T12:00:00Z",
+      "last_seen": "2026-11-25T12:00:00Z",
+      "stale": false,
+      "finding_counts": {},
+      "group_key": "ip:192.0.2.10",
+      "group_cve_counts": {
+        "total": 3,
+        "critical": 1,
+        "high": 1,
+        "medium": 0,
+        "low": 0,
+        "none": 1,
+        "kev": 1
+      }
+    },
+    {
+      "id": "cve-cluster:019a0000-0000-7000-8000-000000000005",
+      "type": "cve_cluster",
+      "kind": "cve_cluster",
+      "anchor": "asset:019a0000-0000-7000-8000-000000000005",
+      "counts": {
+        "total": 3,
+        "critical": 1,
+        "high": 1,
+        "medium": 0,
+        "low": 0,
+        "none": 1,
+        "kev": 1
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "rel:019a0000-0000-7000-8000-000000000006",
+      "type": "EXPOSES",
+      "from": "asset:019a0000-0000-7000-8000-000000000004",
+      "to": "asset:019a0000-0000-7000-8000-000000000005",
+      "campaign_ids": [
+        "019a0000-0000-7000-8000-000000000002",
+        "019a0000-0000-7000-8000-000000000003"
+      ],
+      "observed_at": "2026-11-25T12:00:00Z",
+      "valid_from": "2026-11-25T12:00:00Z",
+      "valid_to": null,
+      "source_job_id": "019a0000-0000-7000-8000-000000000007",
+      "confidence": 0.9
+    },
+    {
+      "id": "aggregate:cve-cluster:019a0000-0000-7000-8000-000000000005",
+      "type": "AFFECTED_BY",
+      "from": "asset:019a0000-0000-7000-8000-000000000005",
+      "to": "cve-cluster:019a0000-0000-7000-8000-000000000005",
+      "aggregated_count": 3
+    }
+  ],
+  "truncated": true,
+  "truncation_reasons": [
+    "nodes"
+  ],
+  "limits_applied": {
+    "max_nodes": 2000,
+    "max_edges": 5000,
+    "timeout_ms": 3000,
+    "page_size": 3
+  },
+  "next_cursor": "opaque-next-page"
+}

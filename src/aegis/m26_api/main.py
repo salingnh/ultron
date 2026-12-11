@@ -35,6 +35,7 @@ from aegis.m26_api import (
     events,
     findings,
     flow,
+    graph_view,
     intel,
     jobs,
     limits,
@@ -86,6 +87,7 @@ def build_registry() -> RouterRegistry:
     events.register(registry)
     capabilities.register(registry)
     assets.register(registry)
+    graph_view.register(registry)
     vulnerabilities.register(registry)
     findings.register(registry)
     verifications.register(registry)

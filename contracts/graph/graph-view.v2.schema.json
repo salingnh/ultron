@@ -1,0 +1,563 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aegis.io/contracts/graph/graph-view.v2.schema.json",
+  "title": "GraphView",
+  "description": "Trang đồ thị tri thức trong các lượt chạy của một dự án.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "project_id",
+    "campaign_ids",
+    "as_of",
+    "revision",
+    "nodes",
+    "edges",
+    "truncated",
+    "truncation_reasons",
+    "limits_applied",
+    "next_cursor"
+  ],
+  "properties": {
+    "project_id": {
+      "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+    },
+    "campaign_ids": {
+      "type": "array",
+      "items": {
+        "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+      },
+      "uniqueItems": true
+    },
+    "as_of": {
+      "anyOf": [
+        {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Timestamp"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/GraphAssetNode"
+          },
+          {
+            "$ref": "#/$defs/GraphTargetNode"
+          },
+          {
+            "$ref": "#/$defs/GraphCveCluster"
+          },
+          {
+            "$ref": "#/$defs/GraphFindingCluster"
+          }
+        ]
+      },
+      "maxItems": 2000
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/GraphRelationship"
+          },
+          {
+            "$ref": "#/$defs/GraphAggregateEdge"
+          }
+        ]
+      },
+      "maxItems": 5000
+    },
+    "truncated": {
+      "type": "boolean"
+    },
+    "truncation_reasons": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "nodes",
+          "edges",
+          "timeout"
+        ]
+      },
+      "uniqueItems": true
+    },
+    "limits_applied": {
+      "$ref": "#/$defs/GraphViewLimits"
+    },
+    "next_cursor": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "$defs": {
+    "NodeKind": {
+      "type": "string",
+      "enum": [
+        "domain",
+        "ip",
+        "service",
+        "application",
+        "url",
+        "email",
+        "oci_image",
+        "repo",
+        "repo_snapshot",
+        "artifact",
+        "package",
+        "cloud_resource",
+        "k8s_workload",
+        "target",
+        "cve_cluster",
+        "finding_cluster"
+      ]
+    },
+    "EdgeType": {
+      "type": "string",
+      "enum": [
+        "SUBDOMAIN_OF",
+        "RESOLVES_TO",
+        "EXPOSES",
+        "SERVES",
+        "HAS_ENDPOINT",
+        "HAS_ARTIFACT",
+        "CONTAINS_PACKAGE",
+        "DISCOVERED_FROM",
+        "SNAPSHOT_OF",
+        "ALIAS_OF",
+        "AFFECTED_BY",
+        "HAS_FINDING"
+      ]
+    },
+    "Severity": {
+      "type": "string",
+      "enum": [
+        "CRITICAL",
+        "HIGH",
+        "MEDIUM",
+        "LOW",
+        "INFO",
+        "UNRATED",
+        "NONE"
+      ]
+    },
+    "CveCounts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total",
+        "critical",
+        "high",
+        "medium",
+        "low",
+        "none",
+        "kev"
+      ],
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "critical": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "high": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "medium": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "low": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "none": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "kev": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "GraphAssetNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "kind",
+        "label",
+        "asset_id",
+        "canonical_key",
+        "campaign_ids",
+        "first_seen",
+        "last_seen",
+        "stale",
+        "finding_counts"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "type": {
+          "type": "string",
+          "const": "asset"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "domain",
+            "ip",
+            "service",
+            "application",
+            "url",
+            "email",
+            "oci_image",
+            "repo",
+            "repo_snapshot",
+            "artifact",
+            "package",
+            "cloud_resource",
+            "k8s_workload"
+          ]
+        },
+        "label": {
+          "type": "string"
+        },
+        "asset_id": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+        },
+        "canonical_key": {
+          "type": "string"
+        },
+        "campaign_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+          },
+          "uniqueItems": true
+        },
+        "first_seen": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Timestamp"
+        },
+        "last_seen": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Timestamp"
+        },
+        "stale": {
+          "type": "boolean"
+        },
+        "finding_counts": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "../finding/finding-status.v2.schema.json"
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "group_key": {
+          "type": "string"
+        },
+        "group_cve_counts": {
+          "$ref": "#/$defs/CveCounts"
+        }
+      }
+    },
+    "GraphTargetNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "kind",
+        "label",
+        "target_kind",
+        "target_id",
+        "campaign_ids",
+        "first_seen"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "type": {
+          "type": "string",
+          "const": "target"
+        },
+        "kind": {
+          "type": "string",
+          "const": "target"
+        },
+        "label": {
+          "type": "string"
+        },
+        "target_kind": {
+          "type": "string"
+        },
+        "target_id": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+        },
+        "campaign_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+          },
+          "uniqueItems": true
+        },
+        "first_seen": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Timestamp"
+        },
+        "canonical_key": {
+          "type": "string"
+        }
+      }
+    },
+    "GraphCveCluster": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "kind",
+        "anchor",
+        "counts"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "type": {
+          "type": "string",
+          "const": "cve_cluster"
+        },
+        "kind": {
+          "type": "string",
+          "const": "cve_cluster"
+        },
+        "anchor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "counts": {
+          "$ref": "#/$defs/CveCounts"
+        }
+      }
+    },
+    "GraphFindingCluster": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "kind",
+        "anchor",
+        "counts",
+        "total"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "type": {
+          "type": "string",
+          "const": "finding_cluster"
+        },
+        "kind": {
+          "type": "string",
+          "const": "finding_cluster"
+        },
+        "anchor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "counts": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "../finding/finding-status.v2.schema.json"
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "GraphRelationship": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "from",
+        "to",
+        "type",
+        "campaign_ids",
+        "observed_at",
+        "valid_from",
+        "valid_to",
+        "source_job_id",
+        "confidence"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "from": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "to": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "SUBDOMAIN_OF",
+            "RESOLVES_TO",
+            "EXPOSES",
+            "SERVES",
+            "HAS_ENDPOINT",
+            "HAS_ARTIFACT",
+            "CONTAINS_PACKAGE",
+            "DISCOVERED_FROM",
+            "SNAPSHOT_OF",
+            "ALIAS_OF"
+          ]
+        },
+        "campaign_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+          },
+          "uniqueItems": true
+        },
+        "observed_at": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Timestamp"
+        },
+        "valid_from": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Timestamp"
+        },
+        "valid_to": {
+          "anyOf": [
+            {
+              "$ref": "../common/ids.v2.schema.json#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source_job_id": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "GraphAggregateEdge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "from",
+        "to",
+        "type",
+        "aggregated_count"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "from": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "to": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "AFFECTED_BY",
+            "HAS_FINDING"
+          ]
+        },
+        "aggregated_count": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "GraphViewLimits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_nodes",
+        "max_edges",
+        "timeout_ms",
+        "page_size"
+      ],
+      "properties": {
+        "max_nodes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_edges": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "page_size": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  }
+}
