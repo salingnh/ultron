@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
@@ -9,7 +9,7 @@ import { mergeTimeline } from '../utils/timeline';
 
 const PROJECT = '01934f6a-0000-7000-8000-000000001001';
 const CAMPAIGN = '01934f6a-0000-7000-8000-000000000001';
-const PENDING = ['CANDIDATE', 'CORROBORATED', 'VERIFIED', 'REGRESSED'];
+const PENDING = ['CANDIDATE', 'CORROBORATED', 'CONFIRMED', 'VERIFIED', 'REGRESSED'];
 
 const renderApp = (path: string) =>
   render(
@@ -54,6 +54,7 @@ describe('Project -> Campaign navigation', () => {
     expect(await screen.findByRole('heading', { name: 'Hàng đợi xác nhận' })).toBeInTheDocument();
     await waitFor(() => expect(list).toHaveBeenCalled());
     expect(list.mock.calls[0][0]).toMatchObject({ status: PENDING });
+    expect(screen.getByRole('option', { name: /CONFIRMED/ })).toBeInTheDocument();
     expect(list.mock.calls[0][0]).not.toHaveProperty('project_id');
     expect(list.mock.calls[0][0]).not.toHaveProperty('campaign_id');
   });
@@ -84,6 +85,22 @@ describe('Project -> Campaign navigation', () => {
     expect(await screen.findByRole('table', { name: 'Bảng tài sản số' })).toBeInTheDocument();
     await waitFor(() => expect(graph).toHaveBeenCalled());
     expect(graph.mock.calls[0][0]?.get('project_id')).toBe(PROJECT);
+
+    fireEvent.click(screen.getByText('Trạng thái finding'));
+    const confirmed = screen.getByRole('checkbox', { name: 'CONFIRMED' });
+    expect(confirmed).toBeChecked();
+    fireEvent.click(confirmed);
+    await waitFor(() => {
+      const statuses = graph.mock.lastCall?.[0]?.getAll('finding_status');
+      expect(statuses).toHaveLength(7);
+      expect(statuses).not.toContain('CONFIRMED');
+    });
+    fireEvent.click(confirmed);
+    await waitFor(() => {
+      const statuses = graph.mock.lastCall?.[0]?.getAll('finding_status');
+      expect(statuses).toHaveLength(8);
+      expect(statuses).toContain('CONFIRMED');
+    });
   });
 
   it('refuses a run that belongs to another project', async () => {

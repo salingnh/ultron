@@ -64,12 +64,11 @@ const OPERATOR_TRANSITIONS: Record<FindingStatus, FindingStatus[]> = {
  * Statuses an operator can still decide on (the `from` set of the FALSE_POSITIVE / ACCEPTED_RISK
  * transitions in contracts/finding/transitions.v2.yaml).
  */
-export const PENDING_FINDING_STATUSES: readonly FindingStatus[] = [
-  'CANDIDATE',
-  'CORROBORATED',
-  'VERIFIED',
-  'REGRESSED',
-];
+export const PENDING_FINDING_STATUSES: readonly FindingStatus[] = FINDING_STATUS_OPTIONS.filter(
+  (status) =>
+    OPERATOR_TRANSITIONS[status].includes('FALSE_POSITIVE') ||
+    OPERATOR_TRANSITIONS[status].includes('ACCEPTED_RISK')
+);
 
 export function getAllowedOperatorTransitions(status: FindingStatus): FindingStatus[] {
   return OPERATOR_TRANSITIONS[status] || [];
