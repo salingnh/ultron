@@ -91,6 +91,7 @@ paths:
       - projects
       operationId: listProjects
       summary: Danh sách dự án
+      description: Includes computed inventory and finding statistics in each project's stats.
       security:
       - operatorToken: []
       parameters:
@@ -118,6 +119,7 @@ paths:
       tags:
       - projects
       operationId: getProject
+      description: Includes computed inventory and finding statistics in stats.
       summary: Chi tiết dự án, cấu hình RoE/lịch hiện hành và lần chạy gần nhất
       security:
       - operatorToken: []
