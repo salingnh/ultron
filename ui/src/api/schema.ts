@@ -2931,7 +2931,7 @@ export interface components {
             /** @enum {string} */
             criticality?: "high" | "medium" | "low" | "unknown";
         };
-        /** @description One node per project and declared target identity. Overview membership contains the selected runs; paths retain one run’s lineage. */
+        /** @description One node per project and declared target identity. Overview membership contains the selected runs. Targets saved without a run appear in project-wide views with an empty campaign_ids array. Paths retain one run’s lineage. */
         GraphTargetNode: {
             /** @description target: followed by the lowercase SHA-256 of the UTF-8 PostgreSQL JSONB array text [project_id, target_kind, identity_value]. The value is canonical_key when present; otherwise it is the normalized CIDR network or lowercase, trimmed, whitespace-collapsed keyword, with trimmed raw text for legacy values. Filters, pagination and the run target row ID do not enter the digest. */
             id: string;
@@ -3110,7 +3110,7 @@ export interface components {
                     /** @enum {string} */
                     criticality?: "high" | "medium" | "low" | "unknown";
                 };
-                /** @description One node per project and declared target identity. Overview membership contains the selected runs; paths retain one run’s lineage. */
+                /** @description One node per project and declared target identity. Overview membership contains the selected runs. Targets saved without a run appear in project-wide views with an empty campaign_ids array. Paths retain one run’s lineage. */
                 GraphTargetNode: {
                     /** @description target: followed by the lowercase SHA-256 of the UTF-8 PostgreSQL JSONB array text [project_id, target_kind, identity_value]. The value is canonical_key when present; otherwise it is the normalized CIDR network or lowercase, trimmed, whitespace-collapsed keyword, with trimmed raw text for legacy values. Filters, pagination and the run target row ID do not enter the digest. */
                     id: string;

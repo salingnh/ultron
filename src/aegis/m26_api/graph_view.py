@@ -11,10 +11,12 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from psycopg import errors
+from psycopg.types.json import Jsonb
 
 from aegis import validation
 from aegis.contracts_gen.finding.finding_status_v2_schema import FindingStatus
 from aegis.contracts_gen.graph.graph_view_v2_schema import EdgeType, NodeKind, Severity
+from aegis.m01_campaign.targets import seed_targets
 from aegis.m18_intel.current import current_intel_join
 from aegis.m20_vuln.cpe import CpeError, parse_cpe
 from aegis.m20_vuln.visibility import latest_decision_cte
@@ -250,13 +252,17 @@ OVERVIEW = (
     + SCOPED_TARGETS
     + """,
 project_target_versions AS (
-    SELECT t.kind, k.value, array_agg(DISTINCT t.version ORDER BY t.version) AS versions
-      FROM project_target t JOIN project_target_version v
-        ON v.project_id = t.project_id AND v.version = t.version
+    SELECT t.kind, k.value, array_agg(DISTINCT t.version ORDER BY t.version) AS versions,
+           min(t.canonical_key) AS canonical_key,
+           (array_agg(t.raw_value ORDER BY t.version, t.raw_value))[1] AS label,
+           min(t.created_at) AS first_seen,
+           %(q)s::text IS NULL OR k.value ILIKE %(q)s OR bool_or(t.raw_value ILIKE %(q)s)
+               AS matches_query
+      FROM jsonb_to_recordset(%(saved_targets)s::jsonb)
+           t(kind text, raw_value text, canonical_key text, version integer, created_at timestamptz)
       CROSS JOIN LATERAL (SELECT """
     + TARGET_VALUE
     + """ AS value) k
-     WHERE t.project_id = %(project)s::uuid AND v.created_at <= %(at)s
      GROUP BY t.kind, k.value
 ), merged_targets AS (
     SELECT t.target_key, t.kind, t.value, min(t.canonical_key) AS canonical_key,
@@ -264,14 +270,14 @@ project_target_versions AS (
            array_agg(DISTINCT t.campaign_id ORDER BY t.campaign_id) AS campaigns,
            array_agg(DISTINCT t.project_target_version ORDER BY t.project_target_version)
                AS run_versions,
-           min(t.created_at) AS first_seen
+           min(t.created_at) AS first_seen,
+           %(q)s::text IS NULL OR t.value ILIKE %(q)s OR bool_or(t.raw_value ILIKE %(q)s)
+               AS matches_query
       FROM scoped_targets t
      WHERE %(asset_ids)s::uuid[] IS NULL AND %(root)s::uuid IS NULL
        AND %(group_key)s::text IS NULL AND %(statuses)s::text[] IS NULL
        AND %(severity)s::text[] IS NULL AND %(kev)s::boolean IS NULL
      GROUP BY t.target_key, t.kind, t.value
-    HAVING %(q)s::text IS NULL OR t.value ILIKE %(q)s
-        OR bool_or(t.raw_value ILIKE %(q)s)
 ), node_rows AS (
     SELECT 'asset:' || a.asset_id AS id, a.kind, a.canonical_key AS sort_key, jsonb_strip_nulls(
         jsonb_build_object('type', 'asset', 'kind', a.kind, 'asset_id', a.asset_id,
@@ -289,6 +295,22 @@ project_target_versions AS (
              'campaign_ids', t.campaigns, 'first_seen', t.first_seen,
              'project_target_versions', coalesce(v.versions, t.run_versions)))
       FROM merged_targets t LEFT JOIN project_target_versions v USING (kind, value)
+     WHERE t.matches_query OR (%(project_only)s AND v.matches_query)
+    UNION ALL
+    SELECT 'target:' || encode(sha256(convert_to(
+               jsonb_build_array(%(project)s::uuid, v.kind, v.value)::text, 'UTF8'
+           )), 'hex'), 'target', v.value,
+           jsonb_strip_nulls(jsonb_build_object(
+             'type','target', 'kind','target', 'label', v.label,
+             'canonical_key', v.canonical_key, 'target_kind', v.kind,
+             'campaign_ids', '[]'::jsonb, 'first_seen', v.first_seen,
+             'project_target_versions', v.versions))
+      FROM project_target_versions v
+     WHERE %(project_only)s AND v.matches_query
+       AND %(asset_ids)s::uuid[] IS NULL AND %(root)s::uuid IS NULL
+       AND %(group_key)s::text IS NULL AND %(statuses)s::text[] IS NULL
+       AND %(severity)s::text[] IS NULL AND %(kev)s::boolean IS NULL
+       AND NOT EXISTS (SELECT 1 FROM merged_targets t WHERE t.kind = v.kind AND t.value = v.value)
     UNION ALL
     SELECT 'cve-cluster:' || a.asset_id, 'cve_cluster', a.canonical_key,
            jsonb_build_object('type','cve_cluster', 'kind','cve_cluster',
@@ -501,6 +523,7 @@ def get_graph_view(
     campaigns = [row["campaign_id"] for row in rows if row["visible_at"] <= at]
     filters: dict[str, Any] = {
         "campaigns": campaigns,
+        "project_only": campaign_id is None,
         "host": group_by == "host",
         "kinds": sorted(set(node_kinds)) if node_kinds else None,
         "types": sorted(set(edge_types)) if edge_types else None,
@@ -509,9 +532,6 @@ def get_graph_view(
         "kev": kev,
         "q": _search_pattern(q),
     }
-    scope = hashlib.sha256(
-        json.dumps([project, as_of, filters], sort_keys=True).encode()
-    ).hexdigest()
     body: dict[str, Any] = {
         "project_id": project,
         "campaign_ids": campaigns,
@@ -531,6 +551,28 @@ def get_graph_view(
     try:
         with db.transaction():
             db.execute("SET LOCAL statement_timeout = '3000ms'")
+            target_versions = db.execute(
+                "SELECT version, created_at, targets FROM project_target_version"
+                " WHERE project_id = %s AND created_at <= %s ORDER BY version",
+                (project, at),
+            ).fetchall()
+            saved_targets = [
+                {
+                    "kind": target.kind,
+                    "raw_value": target.raw_value,
+                    "canonical_key": target.canonical_key,
+                    "version": row["version"],
+                    "created_at": iso_z(row["created_at"]),
+                }
+                for row in target_versions
+                for target in seed_targets(row["targets"])
+            ]
+            scope = hashlib.sha256(
+                json.dumps(
+                    [project, as_of, filters, [row["version"] for row in target_versions]],
+                    sort_keys=True,
+                ).encode()
+            ).hexdigest()
             revision_row = db.execute(
                 "SELECT coalesce(max(revision), 0) AS revision FROM graph_revision"
                 " WHERE campaign_id = ANY(%s::uuid[]) AND created_at <= %s",
@@ -545,6 +587,7 @@ def get_graph_view(
                 {
                     **filters,
                     "project": project,
+                    "saved_targets": Jsonb(saved_targets),
                     "asset_ids": None,
                     "group_key": None,
                     "root": None,

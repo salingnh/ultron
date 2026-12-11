@@ -246,7 +246,6 @@ def _insert_project_targets(
     targets: Mapping[str, Any],
     actor: Mapping[str, Any],
 ) -> None:
-    seeds = seed_targets(targets)
     connection.execute(
         """
         INSERT INTO aegis.project_target_version
@@ -255,15 +254,6 @@ def _insert_project_targets(
         """,
         (project_id, version, Jsonb(dict(targets)), _canonical_hash(targets), Jsonb(dict(actor))),
     )
-    for seed in seeds:
-        connection.execute(
-            """
-            INSERT INTO aegis.project_target
-              (target_id, project_id, version, kind, raw_value, canonical_key)
-            VALUES (%s, %s, %s, %s, %s, %s)
-            """,
-            (new_id(), project_id, version, seed.kind, seed.raw_value, seed.canonical_key),
-        )
 
 
 def _insert_project_policy(
