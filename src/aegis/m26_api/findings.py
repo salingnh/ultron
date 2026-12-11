@@ -123,6 +123,10 @@ LIST_QUERY = (
     "       (SELECT array_agg(DISTINCT fs.provider) FROM finding_source fs"
     "         WHERE fs.finding_id = f.finding_id) AS providers"
     "  FROM finding f JOIN asset a ON a.asset_id = f.asset_id"
+    " CROSS JOIN LATERAL (SELECT EXISTS ("
+    "         SELECT 1 FROM vulnerability_current vc"
+    "          WHERE vc.source = 'kev' AND NOT vc.withdrawn"
+    "            AND vc.vulnerability_id = ANY(f.vulnerability_ids)) AS has_kev) k"
     " WHERE ((%s::uuid IS NULL AND %s::uuid IS NULL) OR EXISTS ("
     "         SELECT 1 FROM asset_campaign ac JOIN campaign c USING (campaign_id)"
     "          WHERE ac.asset_id = f.asset_id"
@@ -130,13 +134,11 @@ LIST_QUERY = (
     "            AND (%s::uuid IS NULL OR c.project_id = %s::uuid)))"
     "   AND (%s::uuid IS NULL OR f.asset_id = %s::uuid)"
     "   AND (%s::text[] IS NULL OR f.status = ANY(%s::text[]))"
-    "   AND (%s::text[] IS NULL OR f.severity = ANY(%s::text[]))"
+    "   AND (%s::text[] IS NULL OR f.severity = ANY(%s::text[])"
+    "        OR (%s::boolean AND k.has_kev))"
     "   AND (%s::text IS NULL OR f.category = %s::text)"
     "   AND (%s::text IS NULL OR %s::text = ANY(f.vulnerability_ids))"
-    "   AND (%s::boolean = FALSE OR EXISTS ("
-    "         SELECT 1 FROM vulnerability_current vc"
-    "          WHERE vc.source = 'kev' AND NOT vc.withdrawn"
-    "            AND vc.vulnerability_id = ANY(f.vulnerability_ids)))"
+    "   AND (NOT %s::boolean OR k.has_kev)"
     "   AND (%s::timestamptz IS NULL OR f.last_seen >= %s::timestamptz)"
     "   AND (%s::timestamptz IS NULL"
     "        OR (f.last_seen, f.finding_id) < (%s::timestamptz, %s::uuid))"
@@ -367,7 +369,17 @@ def list_findings(
     project_id: Annotated[str | None, Query()] = None,
     asset_id: Annotated[str | None, Query()] = None,
     status: Annotated[list[str] | None, Query()] = None,
-    severity_: Annotated[list[str] | None, Query(alias="severity")] = None,
+    severity_: Annotated[
+        list[str] | None,
+        Query(
+            alias="severity",
+            description=(
+                "Without an explicit severity filter, a project reporting floor applies to "
+                "project and campaign listings. Findings with a current KEV entry bypass "
+                "that floor. An explicit severity filter applies to all findings."
+            ),
+        ),
+    ] = None,
     category: Annotated[str | None, Query()] = None,
     vulnerability_id: Annotated[str | None, Query()] = None,
     kev: Annotated[bool, Query()] = False,
@@ -404,6 +416,7 @@ def list_findings(
         unknown = [value for value in severities if value not in allowed]
         if unknown:
             raise _bad_request(f"unknown severity {unknown[0]}", "/severity")
+    use_reporting_floor = False
     if severities is None and (project_id is not None or campaign_id is not None):
         settings = db.execute(
             "SELECT severity_min_report FROM project WHERE project_id = coalesce("
@@ -413,6 +426,7 @@ def list_findings(
         if settings is not None and settings["severity_min_report"] is not None:
             floor = SEVERITY_ORDER.index(settings["severity_min_report"])
             severities = list(SEVERITY_ORDER[: floor + 1])
+            use_reporting_floor = True
     after_seen: datetime | None = None
     after_id: str | None = None
     if cursor:
@@ -432,6 +446,7 @@ def list_findings(
             statuses,
             severities,
             severities,
+            use_reporting_floor,
             category,
             category,
             vulnerability_id,

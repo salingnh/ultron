@@ -206,7 +206,7 @@ class Project(BaseModel):
     closed_at: ids_v2_schema.Timestamp | None = None
     severity_min_report: severity_assessment_v2_schema.Severity | None = Field(
         None,
-        description="Minimum severity for the default project triage list. Null shows all severities.",
+        description="Minimum severity for default project triage and current finding statistics. Null shows all severities. Findings with a current KEV entry bypass the floor.",
     )
     ai_confirm_min_confidence: confloat(ge=0.0, le=1.0) | None = Field(
         None,

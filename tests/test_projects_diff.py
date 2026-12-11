@@ -763,9 +763,7 @@ def test_project_stats_uses_completed_run_evidence(dsn: str, client: TestClient)
 
 
 @requires_postgres
-def test_project_stats_applies_each_project_floor_to_open_findings(
-    dsn: str, client: TestClient
-) -> None:
+def test_project_stats_applies_project_floors_with_kev_bypass(dsn: str, client: TestClient) -> None:
     domain = "stats-floor.lab.aegis.test"
 
     def create_project(tag: str) -> dict[str, Any]:
@@ -789,17 +787,19 @@ def test_project_stats_applies_each_project_floor_to_open_findings(
 
     with psycopg.connect(dsn) as conn:
         job_id, evidence_id = _seed_job(conn, campaign_id)
+        ordinary_cve = "CVE-2024-12345"
         fixtures = (
-            ("VERIFIED", "HIGH", ()),
-            ("VERIFIED", "LOW", ()),
-            ("CORROBORATED", "MEDIUM", ()),
-            ("CONFIRMED", "HIGH", ("ai", "operator")),
-            ("CONFIRMED", "MEDIUM", ("ai",)),
-            ("CONFIRMED", "UNRATED", ("ai",)),
-            ("FALSE_POSITIVE", "HIGH", ("operator",)),
+            ("VERIFIED", "HIGH", KEV_ADDED_CVE, ()),
+            ("VERIFIED", "LOW", ordinary_cve, ()),
+            ("VERIFIED", "LOW", "CVE-2021-41773", ()),
+            ("CORROBORATED", "MEDIUM", KEV_ADDED_CVE, ()),
+            ("CONFIRMED", "HIGH", KEV_ADDED_CVE, ("ai", "operator")),
+            ("CONFIRMED", "MEDIUM", KEV_ADDED_CVE, ("ai",)),
+            ("CONFIRMED", "UNRATED", KEV_ADDED_CVE, ("ai",)),
+            ("FALSE_POSITIVE", "HIGH", KEV_ADDED_CVE, ("operator",)),
+            ("CANDIDATE", "UNRATED", ordinary_cve, ()),
         )
-        for number, (status, severity, confirmations) in enumerate(fixtures):
-            cve = KEV_ADDED_CVE if number != 1 else "CVE-2024-12345"
+        for number, (status, severity, cve, confirmations) in enumerate(fixtures):
             finding_id = _seed_finding(
                 conn,
                 f"rule.floor-{number}",
@@ -857,6 +857,20 @@ def test_project_stats_applies_each_project_floor_to_open_findings(
             "critical": 0,
             "high": 2,
             "medium": 2,
+            "low": 2,
+            "info": 0,
+            "unrated": 2,
+        },
+        "confirmed_findings": {"operator": 1, "ai": 2},
+        "confirmed_cves": 3,
+        "corroborated_cves": 1,
+        "kev_open": 6,
+    }
+    high_counts = {
+        "findings_open_by_severity": {
+            "critical": 0,
+            "high": 2,
+            "medium": 2,
             "low": 1,
             "info": 0,
             "unrated": 1,
@@ -864,21 +878,7 @@ def test_project_stats_applies_each_project_floor_to_open_findings(
         "confirmed_findings": {"operator": 1, "ai": 2},
         "confirmed_cves": 2,
         "corroborated_cves": 1,
-        "kev_open": 5,
-    }
-    high_counts = {
-        "findings_open_by_severity": {
-            "critical": 0,
-            "high": 2,
-            "medium": 0,
-            "low": 0,
-            "info": 0,
-            "unrated": 0,
-        },
-        "confirmed_findings": {"operator": 1, "ai": 0},
-        "confirmed_cves": 1,
-        "corroborated_cves": 0,
-        "kev_open": 2,
+        "kev_open": 6,
     }
 
     for floor, expected in (("HIGH", high_counts), ("UNRATED", all_counts), (None, all_counts)):
