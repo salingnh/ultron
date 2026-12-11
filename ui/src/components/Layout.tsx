@@ -2,17 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import {
   Shield,
-  Layers,
-  GitBranch,
-  Network,
   Wrench,
   Sun,
   Moon,
   Radio,
   Key,
-  Activity,
   ShieldAlert,
   FolderKanban,
+  Radar,
 } from 'lucide-react';
 import { apiClient, getOperatorToken } from '../api/client';
 import { TokenConfigModal } from './TokenConfigModal';
@@ -85,46 +82,25 @@ export const Layout: React.FC = () => {
             <span>Dự án</span>
           </NavLink>
           <NavLink
-            to="/campaigns"
-            className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-          >
-            <Layers size={16} />
-            <span>Chiến dịch</span>
-          </NavLink>
-          <NavLink
-            to="/jobs"
-            className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-          >
-            <GitBranch size={16} />
-            <span>Kế hoạch & Luồng Job</span>
-          </NavLink>
-          <NavLink
-            to="/activity"
-            className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-          >
-            <Activity size={16} />
-            <span>Hoạt động Agent</span>
-          </NavLink>
-          <NavLink
-            to="/graph"
-            className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
-          >
-            <Network size={16} />
-            <span>Đồ thị Tài sản</span>
-          </NavLink>
-          <NavLink
-            to="/findings"
+            to="/triage"
             className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
           >
             <ShieldAlert size={16} />
-            <span>Findings</span>
+            <span>Hàng đợi xác nhận</span>
           </NavLink>
           <NavLink
             to="/tools"
             className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
           >
             <Wrench size={16} />
-            <span>Danh mục Công cụ</span>
+            <span>Công cụ</span>
+          </NavLink>
+          <NavLink
+            to="/intel"
+            className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+          >
+            <Radar size={16} />
+            <span>Tình báo CVE</span>
           </NavLink>
         </nav>
 

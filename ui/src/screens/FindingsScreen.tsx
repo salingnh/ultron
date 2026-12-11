@@ -12,9 +12,7 @@ import {
 } from 'lucide-react';
 import { ApiError, apiClient, toUiError } from '../api/client';
 import { createCoalescedRefresh } from '../api/sse';
-import { useCampaignStatusPoll } from '../hooks/useCampaignStatusPoll';
 import type {
-  Campaign,
   Finding,
   FindingHistoryResponse,
   FindingSeverity,
@@ -34,19 +32,39 @@ import {
   FINDING_SEVERITY_OPTIONS,
   FINDING_STATUS_META,
   FINDING_STATUS_OPTIONS,
+  PENDING_FINDING_STATUSES,
 } from '../utils/findings';
 
 const PAGE_LIMIT = 20;
 const FINDINGS_SSE_TYPES = ['finding.changed.v2', 'job.completed.v2'];
 
-export const FindingsScreen: React.FC = () => {
-  const { findingId: routeFindingId } = useParams<{ findingId?: string }>();
+const SCOPE_COPY = {
+  triage: {
+    title: 'Hàng đợi xác nhận',
+    description: 'Finding của mọi dự án đang chờ người quyết định: báo nhầm hoặc chấp nhận rủi ro.',
+    empty: 'Không có finding nào chờ quyết định',
+  },
+  project: {
+    title: 'Findings của dự án',
+    description: 'Finding của mọi lượt chạy: mức nghiêm trọng, nguồn, bằng chứng SHA-256 và lịch sử trạng thái.',
+    empty: 'Chưa có finding nào được ghi nhận',
+  },
+  campaign: {
+    title: 'Kết quả & xác nhận',
+    description:
+      'Finding của lượt chạy này: đánh giá của AI, bằng chứng xác minh, lịch sử và quyết định của người vận hành.',
+    empty: 'Chưa có finding nào được ghi nhận',
+  },
+} as const;
+
+export const FindingsScreen: React.FC<{ scope: keyof typeof SCOPE_COPY }> = ({ scope }) => {
+  const { pid, cid } = useParams<{ pid?: string; cid?: string }>();
+  const campaignId = scope === 'campaign' ? cid : undefined;
+  const projectId = scope === 'project' ? pid : undefined;
+  const copy = SCOPE_COPY[scope];
+  const statusOptions = scope === 'triage' ? PENDING_FINDING_STATUSES : FINDING_STATUS_OPTIONS;
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [campaignList, setCampaignList] = useState<Campaign[]>([]);
-  const [campaignFilter, setCampaignFilter] = useState<string>(
-    () => searchParams.get('campaign_id') || 'ALL'
-  );
   const [statusFilter, setStatusFilter] = useState<string>(
     () => searchParams.get('status') || 'ALL'
   );
@@ -65,7 +83,7 @@ export const FindingsScreen: React.FC = () => {
 
   const [selectedFinding, setSelectedFinding] = useState<Finding | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(
-    () => routeFindingId || searchParams.get('finding_id') || null
+    () => searchParams.get('finding_id')
   );
 
   const [history, setHistory] = useState<FindingHistoryResponse | null>(null);
@@ -94,44 +112,29 @@ export const FindingsScreen: React.FC = () => {
     };
   }, []);
 
+  const urlFindingId = searchParams.get('finding_id');
   useEffect(() => {
-    if (routeFindingId) {
-      setSelectedId(routeFindingId);
-    }
-  }, [routeFindingId]);
-
-  const loadCampaigns = useCallback(() => {
-    apiClient
-      .listCampaigns()
-      .then((res) => {
-        if (mountedRef.current) setCampaignList(res.items);
-      })
-      .catch(() => {
-        // Optional dropdown filter options
-      });
-  }, []);
-
-  useEffect(() => {
-    loadCampaigns();
-  }, [loadCampaigns]);
+    setSelectedId(urlFindingId);
+  }, [urlFindingId]);
 
   const buildQueryParams = useCallback(
     (cursor?: string): ListFindingsParams => {
       const params: ListFindingsParams = { limit: PAGE_LIMIT };
-      if (campaignFilter !== 'ALL') params.campaign_id = campaignFilter;
+      if (campaignId) params.campaign_id = campaignId;
+      if (projectId) params.project_id = projectId;
       if (statusFilter !== 'ALL') params.status = [statusFilter as FindingStatus];
+      else if (scope === 'triage') params.status = [...PENDING_FINDING_STATUSES];
       if (severityFilter !== 'ALL') params.severity = [severityFilter as FindingSeverity];
       if (vulnQuery.trim()) params.vulnerability_id = vulnQuery.trim();
       if (kevOnly) params.kev = true;
       if (cursor) params.cursor = cursor;
       return params;
     },
-    [campaignFilter, statusFilter, severityFilter, vulnQuery, kevOnly]
+    [scope, campaignId, projectId, statusFilter, severityFilter, vulnQuery, kevOnly]
   );
 
   const syncUrlParams = useCallback(
     (next: {
-      campaign?: string;
       status?: string;
       severity?: string;
       q?: string;
@@ -139,21 +142,19 @@ export const FindingsScreen: React.FC = () => {
       findingId?: string | null;
     }) => {
       const sp = new URLSearchParams();
-      const c = next.campaign ?? campaignFilter;
       const st = next.status ?? statusFilter;
       const sv = next.severity ?? severityFilter;
       const q = next.q ?? vulnQuery;
       const kv = next.kev ?? kevOnly;
       const fid = next.findingId === undefined ? selectedId : next.findingId;
-      if (c && c !== 'ALL') sp.set('campaign_id', c);
       if (st && st !== 'ALL') sp.set('status', st);
       if (sv && sv !== 'ALL') sp.set('severity', sv);
       if (q.trim()) sp.set('q', q.trim());
       if (kv) sp.set('kev', 'true');
-      if (fid && !routeFindingId) sp.set('finding_id', fid);
+      if (fid) sp.set('finding_id', fid);
       setSearchParams(sp, { replace: true });
     },
-    [campaignFilter, statusFilter, severityFilter, vulnQuery, kevOnly, selectedId, routeFindingId, setSearchParams]
+    [statusFilter, severityFilter, vulnQuery, kevOnly, selectedId, setSearchParams]
   );
 
   const loadFindings = useCallback(
@@ -186,14 +187,13 @@ export const FindingsScreen: React.FC = () => {
 
   useEffect(() => {
     const handleTokenChanged = () => {
-      loadCampaigns();
       void loadFindings(true);
     };
     window.addEventListener('ultron-token-changed', handleTokenChanged);
     return () => {
       window.removeEventListener('ultron-token-changed', handleTokenChanged);
     };
-  }, [loadCampaigns, loadFindings]);
+  }, [loadFindings]);
 
   const loadMore = async () => {
     if (!nextCursor || loadingMore) return;
@@ -322,10 +322,6 @@ export const FindingsScreen: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
 
-  useCampaignStatusPoll(campaignList, loadCampaigns);
-
-  const loadCampaignsRef = useRef(loadCampaigns);
-  loadCampaignsRef.current = loadCampaigns;
   const loadFindingsRef = useRef(loadFindings);
   loadFindingsRef.current = loadFindings;
   const loadDetailRef = useRef(loadFindingDetailAndHistory);
@@ -333,16 +329,12 @@ export const FindingsScreen: React.FC = () => {
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
 
-  // Live SSE updates when a campaign is selected (refetch on reconnect as well)
+  // Live SSE updates on a campaign's results (refetch on reconnect as well)
   useEffect(() => {
-    if (campaignFilter === 'ALL') {
-      setSseConnected(false);
-      return;
-    }
+    if (!campaignId) return;
 
     let hadDisconnect = false;
     const refresher = createCoalescedRefresh(() => {
-      loadCampaignsRef.current();
       void loadFindingsRef.current(false);
       if (selectedIdRef.current) {
         void loadDetailRef.current(selectedIdRef.current);
@@ -350,7 +342,7 @@ export const FindingsScreen: React.FC = () => {
     }, 250);
 
     const sub = apiClient.subscribeCampaignEvents({
-      campaignId: campaignFilter,
+      campaignId,
       types: FINDINGS_SSE_TYPES,
       onEvent: (event) => {
         setLastLiveEvent({
@@ -375,7 +367,7 @@ export const FindingsScreen: React.FC = () => {
       refresher.cancel();
       sub.close();
     };
-  }, [campaignFilter]);
+  }, [campaignId]);
 
   const handleSelectFinding = (finding: Finding) => {
     setSelectedId(finding.finding_id);
@@ -398,20 +390,17 @@ export const FindingsScreen: React.FC = () => {
   };
 
   const hasActiveFilters =
-    campaignFilter !== 'ALL' ||
     statusFilter !== 'ALL' ||
     severityFilter !== 'ALL' ||
     vulnQuery.trim().length > 0 ||
     kevOnly;
 
   const resetFilters = () => {
-    setCampaignFilter('ALL');
     setStatusFilter('ALL');
     setSeverityFilter('ALL');
     setVulnQuery('');
     setKevOnly(false);
     syncUrlParams({
-      campaign: 'ALL',
       status: 'ALL',
       severity: 'ALL',
       q: '',
@@ -431,16 +420,16 @@ export const FindingsScreen: React.FC = () => {
     <div>
       <div className="filter-bar">
         <div>
-          <h1 style={{ fontSize: 'var(--text-xl)', fontWeight: 700, color: 'var(--ink)' }}>
-            Quản lý Findings &amp; Bằng chứng
-          </h1>
-          <p style={{ fontSize: 'var(--text-sm)', color: 'var(--muted)', marginTop: 2 }}>
-            Danh sách finding đã tổng hợp, đánh giá mức nghiêm trọng, nguồn cung cấp, bằng chứng SHA-256 và lịch sử trạng thái.
-          </p>
+          {scope === 'triage' ? (
+            <h1 style={{ fontSize: 'var(--text-xl)', fontWeight: 700, color: 'var(--ink)' }}>{copy.title}</h1>
+          ) : (
+            <h2 style={{ fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--ink)' }}>{copy.title}</h2>
+          )}
+          <p style={{ fontSize: 'var(--text-sm)', color: 'var(--muted)', marginTop: 2 }}>{copy.description}</p>
         </div>
 
         <div className="filter-group">
-          {campaignFilter !== 'ALL' && (
+          {campaignId && (
             <span
               className={`status-chip ${sseConnected ? 'success' : 'neutral'}`}
               title={
@@ -485,25 +474,6 @@ export const FindingsScreen: React.FC = () => {
 
           <select
             className="input-search"
-            style={{ minWidth: 180 }}
-            value={campaignFilter}
-            onChange={(e) => {
-              const val = e.target.value;
-              setCampaignFilter(val);
-              syncUrlParams({ campaign: val });
-            }}
-            aria-label="Lọc theo chiến dịch"
-          >
-            <option value="ALL">Tất cả chiến dịch</option>
-            {campaignList.map((c) => (
-              <option key={c.campaign_id} value={c.campaign_id}>
-                {c.name} ({c.status})
-              </option>
-            ))}
-          </select>
-
-          <select
-            className="input-search"
             style={{ minWidth: 165 }}
             value={statusFilter}
             onChange={(e) => {
@@ -513,8 +483,8 @@ export const FindingsScreen: React.FC = () => {
             }}
             aria-label="Lọc theo trạng thái finding"
           >
-            <option value="ALL">Tất cả trạng thái</option>
-            {FINDING_STATUS_OPTIONS.map((st) => (
+            <option value="ALL">{scope === 'triage' ? 'Tất cả đang chờ' : 'Tất cả trạng thái'}</option>
+            {statusOptions.map((st) => (
               <option key={st} value={st}>
                 {FINDING_STATUS_META[st].label}
               </option>
@@ -654,7 +624,7 @@ export const FindingsScreen: React.FC = () => {
         <div className="state-box">
           <FileCheck2 size={32} style={{ color: 'var(--muted)' }} />
           <div className="state-title">
-            {hasActiveFilters ? 'Không tìm thấy finding khớp bộ lọc' : 'Chưa có finding nào được ghi nhận'}
+            {hasActiveFilters ? 'Không tìm thấy finding khớp bộ lọc' : copy.empty}
           </div>
           <div className="state-desc">
             {hasActiveFilters
@@ -829,7 +799,7 @@ export const FindingsScreen: React.FC = () => {
               verificationRuns={verificationRuns}
               verificationRunsLoading={verificationRunsLoading}
               verificationRunsError={verificationRunsError}
-              campaignId={campaignFilter !== 'ALL' ? campaignFilter : undefined}
+              projectId={pid}
               onRetryHistory={() => void loadFindingDetailAndHistory(selectedFinding.finding_id)}
               onRefreshFinding={() => void loadFindingDetailAndHistory(selectedFinding.finding_id)}
               onTransitionSuccess={handleTransitionSuccess}

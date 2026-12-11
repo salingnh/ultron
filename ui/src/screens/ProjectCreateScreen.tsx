@@ -14,6 +14,7 @@ import {
   validateProjectForm,
   type CampaignFormValues,
 } from '../utils/campaignValidation';
+import { projectPath } from '../utils/routes';
 
 const INITIAL_VALUES: CampaignFormValues = {
   ...SAFE_LAB_POLICY_DEFAULTS,
@@ -109,7 +110,7 @@ export const ProjectCreateScreen: React.FC = () => {
       setServerErrors({});
       const created = await apiClient.createProject(payload, { idempotencyKey });
       setPendingInternetPayload(null);
-      navigate(`/projects/${created.project_id}`);
+      navigate(projectPath(created.project_id));
     } catch (err: unknown) {
       setPendingInternetPayload(null);
       setTopError(toUiError(err, '/projects'));
