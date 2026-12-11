@@ -8,6 +8,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from psycopg.rows import dict_row
 
+from aegis.m02_orchestrator import db
+from aegis.m02_orchestrator.scheduler import PostgresScheduler
 from tests.db_support import (
     connect,
     migrated_database,
@@ -206,11 +208,11 @@ def test_cancel_intent_terminalises_queued_jobs_and_marks_running_ones() -> None
         with service(dsn) as jobs:
             queued = accept_job(jobs, campaign, priority=10)
             running = accept_job(jobs, campaign, priority=90)
-        with scheduler_for(dsn) as scheduler:
-            # max_parallel_jobs=1: only the higher-priority job is claimed; the other stays QUEUED.
-            assert scheduler.dispatch(campaign.campaign_id).claimed == (running,)
-            run_job(dsn, running)
-            outcome = scheduler.cancel_jobs(campaign.campaign_id, "operator cancel")
+        scheduler = PostgresScheduler(lambda: db.connect(dsn))
+        # max_parallel_jobs=1: only the higher-priority job is claimed; the other stays QUEUED.
+        assert scheduler.dispatch(campaign.campaign_id).claimed == (running,)
+        run_job(dsn, running)
+        outcome = scheduler.cancel_jobs(campaign.campaign_id, "operator cancel")
         assert running in outcome.cancel_requested_job_ids
         assert _status(dsn, running) == "RUNNING"
         assert queued in outcome.canceled_job_ids

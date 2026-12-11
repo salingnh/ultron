@@ -365,14 +365,15 @@ class PostgresScheduler:
                  ORDER BY created_at, job_id
                    FOR UPDATE
                 """,
-                (campaign_id, list(TERMINAL_STATUSES)),
+                (campaign_id, list(JOB_TERMINAL_STATUSES)),
             )
             for row in rows:
                 job_id = str(row["job_id"])
-                outcome = conn.execute(
-                    "SELECT aegis.request_job_cancel(%s, %s, %s)",
+                outcome = _row(
+                    conn,
+                    "SELECT aegis.request_job_cancel(%s, %s, %s) AS outcome",
                     (job_id, Jsonb(dict(MODULE_ACTOR)), reason),
-                ).fetchone()
+                )
                 if str(row["status"]) == "QUEUED":
                     # There is no runner to stop: record the intent, then the one terminal CAS.
                     # A terminal job cannot carry a wait reason (0014 constraint), and the
@@ -385,7 +386,7 @@ class PostgresScheduler:
                         (job_id, row["generation"], row["attempt"]),
                     )
                     canceled.append(job_id)
-                elif outcome is not None and str(outcome[0]) == "requested":
+                elif outcome is not None and outcome["outcome"] == "requested":
                     requested.append(job_id)
         return CancelOutcome(
             canceled_job_ids=tuple(canceled), cancel_requested_job_ids=tuple(requested)
