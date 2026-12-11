@@ -671,6 +671,33 @@ def test_a_projector_run_reports_its_counters(database: tuple[str, list[str]]) -
         assert stats.error is None
 
 
+def test_rebuild_with_a_live_lease_leaves_the_graph_untouched(
+    database: tuple[str, list[str]],
+    tmp_path: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from aegis.m23_graph import cli
+
+    dsn, jobs = database
+    monkeypatch.setenv("AEGIS_PG_DSN", dsn)
+    graph_uri, graph_password = graph_support.ensure_test_graph()
+    monkeypatch.setenv("AEGIS_NEO4J_URI", graph_uri)
+    monkeypatch.setenv("AEGIS_NEO4J_PASSWORD", graph_password)
+    with graph_driver() as driver:
+        ingest(dsn, jobs[0], assets=[domain("dns:rebuild-busy.test")])
+        with Projector(
+            dsn, driver, ProjectorConfig(consumer="m23-projector#g1", holder="live-projector")
+        ) as active:
+            active.run(drain_rounds=2, timeout=10)
+            before = graph.snapshot(driver)
+            assert before["nodes"]
+            snapshot_out = tmp_path / "graph.json"
+            with pytest.raises(ProjectorBusy, match="held by another live lease"):
+                cli.main(["rebuild", "--snapshot-out", str(snapshot_out)])
+            assert graph.snapshot(driver) == before
+            assert not snapshot_out.exists()
+
+
 def test_the_rebuild_command_replays_under_a_new_generation(
     database: tuple[str, list[str]],
     tmp_path: Any,
