@@ -477,7 +477,7 @@ export default function GraphExplorer() {
             {([...new Set(data.nodes.map((item) => item.kind))]).map((kind) => <span key={kind} data-kind={kind}>{(kinds[kind] ?? kind)}</span>)}
             {data.next_cursor && <button className="btn btn-sm" type="button" disabled={more} onClick={loadPage}>Tải trang tiếp</button>}
           </div>}
-          {limits && <small className="graph-limits">Trang {limits.page_size} nút · Trần {limits.max_edges} cạnh · {limits.timeout_ms} ms</small>}
+          {limits && <small className="graph-limits">Mỗi trang {limits.page_size} nút · Trần {limits.max_nodes} nút, {limits.max_edges} cạnh · {limits.timeout_ms} ms</small>}
         </div>
         {view === 'graph' && <aside className={'graph-inspector' + (node || edge || host ? ' graph-sheet-open' : '')} aria-label="Chi tiết đồ thị">
           {host ? <>
