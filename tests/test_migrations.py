@@ -816,9 +816,7 @@ def test_0019_project_contract_bounds_and_enums_pinned() -> None:
 
 @requires_postgres
 def test_0020_projects_cutover_backfills_and_enforces_not_null() -> None:
-    """Upgrade check: 0020 groups legacy campaigns by target set and enforces NOT NULL."""
-    from tests.support_ingestion import CAMPAIGN_ID, seed_campaign
-
+    """Upgrade check: 0020 pre-checks loudly, groups 5 sets, closes all-cancelled, keeps index."""
     twenty = "0020_projects_cutover.sql"
     with throwaway_database() as dsn, psycopg.connect(dsn, autocommit=True) as connection:
         connection.execute("SET search_path = aegis, public")
@@ -827,94 +825,205 @@ def test_0020_projects_cutover_backfills_and_enforces_not_null() -> None:
         assert before and before[-1].path.name == "0019_projects.sql"
         apply_migrations(connection, before)
 
-        seed_campaign(connection)
-        # Seed a second campaign sharing the same target set, and one with a different target set.
-        c2 = "01900000-0000-7000-8000-0000000c0002"
-        s2 = "01900000-0000-7000-8000-0000000b0002"
-        c3 = "01900000-0000-7000-8000-0000000c0003"
-        s3 = "01900000-0000-7000-8000-0000000b0003"
         actor = Jsonb({"kind": "operator", "id": "op-1"})
-        policy_doc = connection.execute(
-            "SELECT policy, policy_hash FROM policy_snapshot WHERE campaign_id = %s",
-            (CAMPAIGN_ID,),
-        ).fetchone()
-        assert policy_doc is not None
-        for cid, sid, pv, cname, same_as_first in (
-            (c2, s2, "roe-2", "Legacy 2", True),
-            (c3, s3, "roe-3", "Legacy 3", False),
-        ):
+        lab_policy = Jsonb(
+            {"network_profile": "lab", "max_parallel_jobs": 2, "max_duration_hours": 2}
+        )
+        inet_policy = Jsonb(
+            {
+                "network_profile": "internet",
+                "max_parallel_jobs": 2,
+                "max_duration_hours": 2,
+                "rate_limits": {
+                    "requests_per_second_per_host": 2,
+                    "max_concurrent_connections_per_host": 2,
+                },
+                "authorization": {
+                    "owner": "owner",
+                    "reference": "ticket #297",
+                    "date": "2026-12-01",
+                    "authorized_suffixes": ["example.com"],
+                },
+            }
+        )
+
+        def _insert_legacy(
+            idx: int,
+            *,
+            status: str,
+            domains: list[str],
+            policy: Jsonb = lab_policy,
+            ended: bool = True,
+        ) -> tuple[str, str]:
+            cid = f"01900000-0000-7000-8000-0000000c00{idx:02x}"
+            sid = f"01900000-0000-7000-8000-0000000b00{idx:02x}"
+            pv = f"roe-{idx}"
             with connection.transaction():
                 connection.execute(
                     "INSERT INTO campaign"
                     " (campaign_id, name, objective, status, current_policy_version,"
-                    "  scope_id, created_by)"
-                    " VALUES (%s, %s, 'Verify', 'COMPLETED', %s, %s, %s)",
-                    (cid, cname, pv, sid, actor),
+                    "  scope_id, created_by, ended_at)"
+                    " VALUES (%s, %s, 'Verify', %s, %s, %s, %s,"
+                    " CASE WHEN %s THEN now() ELSE NULL END)",
+                    (cid, f"Legacy {idx}", status, pv, sid, actor, ended),
                 )
                 connection.execute(
                     "INSERT INTO scope_snapshot (scope_id, campaign_id, targets)"
                     " VALUES (%s, %s, %s)",
-                    (
-                        sid,
-                        cid,
-                        Jsonb(
-                            {
-                                "domains": [
-                                    "example.com" if same_as_first else "other.lab.aegis.test"
-                                ]
-                            }
-                        ),
-                    ),
+                    (sid, cid, Jsonb({"domains": domains})),
                 )
                 connection.execute(
                     "INSERT INTO policy_snapshot"
                     " (policy_version, campaign_id, policy, policy_hash, created_by)"
                     " VALUES (%s, %s, %s, %s, %s)",
-                    (pv, cid, Jsonb(policy_doc[0]), policy_doc[1], actor),
+                    (pv, cid, policy, f"{idx:064x}", actor),
                 )
-                if same_as_first:
+                for dom in domains:
                     connection.execute(
                         "INSERT INTO campaign_target"
                         " (target_id, scope_id, kind, raw_value, canonical_key)"
-                        " SELECT gen_random_uuid(), %s, kind, raw_value, canonical_key"
-                        " FROM campaign_target"
-                        " WHERE scope_id = (SELECT scope_id FROM campaign WHERE campaign_id = %s)",
-                        (sid, CAMPAIGN_ID),
+                        " VALUES (gen_random_uuid(), %s, 'domain', %s, %s)",
+                        (sid, dom, f"dns:{dom}"),
                     )
-                else:
-                    connection.execute(
-                        "INSERT INTO campaign_target"
-                        " (target_id, scope_id, kind, raw_value, canonical_key)"
-                        " VALUES (gen_random_uuid(), %s, 'domain',"
-                        "  'other.lab.aegis.test', 'other.lab.aegis.test')",
-                        (sid,),
-                    )
+            return cid, sid
+
+        # Test 1: pre-check refusals on a throwaway DB (WAITING, >1 open, mixed network_profile).
+        _insert_legacy(1, status="RUNNING", domains=["a.test", "b.test"], ended=False)
+        c_dup_open, _ = _insert_legacy(
+            2, status="CREATED", domains=["b.test", "a.test"], ended=False
+        )
+        _insert_legacy(3, status="COMPLETED", domains=["p2.test"])
+        c_mixed, _ = _insert_legacy(4, status="COMPLETED", domains=["p2.test"], policy=inet_policy)
+        c_wait, _ = _insert_legacy(5, status="WAITING", domains=["wait.test"], ended=False)
 
         through_twenty = tuple(m for m in plan if m.path.name <= twenty)
+        twenty_sql = through_twenty[-1].path.read_text(encoding="utf-8")
+        with pytest.raises(psycopg.errors.RaiseException) as exc_info:
+            connection.execute(twenty_sql)
+        connection.rollback()
+        msg = str(exc_info.value)
+        assert c_wait in msg and "WAITING" in msg
+        assert c_dup_open in msg
+        assert c_mixed in msg and "mixed network_profile" in msg
+
+        # cols_only trigger must still be enabled after failure.
+        trig = connection.execute(
+            "SELECT tgenabled FROM pg_trigger"
+            " WHERE tgrelid = 'aegis.campaign'::regclass AND tgname = 'cols_only'"
+        ).fetchone()
+        assert trig is not None and trig[0] == "O"
+
+    # Test 2: clean 5-group demo-shaped cutover, CLOSED groups, index check, unchanged counts.
+    with throwaway_database() as dsn2, psycopg.connect(dsn2, autocommit=True) as connection:
+        connection.execute("SET search_path = aegis, public")
+        apply_migrations(connection, before)
+
+        def _insert_clean(
+            idx: int,
+            *,
+            status: str,
+            domains: list[str],
+            ended: bool = True,
+        ) -> tuple[str, str]:
+            cid = f"01900000-0000-7000-8000-0000000c10{idx:02x}"
+            sid = f"01900000-0000-7000-8000-0000000b10{idx:02x}"
+            pv = f"roe-{idx}"
+            with connection.transaction():
+                connection.execute(
+                    "INSERT INTO campaign"
+                    " (campaign_id, name, objective, status, current_policy_version,"
+                    "  scope_id, created_by, ended_at)"
+                    " VALUES (%s, %s, 'Verify', %s, %s, %s, %s,"
+                    " CASE WHEN %s THEN now() ELSE NULL END)",
+                    (cid, f"Clean {idx}", status, pv, sid, actor, ended),
+                )
+                connection.execute(
+                    "INSERT INTO scope_snapshot (scope_id, campaign_id, targets)"
+                    " VALUES (%s, %s, %s)",
+                    (sid, cid, Jsonb({"domains": domains})),
+                )
+                connection.execute(
+                    "INSERT INTO policy_snapshot"
+                    " (policy_version, campaign_id, policy, policy_hash, created_by)"
+                    " VALUES (%s, %s, %s, %s, %s)",
+                    (pv, cid, lab_policy, f"{idx:064x}", actor),
+                )
+                for dom in domains:
+                    connection.execute(
+                        "INSERT INTO campaign_target"
+                        " (target_id, scope_id, kind, raw_value, canonical_key)"
+                        " VALUES (gen_random_uuid(), %s, 'domain', %s, %s)",
+                        (sid, dom, f"dns:{dom}"),
+                    )
+            return cid, sid
+
+        c1, _ = _insert_clean(1, status="COMPLETED", domains=["a.test", "b.test"])
+        c2, _ = _insert_clean(2, status="RUNNING", domains=["b.test", "a.test"], ended=False)
+        _insert_clean(3, status="COMPLETED", domains=["p2.test"])
+        _insert_clean(4, status="FAILED", domains=["p3.test"])
+        c5, _ = _insert_clean(5, status="CANCELLED", domains=["p4.test"])
+        c6, _ = _insert_clean(6, status="CANCELLED", domains=["p5.test"])
+
+        count_before = connection.execute("SELECT count(*) FROM campaign").fetchone()
         applied = apply_migrations(connection, through_twenty)
         assert [version.rsplit("/", 1)[-1] for version in applied.applied] == [twenty]
+        count_after = connection.execute("SELECT count(*) FROM campaign").fetchone()
+        assert count_before == count_after
 
-        # CAMPAIGN_ID and c2 share the same canonical target, so 2 projects total.
         proj_count = connection.execute("SELECT count(*) FROM project").fetchone()
-        assert proj_count is not None and proj_count[0] == 2
+        assert proj_count is not None and proj_count[0] == 5
+
         p1 = connection.execute(
-            "SELECT project_id, project_target_version, trigger"
-            " FROM campaign WHERE campaign_id = %s",
-            (CAMPAIGN_ID,),
+            "SELECT p.project_id, p.status, c.project_target_version, c.trigger"
+            " FROM campaign c JOIN project p ON p.project_id = c.project_id"
+            " WHERE c.campaign_id = %s",
+            (c1,),
         ).fetchone()
-        p2 = connection.execute(
-            "SELECT project_id, project_target_version, trigger"
-            " FROM campaign WHERE campaign_id = %s",
+        p1_reordered = connection.execute(
+            "SELECT project_id FROM campaign WHERE campaign_id = %s",
             (c2,),
         ).fetchone()
-        p3 = connection.execute(
-            "SELECT project_id, project_target_version, trigger"
-            " FROM campaign WHERE campaign_id = %s",
-            (c3,),
-        ).fetchone()
-        assert p1 is not None and p2 is not None and p3 is not None
-        assert p1[0] == p2[0] and p1[0] != p3[0]
-        assert p1[1] == 1 and p1[2] == "manual"
+        assert p1 is not None and p1_reordered is not None
+        assert p1[0] == p1_reordered[0]
+        assert p1[1] == "ACTIVE" and p1[2] == 1 and p1[3] == "manual"
+
+        for cancelled_cid in (c5, c6):
+            closed_row = connection.execute(
+                "SELECT p.status, p.closed_at, p.closed_by, sc.to_status"
+                " FROM campaign c"
+                " JOIN project p ON p.project_id = c.project_id"
+                " JOIN project_status_change sc ON sc.project_id = p.project_id AND sc.seq = 2"
+                " WHERE c.campaign_id = %s",
+                (cancelled_cid,),
+            ).fetchone()
+            assert closed_row is not None
+            assert closed_row[0] == "CLOSED"
+            assert closed_row[1] is not None
+            assert closed_row[2] == {"kind": "module", "id": "M01"}
+            assert closed_row[3] == "CLOSED"
+
+        # Index check: CREATED on P1 (which already has RUNNING c2) is refused.
+        s_idx = "01900000-0000-7000-8000-0000000b0098"
+        c_idx = "01900000-0000-7000-8000-0000000c0098"
+        with pytest.raises(psycopg.errors.UniqueViolation), connection.transaction():
+            connection.execute(
+                "INSERT INTO scope_snapshot (scope_id, campaign_id, targets) VALUES (%s, %s, %s)",
+                (s_idx, c_idx, Jsonb({"domains": ["idx.test"]})),
+            )
+            connection.execute(
+                "INSERT INTO policy_snapshot"
+                " (policy_version, campaign_id, policy, policy_hash, created_by)"
+                " VALUES ('roe-98', %s, %s, %s, %s)",
+                (c_idx, lab_policy, f"{98:064x}", actor),
+            )
+            connection.execute(
+                "INSERT INTO campaign"
+                " (campaign_id, name, objective, status, current_policy_version,"
+                "  scope_id, created_by, project_id, project_target_version, trigger)"
+                " VALUES (%s, 'Dup CREATED', 'Verify',"
+                "  'CREATED', 'roe-98', %s, %s, %s, 1, 'manual')",
+                (c_idx, s_idx, actor, p1[0]),
+            )
 
         # project_id is now NOT NULL.
         with pytest.raises(psycopg.errors.NotNullViolation):
@@ -924,5 +1033,5 @@ def test_0020_projects_cutover_backfills_and_enforces_not_null() -> None:
                 "  scope_id, created_by)"
                 " VALUES ('01900000-0000-7000-8000-0000000c0099', 'Bad', 'Verify',"
                 "  'CREATED', 'roe-1', %s, %s)",
-                (s3, actor),
+                (s_idx, actor),
             )

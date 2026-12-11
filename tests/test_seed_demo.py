@@ -26,7 +26,7 @@ from tests.http_support import serve
 pytestmark = requires_postgres
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/dev/seed-demo.py"
-CAMPAIGN_CREATE = "campaign/campaign-create.v2.schema.json"
+CAMPAIGN_CREATE = "project/project-create.v2.schema.json"
 
 
 @pytest.fixture(scope="module")
@@ -63,7 +63,7 @@ def test_the_script_creates_a_campaign_the_api_can_read(seed: ModuleType, dsn: s
                 headers={"authorization": f"Bearer {token}"},
             )
     assert read.status_code == 200, read.text
-    assert read.json()["name"] == "seed demo http"
+    assert read.json()["name"] == "seed demo http · #1"
 
 
 def test_main_reports_a_refused_token(seed: ModuleType, dsn: str, capsys: Any) -> None:

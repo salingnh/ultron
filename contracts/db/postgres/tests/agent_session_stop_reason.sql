@@ -11,13 +11,19 @@ DECLARE
   value text;
   refused int := 0;
 BEGIN
+  INSERT INTO project (project_id, name, objective, status, on_expiry, created_by)
+    VALUES (camp, 'Session stop reason', '0017 fixture', 'ACTIVE', 'skip_new_runs', '{"kind":"operator","id":"fixture"}');
+  INSERT INTO project_target_version (project_id, version, targets, targets_hash, created_by)
+    VALUES (camp, 1, '{"domains":["stop-reason.example"]}', repeat('6', 64), '{"kind":"operator","id":"fixture"}');
+  INSERT INTO project_policy (project_id, version, policy, policy_hash, created_by)
+    VALUES (camp, 1, '{"network_profile":"lab","max_parallel_jobs":10,"max_duration_hours":168}', repeat('6', 64), '{"kind":"operator","id":"fixture"}');
   INSERT INTO policy_snapshot
     VALUES ('roe-17', camp, '{"network_profile":"lab","max_parallel_jobs":10,"max_duration_hours":168}',
             repeat('6', 64), '{"kind":"operator","id":"fixture"}');
   INSERT INTO scope_snapshot VALUES (scope, camp, '{"domains":["stop-reason.example"]}');
-  INSERT INTO campaign (campaign_id, name, objective, current_policy_version, scope_id, created_by)
+  INSERT INTO campaign (campaign_id, name, objective, current_policy_version, scope_id, created_by, project_id, project_target_version, trigger)
     VALUES (camp, 'Session stop reason', '0017 fixture', 'roe-17', scope,
-            '{"kind":"operator","id":"fixture"}');
+            '{"kind":"operator","id":"fixture"}', camp, 1, 'manual');
 
   -- 1. Every value of the contract's enum is accepted.
   FOREACH value IN ARRAY allowed LOOP

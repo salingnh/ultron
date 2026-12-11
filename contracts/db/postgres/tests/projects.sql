@@ -217,4 +217,33 @@ BEGIN
     END IF;
 END $$;
 
+-- 0020 index check: CREATED + CREATED on the same project is refused by campaign_one_open_per_project.
+INSERT INTO aegis.policy_snapshot VALUES (
+    'roe-298',
+    '01900000-0000-7000-8000-00000000bb02',
+    '{"network_profile":"lab","max_parallel_jobs":4,"max_duration_hours":12}',
+    repeat('b', 64),
+    '{"kind":"operator","id":"op-1"}'
+);
+INSERT INTO aegis.scope_snapshot VALUES (
+    '01900000-0000-7000-8000-00000000cc02',
+    '01900000-0000-7000-8000-00000000bb02',
+    '{"domains":["lab.aegis.test"]}'
+);
+DO $$
+BEGIN
+    INSERT INTO aegis.campaign (
+        campaign_id, name, objective, status, current_policy_version, scope_id,
+        created_by, project_id, project_target_version, trigger
+    ) VALUES (
+        '01900000-0000-7000-8000-00000000bb02',
+        'Run #2 CREATED conflict', 'Verify CREATED index', 'CREATED', 'roe-298',
+        '01900000-0000-7000-8000-00000000cc02', '{"kind":"operator","id":"op-1"}',
+        '01900000-0000-7000-8000-00000000aa01', 1, 'manual'
+    );
+    RAISE EXCEPTION 'expected campaign_one_open_per_project refusal on CREATED + RUNNING';
+EXCEPTION WHEN unique_violation THEN
+    NULL;
+END $$;
+
 ROLLBACK;

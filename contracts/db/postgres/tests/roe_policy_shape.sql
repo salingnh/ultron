@@ -66,12 +66,18 @@ BEGIN
     RAISE EXCEPTION 'is_roe_policy_v2 mis-validated max_concurrent_connections_per_host';
   END IF;
 
+  INSERT INTO project (project_id,name,objective,status,on_expiry,created_by)
+    VALUES (camp, 'Policy shape', 'Shape test', 'ACTIVE', 'skip_new_runs', '{"kind":"operator","id":"shape-test"}');
+  INSERT INTO project_target_version (project_id,version,targets,targets_hash,created_by)
+    VALUES (camp, 1, '{"domains":["shape.example"]}', repeat('e1',32), '{"kind":"operator","id":"shape-test"}');
+  INSERT INTO project_policy (project_id,version,policy,policy_hash,created_by)
+    VALUES (camp, 1, plain, repeat('e1',32), '{"kind":"operator","id":"shape-test"}');
   INSERT INTO policy_snapshot VALUES ('roe-1200', camp, plain, repeat('e1',32),
                                       '{"kind":"operator","id":"shape-test"}');
   INSERT INTO scope_snapshot VALUES (scope, camp, '{"domains":["shape.example"]}');
-  INSERT INTO campaign (campaign_id,name,objective,current_policy_version,scope_id,created_by)
+  INSERT INTO campaign (campaign_id,name,objective,current_policy_version,scope_id,created_by,project_id,project_target_version,trigger)
     VALUES (camp, 'Policy shape', 'Shape test', 'roe-1200', scope,
-            '{"kind":"operator","id":"shape-test"}');
+            '{"kind":"operator","id":"shape-test"}', camp, 1, 'manual');
   INSERT INTO campaign_target VALUES (target, scope, 'domain', 'shape.example', 'dns:shape.example');
 
   -- 2. A snapshot that carries a window key is refused by the insert guard.

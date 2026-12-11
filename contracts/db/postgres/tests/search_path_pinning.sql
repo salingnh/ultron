@@ -32,14 +32,20 @@ BEGIN
 END $$;
 
 -- 2. Fixture: a campaign with one real seed and one valid job of its own (used for the history probe).
+INSERT INTO aegis.project (project_id,name,objective,status,on_expiry,created_by) VALUES
+  ('01900000-0000-7000-8000-000000005f10','Search path pinning','OI-1','ACTIVE','skip_new_runs','{"kind":"operator","id":"soc-1"}');
+INSERT INTO aegis.project_target_version (project_id,version,targets,targets_hash,created_by) VALUES
+  ('01900000-0000-7000-8000-000000005f10',1,'{"domains":["pin.example"]}',repeat('f',64),'{"kind":"operator","id":"soc-1"}');
+INSERT INTO aegis.project_policy (project_id,version,policy,policy_hash,created_by) VALUES
+  ('01900000-0000-7000-8000-000000005f10',1,'{"network_profile":"lab","max_parallel_jobs":10,"max_duration_hours":168}',repeat('f',64),'{"kind":"operator","id":"soc-1"}');
 INSERT INTO aegis.policy_snapshot VALUES
   ('roe-191', '01900000-0000-7000-8000-000000005f10', '{"network_profile":"lab","max_parallel_jobs":10,"max_duration_hours":168}',
    repeat('f',64), '{"kind":"operator","id":"soc-1"}');
 INSERT INTO aegis.scope_snapshot VALUES
   ('01900000-0000-7000-8000-000000005f11', '01900000-0000-7000-8000-000000005f10', '{"domains":["pin.example"]}');
-INSERT INTO aegis.campaign (campaign_id,name,objective,current_policy_version,scope_id,created_by) VALUES
+INSERT INTO aegis.campaign (campaign_id,name,objective,current_policy_version,scope_id,created_by,project_id,project_target_version,trigger) VALUES
   ('01900000-0000-7000-8000-000000005f10','Search path pinning','OI-1','roe-191',
-   '01900000-0000-7000-8000-000000005f11','{"kind":"operator","id":"soc-1"}');
+   '01900000-0000-7000-8000-000000005f11','{"kind":"operator","id":"soc-1"}','01900000-0000-7000-8000-000000005f10',1,'manual');
 INSERT INTO aegis.campaign_target VALUES
   ('01900000-0000-7000-8000-000000005f21','01900000-0000-7000-8000-000000005f11',
    'domain','pin.example','dns:pin.example');
