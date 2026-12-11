@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from time import perf_counter
 from typing import Any
 
+from aegis.m23_graph.queries import STALE_AFTER
 from aegis.m26_api import graph_expansion, graph_view
 from tests import campaign_support as support
 from tests.db_support import migrated_database, requires_postgres
@@ -138,7 +139,7 @@ def test_graph_intel_lookups_scale_with_candidates() -> None:
             "limit": 1000,
             "after": None,
             "edge_limit": graph_view.MAX_EDGES,
-            "stale_after": graph_view.STALE_AFTER,
+            "stale_after": STALE_AFTER,
         }
         catalogue_scans = {}
         with connect(dsn) as conn, conn.transaction():
