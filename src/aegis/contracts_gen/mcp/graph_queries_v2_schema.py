@@ -105,7 +105,7 @@ class Observation(BaseModel):
     evidence_id: ids_v2_schema.Id | None = None
 
 
-class LimitsApplied1(BaseModel):
+class LimitsApplied2(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
@@ -125,7 +125,7 @@ class Output1(BaseModel):
     observations: list[Observation]
     revision: int
     truncated: bool
-    limits_applied: LimitsApplied1 = Field(
+    limits_applied: LimitsApplied2 = Field(
         ...,
         description="Các trần hiệu lực server đã áp cho lần gọi này; có mặt ở mọi output.",
     )
@@ -174,7 +174,7 @@ class Output3(BaseModel):
     )
     matches: list[Match]
     truncated: bool
-    limits_applied: LimitsApplied1 = Field(
+    limits_applied: LimitsApplied2 = Field(
         ...,
         description="Các trần hiệu lực server đã áp cho lần gọi này; có mặt ở mọi output.",
     )
@@ -209,7 +209,7 @@ class Output4(BaseModel):
     counts: dict[str, int]
     highlights: list[Highlight] = Field(..., max_length=30)
     truncated: bool
-    limits_applied: LimitsApplied1 = Field(
+    limits_applied: LimitsApplied2 = Field(
         ...,
         description="Các trần hiệu lực server đã áp cho lần gọi này; có mặt ở mọi output.",
     )
@@ -231,7 +231,7 @@ class Input5(BaseModel):
     max_bytes: conint(ge=64, le=8192) | None = 4096
 
 
-class LimitsApplied5(BaseModel):
+class LimitsApplied6(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
@@ -255,7 +255,7 @@ class Output5(BaseModel):
     )
     total_bytes: int
     truncated: bool
-    limits_applied: LimitsApplied5 = Field(
+    limits_applied: LimitsApplied6 = Field(
         ...,
         description="Các trần hiệu lực server đã áp cho lần gọi này; có mặt ở mọi output.",
     )
@@ -272,7 +272,7 @@ class Output2(BaseModel):
     )
     hypotheses: list[hypothesis_update_v2_schema.HypothesisView]
     truncated: bool
-    limits_applied: LimitsApplied1 = Field(
+    limits_applied: LimitsApplied2 = Field(
         ...,
         description="Các trần hiệu lực server đã áp cho lần gọi này; có mặt ở mọi output.",
     )

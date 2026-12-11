@@ -553,6 +553,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/graph/nodes/{node_id}/neighbors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tải hàng xóm hoặc một trang ứng viên CVE */
+        get: operations["getGraphNeighbors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/graph/paths": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Đường nguồn gốc đã quan sát từ mục tiêu đến nút
+         * @description Mỗi đường dựa trên sighting của một lượt chạy.
+         */
+        get: operations["getGraphPaths"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/assets": {
         parameters: {
             query?: never;
@@ -882,6 +919,20 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        GraphPaths: {
+            project_id: components["schemas"]["Id"];
+            campaign_ids: components["schemas"]["Id"][];
+            as_of: components["schemas"]["Timestamp"] | null;
+            paths: components["schemas"]["GraphPath"][];
+            truncated: boolean;
+            truncation_reasons: ("paths" | "depth" | "timeout")[];
+            limits_applied: {
+                max_depth: number;
+                /** @constant */
+                max_paths: 5;
+                timeout_ms: number;
+            };
+        };
         GraphView: components["schemas"]["graph-view.v2.schema"];
         /** @enum {string} */
         VerificationTerminalReason: "CAMPAIGN_NOT_ACTIVE";
@@ -2626,6 +2677,24 @@ export interface components {
             };
             total: number;
         };
+        GraphFindingPointer: {
+            id: string;
+            /** @constant */
+            type: "finding";
+            /** @constant */
+            kind: "finding";
+            finding_id: components["schemas"]["Id"];
+        };
+        GraphSeedEdge: {
+            id: string;
+            /** @constant */
+            type: "SEED";
+            from: string;
+            to: string;
+            campaign_ids: components["schemas"]["Id"][];
+            observed_at: components["schemas"]["Timestamp"];
+            source_job_id?: components["schemas"]["Id"];
+        };
         GraphRelationship: {
             id: string;
             from: string;
@@ -2647,6 +2716,33 @@ export interface components {
             type: "AFFECTED_BY" | "HAS_FINDING";
             aggregated_count: number;
         };
+        GraphPath: {
+            nodes: (components["schemas"]["GraphAssetNode"] | components["schemas"]["GraphTargetNode"] | components["schemas"]["GraphCveCluster"] | components["schemas"]["GraphFindingCluster"] | components["schemas"]["GraphFindingPointer"])[];
+            edges: (components["schemas"]["GraphSeedEdge"] | components["schemas"]["GraphRelationship"] | components["schemas"]["GraphAggregateEdge"])[];
+        };
+        GraphVulnerabilityNode: {
+            id: string;
+            /** @constant */
+            type: "vulnerability";
+            /** @constant */
+            kind: "vulnerability";
+            label: string;
+            vulnerability_id: string;
+            kev: boolean;
+            match_method: string;
+            cvss_base?: number;
+            epss?: number;
+            finding_id?: components["schemas"]["Id"];
+        };
+        GraphCandidateEdge: {
+            id: string;
+            /** @constant */
+            type: "AFFECTED_BY";
+            from: string;
+            to: string;
+            match_id: components["schemas"]["Id"];
+            snapshot_id?: components["schemas"]["Id"];
+        };
         GraphViewLimits: {
             max_nodes: number;
             max_edges: number;
@@ -2662,12 +2758,13 @@ export interface components {
             campaign_ids: components["schemas"]["Id"][];
             as_of: components["schemas"]["Timestamp"] | null;
             revision: number;
-            nodes: (components["schemas"]["GraphAssetNode"] | components["schemas"]["GraphTargetNode"] | components["schemas"]["GraphCveCluster"] | components["schemas"]["GraphFindingCluster"])[];
-            edges: (components["schemas"]["GraphRelationship"] | components["schemas"]["GraphAggregateEdge"])[];
+            nodes: (components["schemas"]["GraphAssetNode"] | components["schemas"]["GraphTargetNode"] | components["schemas"]["GraphCveCluster"] | components["schemas"]["GraphFindingCluster"] | components["schemas"]["GraphVulnerabilityNode"])[];
+            edges: (components["schemas"]["GraphRelationship"] | components["schemas"]["GraphAggregateEdge"] | components["schemas"]["GraphCandidateEdge"])[];
             truncated: boolean;
             truncation_reasons: ("nodes" | "edges" | "timeout")[];
             limits_applied: components["schemas"]["GraphViewLimits"];
             next_cursor: string | null;
+            total_items?: number;
             $defs: {
                 /** @enum {string} */
                 NodeKind: "domain" | "ip" | "service" | "application" | "url" | "email" | "oci_image" | "repo" | "repo_snapshot" | "artifact" | "package" | "cloud_resource" | "k8s_workload" | "target" | "cve_cluster" | "finding_cluster";
@@ -2763,6 +2860,65 @@ export interface components {
                     max_edges: number;
                     timeout_ms: number;
                     page_size: number;
+                };
+                GraphVulnerabilityNode: {
+                    id: string;
+                    /** @constant */
+                    type: "vulnerability";
+                    /** @constant */
+                    kind: "vulnerability";
+                    label: string;
+                    vulnerability_id: string;
+                    kev: boolean;
+                    match_method: string;
+                    cvss_base?: number;
+                    epss?: number;
+                    finding_id?: components["schemas"]["Id"];
+                };
+                GraphCandidateEdge: {
+                    id: string;
+                    /** @constant */
+                    type: "AFFECTED_BY";
+                    from: string;
+                    to: string;
+                    match_id: components["schemas"]["Id"];
+                    snapshot_id?: components["schemas"]["Id"];
+                };
+                GraphSeedEdge: {
+                    id: string;
+                    /** @constant */
+                    type: "SEED";
+                    from: string;
+                    to: string;
+                    campaign_ids: components["schemas"]["Id"][];
+                    observed_at: components["schemas"]["Timestamp"];
+                    source_job_id?: components["schemas"]["Id"];
+                };
+                GraphFindingPointer: {
+                    id: string;
+                    /** @constant */
+                    type: "finding";
+                    /** @constant */
+                    kind: "finding";
+                    finding_id: components["schemas"]["Id"];
+                };
+                GraphPath: {
+                    nodes: (components["schemas"]["GraphAssetNode"] | components["schemas"]["GraphTargetNode"] | components["schemas"]["GraphCveCluster"] | components["schemas"]["GraphFindingCluster"] | components["schemas"]["GraphFindingPointer"])[];
+                    edges: (components["schemas"]["GraphSeedEdge"] | components["schemas"]["GraphRelationship"] | components["schemas"]["GraphAggregateEdge"])[];
+                };
+                GraphPaths: {
+                    project_id: components["schemas"]["Id"];
+                    campaign_ids: components["schemas"]["Id"][];
+                    as_of: components["schemas"]["Timestamp"] | null;
+                    paths: components["schemas"]["GraphPath"][];
+                    truncated: boolean;
+                    truncation_reasons: ("paths" | "depth" | "timeout")[];
+                    limits_applied: {
+                        max_depth: number;
+                        /** @constant */
+                        max_paths: 5;
+                        timeout_ms: number;
+                    };
                 };
             };
         };
@@ -4100,6 +4256,67 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["graph-view.v2.schema"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    getGraphNeighbors: {
+        parameters: {
+            query?: {
+                project_id?: components["parameters"]["ProjectIdQuery"];
+                campaign_id?: components["schemas"]["Id"][];
+                as_of?: components["schemas"]["Timestamp"];
+                edge_types?: components["schemas"]["EdgeType"][];
+                limit?: number;
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path: {
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Kết quả trong giới hạn đồ thị. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["graph-view.v2.schema"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    getGraphPaths: {
+        parameters: {
+            query: {
+                project_id?: components["parameters"]["ProjectIdQuery"];
+                campaign_id?: components["schemas"]["Id"][];
+                as_of?: components["schemas"]["Timestamp"];
+                to: string;
+                max_depth?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Kết quả trong giới hạn đồ thị. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GraphPaths"];
                 };
             };
             400: components["responses"]["Error"];

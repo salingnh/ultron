@@ -178,7 +178,15 @@ OVERVIEW = (
 ), assets AS MATERIALIZED (
     SELECT a.*, f.counts AS finding_counts, f.total AS finding_total
       FROM scoped_assets a LEFT JOIN findings f USING (asset_id)
-     WHERE (%(q)s::text IS NULL OR a.canonical_key ILIKE %(q)s
+     WHERE (%(asset_ids)s::uuid[] IS NULL OR a.asset_id = ANY(%(asset_ids)s))
+       AND (%(group_key)s::text IS NULL OR a.group_key = %(group_key)s)
+       AND (%(root)s::uuid IS NULL OR a.asset_id = %(root)s OR EXISTS (
+           SELECT 1 FROM scoped_sightings s
+            WHERE s.valid_from <= %(at)s AND (s.valid_to IS NULL OR s.valid_to > %(at)s)
+              AND (%(types)s::text[] IS NULL OR s.type = ANY(%(types)s))
+              AND ((s.from_asset_id = %(root)s AND s.to_asset_id = a.asset_id)
+                OR (s.to_asset_id = %(root)s AND s.from_asset_id = a.asset_id))))
+       AND (%(q)s::text IS NULL OR a.canonical_key ILIKE %(q)s
             OR EXISTS (SELECT 1 FROM candidates c WHERE c.asset_id = a.asset_id
                          AND c.vulnerability_id ILIKE %(q)s))
        AND (%(statuses)s::text[] IS NULL OR f.total IS NOT NULL)
@@ -219,7 +227,9 @@ OVERVIEW = (
              'campaign_ids', ARRAY[c.campaign_id], 'first_seen', t.created_at))
       FROM scope JOIN campaign c USING (campaign_id)
       JOIN campaign_target t USING (scope_id)
-     WHERE t.created_at <= %(at)s AND %(statuses)s::text[] IS NULL
+     WHERE %(asset_ids)s::uuid[] IS NULL AND %(root)s::uuid IS NULL
+       AND %(group_key)s::text IS NULL AND t.created_at <= %(at)s
+       AND %(statuses)s::text[] IS NULL
        AND %(severity)s::text[] IS NULL AND %(kev)s::boolean IS NULL
        AND (%(q)s::text IS NULL OR coalesce(t.canonical_key, t.raw_value) ILIKE %(q)s)
     UNION ALL
@@ -227,13 +237,17 @@ OVERVIEW = (
            jsonb_build_object('type','cve_cluster', 'kind','cve_cluster',
                               'anchor', v.anchor, 'counts', v.counts)
       FROM assets a JOIN cve_counts v ON v.anchor = 'asset:' || a.asset_id
-     WHERE %(types)s::text[] IS NULL OR 'AFFECTED_BY' = ANY(%(types)s)
+     WHERE (%(types)s::text[] IS NULL OR 'AFFECTED_BY' = ANY(%(types)s))
+       AND (%(root)s::uuid IS NULL OR a.asset_id = %(root)s)
+       AND %(group_key)s::text IS NULL
     UNION ALL
     SELECT 'finding-cluster:' || a.asset_id, 'finding_cluster', a.canonical_key,
            jsonb_build_object('type','finding_cluster', 'kind','finding_cluster',
                               'anchor','asset:' || a.asset_id, 'counts',a.finding_counts,
                               'total',a.finding_total)
       FROM assets a WHERE a.finding_total IS NOT NULL
+       AND (%(root)s::uuid IS NULL OR a.asset_id = %(root)s)
+       AND %(group_key)s::text IS NULL
        AND (%(types)s::text[] IS NULL OR 'HAS_FINDING' = ANY(%(types)s))
 ), ordered AS MATERIALIZED (
     SELECT id, kind, data, row_number() OVER (
@@ -277,6 +291,7 @@ OVERVIEW = (
       CROSS JOIN page_start
      WHERE greatest(a.pos, b.pos) > after_pos AND greatest(a.pos,b.pos) <= after_pos + %(limit)s
        AND s.valid_from <= %(at)s AND (s.valid_to IS NULL OR s.valid_to > %(at)s)
+       AND (%(root)s::uuid IS NULL OR %(root)s IN (s.from_asset_id, s.to_asset_id))
        AND (%(types)s::text[] IS NULL OR s.type = ANY(%(types)s))
 
 -- Aggregate the ranked sightings once per relationship.
@@ -414,6 +429,9 @@ def get_graph_view(
                 OVERVIEW,
                 {
                     **filters,
+                    "asset_ids": None,
+                    "group_key": None,
+                    "root": None,
                     "at": at,
                     "limit": limit,
                     "after": after,
@@ -430,23 +448,22 @@ def get_graph_view(
         raise _bad("cursor", "cursor node is no longer in this graph view")
     nodes = page["nodes"][:limit]
     edges = page["edges"][:MAX_EDGES]
-    for item in (*nodes, *edges):
-        for field in ("first_seen", "last_seen", "observed_at", "valid_from", "valid_to"):
-            if item.get(field) is not None:
-                item[field] = iso_z(datetime.fromisoformat(item[field]))
+    _wire_times(nodes, edges)
     reasons: list[str] = []
     if len(page["nodes"]) > limit:
         reasons.append("nodes")
         body["next_cursor"] = _cursor(scope, revision, nodes[limit - 1]["id"])
     if len(page["edges"]) > MAX_EDGES:
         reasons.append("edges")
-    body.update(
-        nodes=nodes,
-        edges=edges,
-        truncated=bool(reasons),
-        truncation_reasons=reasons,
-    )
+    body.update(nodes=nodes, edges=edges, truncated=bool(reasons), truncation_reasons=reasons)
     return body
+
+
+def _wire_times(nodes: list[dict[str, Any]], edges: list[dict[str, Any]]) -> None:
+    for item in (*nodes, *edges):
+        for field in ("first_seen", "last_seen", "observed_at", "valid_from", "valid_to"):
+            if item.get(field) is not None:
+                item[field] = iso_z(datetime.fromisoformat(item[field]))
 
 
 def register(registry: RouterRegistry, *, prefix: str = API_PREFIX) -> RouterEntry:

@@ -57,6 +57,9 @@
           },
           {
             "$ref": "#/$defs/GraphFindingCluster"
+          },
+          {
+            "$ref": "#/$defs/GraphVulnerabilityNode"
           }
         ]
       },
@@ -71,6 +74,9 @@
           },
           {
             "$ref": "#/$defs/GraphAggregateEdge"
+          },
+          {
+            "$ref": "#/$defs/GraphCandidateEdge"
           }
         ]
       },
@@ -99,6 +105,10 @@
         "string",
         "null"
       ]
+    },
+    "total_items": {
+      "type": "integer",
+      "minimum": 0
     }
   },
   "$defs": {
@@ -556,6 +566,271 @@
         "page_size": {
           "type": "integer",
           "minimum": 1
+        }
+      }
+    },
+    "GraphVulnerabilityNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "kind",
+        "label",
+        "vulnerability_id",
+        "kev",
+        "match_method"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "type": {
+          "const": "vulnerability"
+        },
+        "kind": {
+          "const": "vulnerability"
+        },
+        "label": {
+          "type": "string"
+        },
+        "vulnerability_id": {
+          "type": "string"
+        },
+        "kev": {
+          "type": "boolean"
+        },
+        "match_method": {
+          "type": "string"
+        },
+        "cvss_base": {
+          "type": "number"
+        },
+        "epss": {
+          "type": "number"
+        },
+        "finding_id": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+        }
+      }
+    },
+    "GraphCandidateEdge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "from",
+        "to",
+        "match_id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "type": {
+          "const": "AFFECTED_BY"
+        },
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "match_id": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+        },
+        "snapshot_id": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+        }
+      }
+    },
+    "GraphSeedEdge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "from",
+        "to",
+        "campaign_ids",
+        "observed_at"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "type": {
+          "const": "SEED"
+        },
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "campaign_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+          }
+        },
+        "observed_at": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Timestamp"
+        },
+        "source_job_id": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+        }
+      }
+    },
+    "GraphFindingPointer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "kind",
+        "finding_id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "type": {
+          "const": "finding"
+        },
+        "kind": {
+          "const": "finding"
+        },
+        "finding_id": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+        }
+      }
+    },
+    "GraphPath": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "nodes",
+        "edges"
+      ],
+      "properties": {
+        "nodes": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/GraphAssetNode"
+              },
+              {
+                "$ref": "#/$defs/GraphTargetNode"
+              },
+              {
+                "$ref": "#/$defs/GraphCveCluster"
+              },
+              {
+                "$ref": "#/$defs/GraphFindingCluster"
+              },
+              {
+                "$ref": "#/$defs/GraphFindingPointer"
+              }
+            ]
+          },
+          "maxItems": 11
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/GraphSeedEdge"
+              },
+              {
+                "$ref": "#/$defs/GraphRelationship"
+              },
+              {
+                "$ref": "#/$defs/GraphAggregateEdge"
+              }
+            ]
+          },
+          "maxItems": 10
+        }
+      }
+    },
+    "GraphPaths": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "project_id",
+        "campaign_ids",
+        "as_of",
+        "paths",
+        "truncated",
+        "truncation_reasons",
+        "limits_applied"
+      ],
+      "properties": {
+        "project_id": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+        },
+        "campaign_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+          }
+        },
+        "as_of": {
+          "anyOf": [
+            {
+              "$ref": "../common/ids.v2.schema.json#/$defs/Timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GraphPath"
+          },
+          "maxItems": 5
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "truncation_reasons": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "paths",
+              "depth",
+              "timeout"
+            ]
+          }
+        },
+        "limits_applied": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "max_depth",
+            "max_paths",
+            "timeout_ms"
+          ],
+          "properties": {
+            "max_depth": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8
+            },
+            "max_paths": {
+              "const": 5
+            },
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
         }
       }
     }
