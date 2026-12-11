@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from temporalio.client import Client, WorkflowHandle
+from temporalio.client import Client, WorkflowExecutionStatus, WorkflowHandle
 from temporalio.exceptions import ApplicationError
 from temporalio.worker import Replayer, Worker
 
@@ -48,7 +48,9 @@ from tests.m02_support import (
     complete_job,
     insert_outbox_event,
     run_job,
+    scheduler_for,
     service,
+    set_campaign_status,
 )
 
 REPO = Path(__file__).resolve().parents[2]
@@ -396,6 +398,42 @@ def test_cancel_stops_a_running_session_and_writes_the_campaign_state(
             assert script.cancelled, (
                 "the in-flight session activity must be cancelled, not abandoned"
             )
+
+    asyncio.run(scenario())
+
+
+def test_cancel_completes_a_paused_run_with_a_succeeded_job(temporal_target: str, dsn: str) -> None:
+    campaign = seed_campaign(dsn, policy=policy_document(max_parallel_jobs=1))
+    with service(dsn) as jobs:
+        succeeded = accept_job(jobs, campaign, priority=90)
+        queued = accept_job(jobs, campaign, priority=10)
+    with scheduler_for(dsn) as scheduler:
+        assert scheduler.dispatch(campaign.campaign_id).claimed == (succeeded,)
+    run_job(dsn, succeeded)
+    assert complete_job(dsn, succeeded) == "terminalized"
+    set_campaign_status(dsn, campaign.campaign_id, "PAUSED")
+    reason = "operator cancel"
+
+    async def scenario() -> None:
+        client = await Client.connect(temporal_target)
+        handle = await client.start_workflow(
+            CampaignWorkflow.run,
+            CampaignRunInput(campaign_id=campaign.campaign_id),
+            id=workflow_id(campaign.campaign_id),
+            task_queue=ORCHESTRATOR_QUEUE,
+        )
+        async with running(client, dsn, asyncio.Event()):
+            await _wait_state(handle, "PAUSED")
+            assert _job_status(dsn, succeeded) == "SUCCEEDED"
+            assert _job_status(dsn, queued) == "QUEUED"
+            set_campaign_status(dsn, campaign.campaign_id, "CANCELLED", reason)
+
+            result = await asyncio.wait_for(handle.result(), timeout=20)
+            assert (await handle.describe()).status == WorkflowExecutionStatus.COMPLETED
+            assert (result.status, result.stop_reason) == ("CANCELLED", reason)
+            assert result.canceled_job_ids == (queued,)
+            assert _job_status(dsn, queued) == "CANCELLED"
+            assert _job_status(dsn, succeeded) == "SUCCEEDED"
 
     asyncio.run(scenario())
 
