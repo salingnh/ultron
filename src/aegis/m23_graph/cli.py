@@ -21,6 +21,7 @@ import os
 import re
 import sys
 import time
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -93,25 +94,26 @@ def rebuild(args: argparse.Namespace) -> int:
             partitions=args.partitions or config.partitions,
             emit_deltas=False,  # the deltas of these revisions were published by the first run
         )
-        if args.snapshot_out and not args.keep_graph:
-            counts = _write_snapshot(driver, Path(args.snapshot_out))
-            print(
-                f"snapshot written to {args.snapshot_out} "
-                f"({counts['nodes']} nodes, {counts['edges']} edges)"
-            )
         if args.snapshot_out and args.keep_graph:
             raise SystemExit(
                 "--snapshot-out records the graph that a rebuild replaces: drop --keep-graph"
             )
-        if args.keep_graph:
-            print("keeping the existing graph (only new events are replayed into it)")
-        else:
-            removed = graph.wipe(driver, context=graph.RebuildContext(consumer))
-            print(f"graph wiped ({removed} nodes removed)")
-        target = pg.read_watermark(connection)
-        instance = Projector(dsn, driver, config)
-        started = time.monotonic()
-        with instance:
+        with closing(Projector(dsn, driver, config)) as instance:
+            # The same dispatcher lease covers the rebuild and its replay.
+            instance.start()
+            if args.snapshot_out:
+                counts = _write_snapshot(driver, Path(args.snapshot_out))
+                print(
+                    f"snapshot written to {args.snapshot_out} "
+                    f"({counts['nodes']} nodes, {counts['edges']} edges)"
+                )
+            if args.keep_graph:
+                print("keeping the existing graph (only new events are replayed into it)")
+            else:
+                removed = graph.wipe(driver, context=graph.RebuildContext(consumer))
+                print(f"graph wiped ({removed} nodes removed)")
+            target = pg.read_watermark(connection)
+            started = time.monotonic()
             stats = instance.run(until=target, timeout=args.timeout)
         seconds = time.monotonic() - started
         counts = snapshot_counts(driver)
