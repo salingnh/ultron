@@ -56,6 +56,7 @@ from typing import Any, Protocol
 import psycopg
 from psycopg.types.json import Jsonb
 
+from aegis.common.finding_transitions import OPEN_FINDING_STATUSES
 from aegis.common.finding_write import EVENT_TYPE, write_transition
 from aegis.common.ports import ModelClient
 from aegis.m20_vuln import severity, visibility
@@ -84,9 +85,9 @@ __all__ = [
 PRODUCER = "M20"
 SEVERITY_SCHEMA = severity.SEVERITY_SCHEMA
 #: Open statuses whose intel withdrawal is noted but never closed without remediation evidence.
-RETRACTABLE = ("CANDIDATE", "CORROBORATED", "VERIFIED", "REGRESSED")
+RETRACTABLE = OPEN_FINDING_STATUSES
 #: Statuses the transition table lets M20 move to FIXED (with evidence).
-REMEDIABLE = ("CANDIDATE", "CORROBORATED", "VERIFIED", "REGRESSED")
+REMEDIABLE = OPEN_FINDING_STATUSES
 #: Operator decisions that a re-run of the matcher does not override.
 OPERATOR_FINAL = ("FALSE_POSITIVE", "ACCEPTED_RISK")
 #: Statuses the severity queue assesses (the one definition lives in `aegis.m20_vuln.severity`).

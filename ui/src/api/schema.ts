@@ -1161,6 +1161,8 @@ export interface components {
             started_at?: components["schemas"]["Timestamp"];
             ended_at?: components["schemas"]["Timestamp"];
         };
+        /** @enum {string} */
+        Severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO" | "UNRATED";
         /**
          * Dự án v2 (đọc)
          * @description Read model của GET /api/v2/projects/{id} và phần tử của GET /api/v2/projects.
@@ -1197,6 +1199,10 @@ export interface components {
             };
             created_at: components["schemas"]["Timestamp"];
             closed_at?: components["schemas"]["Timestamp"] | null;
+            /** @description Minimum severity for the default project triage list. Null shows all severities. */
+            severity_min_report?: components["schemas"]["Severity"] | null;
+            /** @description Minimum confidence for AI confirmation. Null disables AI confirmation. */
+            ai_confirm_min_confidence?: number | null;
             $defs: {
                 /** @enum {string} */
                 ProjectStatus: "ACTIVE" | "PAUSED" | "CLOSED";
@@ -1314,6 +1320,10 @@ export interface components {
             labels?: {
                 [key: string]: string;
             };
+            /** @description Minimum severity for the default project triage list. Null shows all severities. */
+            severity_min_report?: components["schemas"]["Severity"] | null;
+            /** @description Minimum confidence for AI confirmation. Null disables AI confirmation. */
+            ai_confirm_min_confidence?: number | null;
         };
         /** @description Mã giới hạn kèm số đo tại lúc vượt và trần áp dụng. */
         StatusLimit: {
@@ -1426,13 +1436,11 @@ export interface components {
             /** @enum {string} */
             tag?: "first_time" | "returned";
         };
-        /** @enum {string} */
-        Severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO" | "UNRATED";
         /**
          * Trạng thái finding v2
          * @enum {string}
          */
-        "finding-status.v2.schema": "CANDIDATE" | "CORROBORATED" | "VERIFIED" | "FALSE_POSITIVE" | "ACCEPTED_RISK" | "FIXED" | "REGRESSED";
+        "finding-status.v2.schema": "CANDIDATE" | "CORROBORATED" | "CONFIRMED" | "VERIFIED" | "FALSE_POSITIVE" | "ACCEPTED_RISK" | "FIXED" | "REGRESSED";
         DiffSide: {
             campaign_id: components["schemas"]["Id"];
             run_no: number;
@@ -1739,7 +1747,7 @@ export interface components {
             evidence_ref?: components["schemas"]["Id"];
             changed_by: components["schemas"]["Actor"];
             /** @enum {string} */
-            cause: "scan" | "intel_revision" | "verification" | "operator" | "regression_check";
+            cause: "scan" | "intel_revision" | "verification" | "operator" | "regression_check" | "assessment";
             changed_at: components["schemas"]["Timestamp"];
         };
         /**
@@ -3078,6 +3086,8 @@ export interface components {
         }[];
         uncertainty: string[];
         recommended_actions: string[];
+        /** @description Model-reported confidence that the stored evidence substantiates the finding. */
+        confidence: number;
         /** @enum {string} */
         Trigger: "scan" | "intel_revision" | "operator_request" | "verification";
         RawSignal: {
@@ -3159,6 +3169,8 @@ export interface components {
             raw_signals?: components["schemas"]["RawSignal"][];
             /** @description Lần đánh giá tự động không tạo được kết quả hợp lệ. Có failure thì severity bắt buộc UNRATED và assessed_by là rule/operator; agent không được đứng tên bản ghi fallback. */
             failure?: components["schemas"]["Failure"];
+            /** @description Model-reported confidence that the stored evidence substantiates the finding. */
+            confidence?: number;
             $defs: {
                 /** @enum {string} */
                 Severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO" | "UNRATED";
@@ -3190,6 +3202,7 @@ export interface components {
                     source_refs: components["schemas"]["source_refs"];
                     uncertainty: components["schemas"]["uncertainty"];
                     recommended_actions: components["schemas"]["recommended_actions"];
+                    confidence?: components["schemas"]["confidence"];
                 };
             };
         } & unknown;
@@ -3243,7 +3256,8 @@ export interface components {
             reason: string;
             evidence_id?: components["schemas"]["Id"];
             expected_seq: number;
-        };
+            evidence_ids?: components["schemas"]["Id"][];
+        } & unknown;
         /** Format: aegis-ip-address */
         IPAddress: string | unknown | unknown;
         Port: number;
@@ -4548,6 +4562,7 @@ export interface operations {
                 project_id?: components["parameters"]["ProjectIdQuery"];
                 asset_id?: components["schemas"]["Id"];
                 status?: components["schemas"]["finding-status.v2.schema"][];
+                /** @description An explicit severity filter overrides the project reporting floor. */
                 severity?: components["schemas"]["Severity"][];
                 category?: string;
                 vulnerability_id?: string;
@@ -4811,6 +4826,9 @@ export interface operations {
                             to_status: components["schemas"]["finding-status.v2.schema"];
                             reason: string;
                             evidence_id?: components["schemas"]["Id"];
+                            evidence_ids?: components["schemas"]["Id"][];
+                            /** @enum {string} */
+                            confirmed_by?: "operator" | "ai";
                             actor: components["schemas"]["Actor"];
                             cause: string;
                             /** Format: date-time */

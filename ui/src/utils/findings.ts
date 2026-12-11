@@ -33,6 +33,7 @@ export const FINDING_STATUS_META: Record<
 > = {
   CANDIDATE: { label: 'Ứng viên (CANDIDATE)', shortLabel: 'CANDIDATE', variant: 'warning' },
   CORROBORATED: { label: 'Đối chứng (CORROBORATED)', shortLabel: 'CORROBORATED', variant: 'accent' },
+  CONFIRMED: { label: 'Đã xác nhận (CONFIRMED)', shortLabel: 'CONFIRMED', variant: 'success' },
   VERIFIED: { label: 'Đã xác minh (VERIFIED)', shortLabel: 'VERIFIED', variant: 'success' },
   FALSE_POSITIVE: { label: 'Báo nhầm (FALSE_POSITIVE)', shortLabel: 'FALSE_POSITIVE', variant: 'neutral' },
   ACCEPTED_RISK: { label: 'Chấp nhận rủi ro (ACCEPTED_RISK)', shortLabel: 'ACCEPTED_RISK', variant: 'neutral' },
@@ -58,6 +59,7 @@ export const FINDING_SEVERITY_META: Record<
 const OPERATOR_TRANSITIONS: Record<FindingStatus, FindingStatus[]> = {
   CANDIDATE: ['FALSE_POSITIVE', 'ACCEPTED_RISK'],
   CORROBORATED: ['FALSE_POSITIVE', 'ACCEPTED_RISK'],
+  CONFIRMED: ['FALSE_POSITIVE', 'ACCEPTED_RISK'],
   VERIFIED: ['FALSE_POSITIVE', 'ACCEPTED_RISK'],
   REGRESSED: ['FALSE_POSITIVE', 'ACCEPTED_RISK'],
   FALSE_POSITIVE: ['CANDIDATE'],
