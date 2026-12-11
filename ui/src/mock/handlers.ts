@@ -250,6 +250,7 @@ export const mockHandlers = {
       spend_to_date: { llm_cost_usd: 0, llm_tokens: 0, jobs: 0 },
       max_cost_per_day_usd: null,
       max_tokens_per_day: null,
+      chat_max_cost_usd_per_day: 1,
       labels: payload.labels ?? {},
       created_at: nowIso,
       closed_at: null,

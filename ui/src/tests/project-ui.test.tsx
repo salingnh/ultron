@@ -48,6 +48,7 @@ const SAMPLE_PROJECT: Project = {
   spend_to_date: { llm_cost_usd: 0.1234, llm_tokens: 1500, jobs: 4 },
   max_cost_per_day_usd: 5,
   max_tokens_per_day: 300000,
+  chat_max_cost_usd_per_day: 1,
   created_at: '2026-12-09T00:00:00Z',
   closed_at: null,
 };
