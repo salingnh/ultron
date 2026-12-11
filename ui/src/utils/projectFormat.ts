@@ -24,14 +24,14 @@ export function formatScheduleSummary(schedule?: ProjectSchedule | null): string
 
 export function formatOnExpiryLabel(onExpiry: 'skip_new_runs' | 'cancel_active'): string {
   return onExpiry === 'cancel_active'
-    ? 'Hủy chiến dịch đang mở (cancel_active)'
+    ? 'Hủy lượt chạy đang mở (cancel_active)'
     : 'Bỏ qua lượt mới (skip_new_runs)';
 }
 
 export function formatFireSkipReason(reason?: ProjectFire['reason']): string {
   switch (reason) {
     case 'overlap':
-      return 'Bỏ qua vì còn chiến dịch trước đang mở (overlap)';
+      return 'Bỏ qua vì còn lượt chạy trước đang mở (overlap)';
     case 'missed':
       return 'Bỏ qua do quá cửa sổ lịch (missed)';
     case 'authorization_expired':

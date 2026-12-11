@@ -148,7 +148,7 @@ export const ToolCatalogueScreen: React.FC = () => {
           </div>
           <div className="state-desc" style={{ maxWidth: 500, margin: '0 auto', fontSize: 'var(--text-xs)' }}>
             {selectedCampaignId
-              ? 'Chiến dịch được chọn có thể đã cấm các capability qua capability_denylist trong RoE, hoặc chưa có công cụ nào được đăng ký trong Registry M05.'
+              ? 'Lượt chạy được chọn có thể đã cấm các capability qua capability_denylist trong RoE, hoặc chưa có công cụ nào được đăng ký trong Registry M05.'
               : 'Hiện chưa có manifest công cụ nào được tiếp nhận vào Registry M05.'}
           </div>
         </div>
