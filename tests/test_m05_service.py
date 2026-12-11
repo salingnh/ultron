@@ -490,11 +490,16 @@ def test_terminal_campaign_and_deny_lists_refuse_before_a_job_exists() -> None:
             jobs.submit(body(denied), requested_by=OPERATOR, idempotency_key="key-denied-cap")
         assert denied_error.value.refusal.rule == "capability_denied"
 
-        scoped = seed_campaign(dsn, policy=policy_document(target_denylist=["internal.example"]))
+        scoped = seed_campaign(
+            dsn,
+            policy=policy_document(
+                scope_exclusions={"hosts": ["internal.example", "*.internal.example"]}
+            ),
+        )
         with service(dsn) as jobs, pytest.raises(M05Error) as scope_error:
             jobs.submit(body(scoped), requested_by=OPERATOR, idempotency_key="key-denied-target")
         assert scope_error.value.refusal.code == "OUT_OF_SCOPE"
-        assert scope_error.value.refusal.rule == "target_denied"
+        assert scope_error.value.refusal.rule == "TARGET_EXCLUDED"
         assert scalar(dsn, "SELECT count(*) FROM scan_job") == 0
 
 

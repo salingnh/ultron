@@ -11,6 +11,8 @@ import type {
   Asset,
   CapabilitiesResponse,
   CampaignActivityResponse,
+  CampaignChatExchange,
+  CampaignChatTranscript,
   ProvenanceDetail,
   CampaignStatus,
   JobStatus,
@@ -588,6 +590,20 @@ export const apiClient = {
       recordCampaignEventId(campaignId, res.next_cursor);
     }
     return res;
+  },
+
+  async getCampaignChat(campaignId: string): Promise<CampaignChatTranscript> {
+    if (this.isMock) return (await getMockHandlers()).getCampaignChat(campaignId);
+    return request<CampaignChatTranscript>(`/campaigns/${encodeURIComponent(campaignId)}/chat`);
+  },
+
+  async askCampaignChat(campaignId: string, question: string, idempotencyKey: string): Promise<CampaignChatExchange> {
+    if (this.isMock) return (await getMockHandlers()).askCampaignChat(campaignId, question);
+    return request<CampaignChatExchange>(`/campaigns/${encodeURIComponent(campaignId)}/chat`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify({ question }),
+    });
   },
 
   async getCampaignActivity(

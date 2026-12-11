@@ -316,38 +316,12 @@ class CampaignPolicy:
     policy: Mapping[str, Any]
 
 
-def _denied_target(value: str, deny_list: list[str]) -> bool:
-    candidate = value.strip().lower().rstrip(".")
-    if candidate.startswith("dns:"):
-        candidate = candidate[4:]
-    try:
-        address = ipaddress.ip_address(candidate)
-    except ValueError:
-        address = None
-    for entry in deny_list:
-        item = str(entry).strip().lower().rstrip(".")
-        if not item:
-            continue
-        if "/" in item:
-            try:
-                network = ipaddress.ip_network(item, strict=False)
-            except ValueError:
-                continue
-            if address is not None and address.version == network.version and address in network:
-                return True
-            continue
-        if candidate == item or candidate.endswith("." + item):
-            return True
-    return False
-
-
 def check_campaign_caps(
     conn: psycopg.Connection[Any],
     *,
     policy: CampaignPolicy,
     record: ManifestRecord,
     merged_input: Mapping[str, Any],
-    raw_targets: list[str],
 ) -> None:
     """Refuse a request the campaign snapshot or the pinned manifest already forbids."""
     document = policy.policy
@@ -359,15 +333,6 @@ def check_campaign_caps(
             "capability_denied",
             f"capability {capability} is denied by policy {policy.policy_version}",
         )
-
-    target_denylist = [str(entry) for entry in document.get("target_denylist") or []]
-    for index, value in enumerate(raw_targets):
-        if _denied_target(value, target_denylist):
-            raise M05Error.out_of_scope(
-                "target_denied",
-                f"target {value!r} is on the campaign target_denylist",
-                field=f"/input/targets/{index}",
-            )
 
     budget = document.get("budget") or {}
     max_jobs = budget.get("max_jobs")

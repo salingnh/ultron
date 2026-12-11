@@ -1067,6 +1067,12 @@ table.findings-table .copyable-field .mono {
   overflow-wrap: anywhere;
 }
 
+/* The activity entry a chat citation points at. */
+.activity-cited {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .step-bar {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));

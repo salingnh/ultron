@@ -114,7 +114,6 @@ export interface PolicyFormValues {
   maxAgentSessions: string;
   idleCyclesBeforePause: string;
   capabilityDenylistText: string;
-  targetDenylistText: string;
   excludedHostsText: string;
   excludedPathsText: string;
   authOwner: string;
@@ -165,7 +164,6 @@ export const SAFE_LAB_POLICY_DEFAULTS: PolicyFormValues = {
   maxAgentSessions: '',
   idleCyclesBeforePause: '3',
   capabilityDenylistText: '',
-  targetDenylistText: '',
   excludedHostsText: '',
   excludedPathsText: '',
   authOwner: '',
@@ -211,7 +209,6 @@ export function policyToFormValues(policy?: RoEPolicy): PolicyFormValues {
         ? String(policy.budget.idle_cycles_before_pause)
         : '3',
     capabilityDenylistText: (policy.capability_denylist || []).join('\n'),
-    targetDenylistText: (policy.target_denylist || []).join('\n'),
     excludedHostsText: (policy.scope_exclusions?.hosts || []).join('\n'),
     excludedPathsText: (policy.scope_exclusions?.url_paths || [])
       .map((rule) => (rule.host ? `${rule.host} ${rule.prefix}` : rule.prefix))
@@ -356,14 +353,6 @@ export function validatePolicyForm(values: PolicyFormValues): {
     }
   }
 
-  const targetDeny = parseLines(values.targetDenylistText);
-  const targetDenyDups = findDuplicates(targetDeny);
-  if (targetDenyDups.length > 0) {
-    errors.targetDenylistText = `Mục tiêu loại trừ bị lặp: ${targetDenyDups.join(', ')}`;
-  } else if (targetDeny.length > 10000) {
-    errors.targetDenylistText = 'Danh sách loại trừ tối đa 10.000 mục.';
-  }
-
   const excludedHosts = parseLines(values.excludedHostsText);
   const hostDups = findDuplicates(excludedHosts);
   if (hostDups.length > 0) {
@@ -484,9 +473,6 @@ export function validatePolicyForm(values: PolicyFormValues): {
 
   if (capDeny.length > 0) {
     policy.capability_denylist = capDeny;
-  }
-  if (targetDeny.length > 0) {
-    policy.target_denylist = targetDeny;
   }
   if (excludedHosts.length > 0 || urlPaths.length > 0) {
     policy.scope_exclusions = {
@@ -703,7 +689,6 @@ export function mapServerFieldToKey(field?: string): string | null {
   if (policyPath === '/budget/max_agent_sessions') return 'maxAgentSessions';
   if (policyPath === '/budget/idle_cycles_before_pause') return 'idleCyclesBeforePause';
   if (policyPath.startsWith('/capability_denylist')) return 'capabilityDenylistText';
-  if (policyPath.startsWith('/target_denylist')) return 'targetDenylistText';
   if (policyPath.startsWith('/scope_exclusions/hosts')) return 'excludedHostsText';
   if (policyPath.startsWith('/scope_exclusions/url_paths')) return 'excludedPathsText';
   if (policyPath === '/authorization/owner') return 'authOwner';

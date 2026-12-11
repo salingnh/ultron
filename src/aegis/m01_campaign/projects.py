@@ -218,6 +218,7 @@ def _project_row_to_wire(
         },
         "max_cost_per_day_usd": max_cost_day,
         "max_tokens_per_day": max_tokens_day,
+        "chat_max_cost_usd_per_day": float(row["chat_max_cost_usd_per_day"]),
         "labels": dict(row["labels"] or {}),
         "created_at": timestamp(row["created_at"]),
         "closed_at": timestamp(row["closed_at"]) if row["closed_at"] is not None else None,
@@ -594,6 +595,7 @@ def update_project(
     new_name = body["name"] if "name" in body else row["name"]
     new_on_expiry = body["on_expiry"] if "on_expiry" in body else row["on_expiry"]
     new_labels = body["labels"] if "labels" in body else row["labels"]
+    new_chat_cap = body.get("chat_max_cost_usd_per_day")
     severity_min_report = body.get("severity_min_report", row["severity_min_report"])
     ai_confirm_min_confidence = body.get(
         "ai_confirm_min_confidence", row["ai_confirm_min_confidence"]
@@ -606,7 +608,8 @@ def update_project(
                on_expiry = %s,
                labels = %s,
                severity_min_report = %s,
-               ai_confirm_min_confidence = %s
+               ai_confirm_min_confidence = %s,
+               chat_max_cost_usd_per_day = coalesce(%s, chat_max_cost_usd_per_day)
          WHERE project_id = %s
         """,
         (
@@ -615,6 +618,7 @@ def update_project(
             Jsonb(dict(new_labels or {})),
             severity_min_report,
             ai_confirm_min_confidence,
+            new_chat_cap,
             project_id,
         ),
     )

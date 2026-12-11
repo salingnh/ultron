@@ -75,7 +75,7 @@ def test_canaries_cycle_and_are_the_only_non_bulk_lane() -> None:
         assert body["labels"]["canary"] == kind
         assert body["labels"]["lane"] == "honesty"
     blocked = workload.campaign_for(workload.HONESTY_EVERY * 3, run_id="g24-x")
-    assert blocked["policy"]["target_denylist"]
+    assert blocked["policy"]["scope_exclusions"]["hosts"]
 
 
 def test_idempotency_key_is_stable_per_run_and_index() -> None:

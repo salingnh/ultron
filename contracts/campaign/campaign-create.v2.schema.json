@@ -26,7 +26,7 @@
       "$ref": "#/$defs/Targets"
     },
     "policy": {
-      "$ref": "roe-policy.v2.schema.json"
+      "$ref": "roe-policy-write.v2.schema.json"
     },
     "labels": {
       "type": "object",

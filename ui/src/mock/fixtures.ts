@@ -66,7 +66,7 @@ export const mockCampaigns: Campaign[] = [
         packets_per_second: 100,
         jobs_per_minute: 20,
       },
-      target_denylist: ['production-vault.internal.example'],
+      scope_exclusions: { hosts: ['production-vault.internal.example', '*.production-vault.internal.example'] },
     },
     budget: {
       limits: {
@@ -256,6 +256,7 @@ export const mockProjectFixtures: Project[] = mockCampaigns.map((campaign) => {
     },
     max_cost_per_day_usd: null,
     max_tokens_per_day: null,
+    chat_max_cost_usd_per_day: 1,
     created_at: campaign.created_at,
     closed_at: null,
   };
