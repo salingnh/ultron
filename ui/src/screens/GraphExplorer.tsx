@@ -115,7 +115,7 @@ function GraphDetails({ node, edge, allNodes, historical, onClose }: {
             tool: job?.provider, version: job?.provider_version, adapterVersion: job?.adapter_version,
             predicate: edge.type,
           }} onClose={onClose} />
-        : <p>{edge.aggregated_count} mục trong cụm</p>)}
+        : 'aggregated_count' in edge && <p>{edge.aggregated_count} mục trong cụm</p>)}
     </div>
   );
 }
