@@ -27,6 +27,8 @@ from typing import Any
 import psycopg
 from psycopg.rows import dict_row
 
+from aegis.m18_intel.current import current_intel_join
+
 __all__ = [
     "LATEST_DECISION_CTE",
     "candidate_rows",
@@ -110,6 +112,24 @@ def current_matched_pairs(
     }
 
 
+CANDIDATE_ROWS_QUERY = (
+    "WITH "
+    + LATEST_DECISION_CTE
+    + " SELECT a.canonical_key, latest.vulnerability_id, latest.match_method,"
+    "        latest.affected_range, latest.confidence, latest.snapshot_id, latest.created_at,"
+    "        nvd.cvss ->> 'base_score' AS cvss_base,"
+    "        nvd.cvss ->> 'base_severity' AS cvss_severity,"
+    "        (k.kev IS NOT NULL) AS kev, e.epss ->> 'score' AS epss"
+    "   FROM latest"
+    "   JOIN asset a ON a.asset_id = latest.package_asset_id"
+    + current_intel_join("latest", "nvd", "nvd", "cvss")
+    + current_intel_join("latest", "k", "kev", "kev")
+    + current_intel_join("latest", "e", "epss", "epss")
+    + "  WHERE latest.matched"
+    "  ORDER BY a.canonical_key, latest.vulnerability_id"
+)
+
+
 def candidate_rows(conn: psycopg.Connection[Any], asset_ids: Iterable[Any]) -> list[dict[str, Any]]:
     """Newest matched decisions for these assets, with CVSS/KEV/EPSS from `vulnerability_current`.
 
@@ -120,27 +140,5 @@ def candidate_rows(conn: psycopg.Connection[Any], asset_ids: Iterable[Any]) -> l
     assets = _uuid_list(asset_ids)
     if not assets:
         return []
-    rows = conn.execute(
-        "WITH "
-        + LATEST_DECISION_CTE
-        + " SELECT a.canonical_key, latest.vulnerability_id, latest.match_method,"
-        "        latest.affected_range, latest.confidence, latest.snapshot_id, latest.created_at,"
-        "        nvd.cvss ->> 'base_score' AS cvss_base,"
-        "        nvd.cvss ->> 'base_severity' AS cvss_severity,"
-        "        (k.kev IS NOT NULL) AS kev, e.epss ->> 'score' AS epss"
-        "   FROM latest"
-        "   JOIN asset a ON a.asset_id = latest.package_asset_id"
-        "   LEFT JOIN vulnerability_current nvd"
-        "     ON nvd.vulnerability_id = latest.vulnerability_id AND nvd.source = 'nvd'"
-        "    AND NOT nvd.withdrawn"
-        "   LEFT JOIN vulnerability_current k"
-        "     ON k.vulnerability_id = latest.vulnerability_id AND k.source = 'kev'"
-        "    AND NOT k.withdrawn"
-        "   LEFT JOIN vulnerability_current e"
-        "     ON e.vulnerability_id = latest.vulnerability_id AND e.source = 'epss'"
-        "    AND NOT e.withdrawn"
-        "  WHERE latest.matched"
-        "  ORDER BY a.canonical_key, latest.vulnerability_id",
-        (assets, assets),
-    ).fetchall()
+    rows = conn.execute(CANDIDATE_ROWS_QUERY, (assets, assets)).fetchall()
     return [dict(row) for row in rows]

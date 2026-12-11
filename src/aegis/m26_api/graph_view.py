@@ -15,6 +15,7 @@ from psycopg import errors
 from aegis import validation
 from aegis.contracts_gen.finding.finding_status_v2_schema import FindingStatus
 from aegis.contracts_gen.graph.graph_view_v2_schema import EdgeType, NodeKind, Severity
+from aegis.m18_intel.current import current_intel_join
 from aegis.m20_vuln.cpe import CpeError, parse_cpe
 from aegis.m20_vuln.visibility import latest_decision_cte
 from aegis.m23_graph.queries import STALE_AFTER, iso_z
@@ -124,17 +125,6 @@ scope AS (
      WHERE s.observed_at <= %(at)s
 )
 """
-
-
-def current_intel_join(candidate: str, alias: str, source: str, column: str) -> str:
-    """Join the latest revision first, then suppress withdrawals, as the current view does."""
-    return f"""
-      LEFT JOIN LATERAL (
-          SELECT {column}, withdrawn FROM vulnerability_revision
-           WHERE vulnerability_id = {candidate}.vulnerability_id AND source = '{source}'
-           ORDER BY created_at DESC LIMIT 1
-      ) {alias} ON NOT {alias}.withdrawn
-    """
 
 
 OVERVIEW = (

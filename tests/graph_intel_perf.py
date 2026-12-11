@@ -6,8 +6,9 @@ from datetime import UTC, datetime
 from time import perf_counter
 from typing import Any
 
+from aegis.m20_vuln import visibility
 from aegis.m23_graph.queries import STALE_AFTER
-from aegis.m26_api import graph_expansion, graph_view
+from aegis.m26_api import graph_expansion, graph_view, vulnerabilities
 from tests import campaign_support as support
 from tests.db_support import migrated_database, requires_postgres
 from tests.m23_support import connect
@@ -145,12 +146,27 @@ def test_graph_intel_lookups_scale_with_candidates() -> None:
         with connect(dsn) as conn, conn.transaction():
             conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             for label, sql, params in (
-                ("overview-one", graph_view.OVERVIEW, {"campaigns": runs[:1]}),
-                ("overview-nine", graph_view.OVERVIEW, {"campaigns": runs}),
-                ("cluster-76", graph_expansion._CANDIDATES, {"campaigns": runs, "limit": 20}),
+                ("overview-one", graph_view.OVERVIEW, common | {"campaigns": runs[:1]}),
+                ("overview-nine", graph_view.OVERVIEW, common | {"campaigns": runs}),
+                (
+                    "cluster-76",
+                    graph_expansion._CANDIDATES,
+                    common | {"campaigns": runs, "limit": 20},
+                ),
+                (
+                    "asset-vulnerabilities",
+                    vulnerabilities.QUERY,
+                    ([asset], [asset], asset, None, None, None, None, False, 21),
+                ),
+                (
+                    "asset-vulnerabilities-kev",
+                    vulnerabilities.QUERY,
+                    ([asset], [asset], asset, runs[0], runs[0], None, None, True, 21),
+                ),
+                ("visibility", visibility.CANDIDATE_ROWS_QUERY, ([asset], [asset])),
             ):
                 row = conn.execute(
-                    "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + sql, common | params
+                    "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + sql, params
                 ).fetchone()
                 assert row is not None
                 plan = row["QUERY PLAN"][0]
@@ -226,3 +242,40 @@ def test_graph_intel_lookups_scale_with_candidates() -> None:
             "CVE-2026-199927",
         ]
         assert body["nodes"][0]["cvss_base"] == 8.0 and body["nodes"][0]["epss"] == 0.2
+
+        path = f"{support.API}/assets/{asset}/vulnerabilities"
+        started = perf_counter()
+        response = client.get(path, params={"limit": 20}, headers=support.auth())
+        print(f"HTTP asset-vulnerabilities {perf_counter() - started:.3f}s")
+        assert response.status_code == 200, response.text
+        first_page = response.json()
+        assert len(first_page["items"]) == 20 and first_page["next_cursor"]
+        withdrawn, current = first_page["items"][:2]
+        assert withdrawn["vulnerability_id"] == "CVE-2026-199925" and not withdrawn["kev"]
+        assert "cvss_base" not in withdrawn and "epss" not in withdrawn
+        assert current["vulnerability_id"] == "CVE-2026-199926" and current["kev"]
+        assert current["cvss_base"] == 8.0 and current["epss"] == 0.2
+        response = client.get(
+            path, params={"cursor": first_page["next_cursor"], "limit": 20}, headers=support.auth()
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["items"][0]["vulnerability_id"] == "CVE-2026-199945"
+        response = client.get(
+            path, params={"campaign_id": runs[0], "kev_only": True}, headers=support.auth()
+        )
+        assert response.status_code == 200, response.text
+        assert [row["vulnerability_id"] for row in response.json()["items"]] == [
+            "CVE-2026-199926",
+            "CVE-2026-199927",
+        ]
+
+        with connect(dsn) as conn:
+            started = perf_counter()
+            candidates = visibility.candidate_rows(conn, [asset])
+            print(f"M20 candidate_rows {perf_counter() - started:.3f}s")
+        assert len(candidates) == 76
+        withdrawn, current = candidates[:2]
+        assert withdrawn["vulnerability_id"] == "CVE-2026-199925" and not withdrawn["kev"]
+        assert withdrawn["cvss_base"] is None and withdrawn["epss"] is None
+        assert current["vulnerability_id"] == "CVE-2026-199926" and current["kev"]
+        assert current["cvss_base"] == "8.0" and current["epss"] == "0.2"
