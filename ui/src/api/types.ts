@@ -15,6 +15,7 @@ export type Campaign = Omit<components['schemas']['campaign.v2.schema'], '$defs'
   policy?: Omit<components['schemas']['roe-policy.v2.schema'], '$defs'> & { $defs?: unknown };
 };
 export type StatusLimit = components['schemas']['StatusLimit'];
+export type CampaignProgress = components['schemas']['Progress'];
 export type CampaignPage = components['schemas']['CampaignPage'];
 export type CampaignStatus = components['schemas']['CampaignStatus'];
 export type RoEPolicy = Omit<components['schemas']['roe-policy.v2.schema'], '$defs'> & { $defs?: unknown };

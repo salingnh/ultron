@@ -231,6 +231,7 @@ for (const width of [1440, 390] as const) {
         await expect(page.getByRole('navigation', { name: 'Đường dẫn phân cấp' })).toContainText('Lượt #');
         await expect(page.getByRole('heading', { name: 'Tiến trình lượt chạy' })).toBeVisible();
         await expect(page.getByText(/^Đang nạp/)).toHaveCount(0);
+        await expect(page.getByRole('region', { name: 'Các bước của lượt chạy' })).toBeVisible();
         await assertNoHorizontalOverflow(page);
         await captureScreen(page, shot('04-run-progress'));
 
