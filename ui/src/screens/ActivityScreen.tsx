@@ -26,6 +26,7 @@ import { campaignPath } from '../utils/routes';
 import { formatServedModels } from '../utils/activity';
 import { CopyableId } from '../components/CopyableId';
 import { ErrorDisplay } from '../components/ErrorDisplay';
+import { RunStepBar } from '../components/RunStepBar';
 import { StatusChip } from '../components/StatusChip';
 import { TargetExcludedNote } from '../components/TargetExcludedNote';
 import { TruncatedBanner } from '../components/TruncatedBanner';
@@ -304,6 +305,8 @@ export const ActivityScreen: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {campaign.progress && <RunStepBar progress={campaign.progress} />}
 
       {/* Filters & Summary Strip */}
       <div
