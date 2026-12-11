@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Search, SlidersHorizontal, X } from 'lucide-react';
 import { apiClient, toUiError } from '../api/client';
-import type { CampaignSummary, Project, ScanJob, UiError } from '../api/types';
+import type { ScanJob, UiError } from '../api/types';
+import { projectPath } from '../utils/routes';
 import { CopyableId } from '../components/CopyableId';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { GraphCanvas } from '../components/graph/GraphCanvas';
@@ -56,6 +57,8 @@ function GraphDetails({ node, edge, allNodes, allEdges, expansion, activeCluster
     return item ? label(item) : id;
   };
   const [candidateId, setCandidateId] = useState<string>();
+  const { pid = '' } = useParams<{ pid: string }>();
+  const findingHref = (id: string) => projectPath(pid, 'findings') + '?' + new URLSearchParams({ finding_id: id });
   const candidates = (expansion?.nodes ?? []).flatMap((item) => {
     if (item.type !== 'vulnerability') return [];
     const match = expansion?.edges.find((candidate) => 'match_id' in candidate && candidate.to === item.id);
@@ -78,7 +81,7 @@ function GraphDetails({ node, edge, allNodes, allEdges, expansion, activeCluster
         <p>Quan sát gần nhất {new Date(node.last_seen).toLocaleString('vi-VN')}</p>
         {Object.entries(node.finding_counts).map(([status, count]) => <p key={status}>{status} · {count}</p>)}
       </>}
-      {node?.type === 'finding' && <Link to={'/findings/' + encodeURIComponent(node.finding_id)}>Xem finding</Link>}
+      {node?.type === 'finding' && <Link to={findingHref(node.finding_id)}>Xem finding</Link>}
       {node?.type === 'target' && <>
         <CopyableId value={node.canonical_key || node.label} />
         <p>{kinds[node.kind]} · {node.campaign_ids.length} lượt chạy</p>
@@ -91,7 +94,7 @@ function GraphDetails({ node, edge, allNodes, allEdges, expansion, activeCluster
         data={{ candidate, assetId: asset.asset_id, assetKey: asset.canonical_key, siblings: candidates }}
         onSelectCandidate={(item) => setCandidateId(item.vulnerability_id)} onClose={onClose}
       />}
-      {candidate?.finding_id && <Link to={'/findings/' + encodeURIComponent(candidate.finding_id)}>Xem finding</Link>}
+      {candidate?.finding_id && <Link to={findingHref(candidate.finding_id)}>Xem finding</Link>}
       {edge && ('source_job_id' in edge
         ? <ProvenancePanel data={{
             jobId: edge.source_job_id, observedAt: edge.observed_at, confidence: 'confidence' in edge ? edge.confidence : undefined,
@@ -104,21 +107,19 @@ function GraphDetails({ node, edge, allNodes, allEdges, expansion, activeCluster
   );
 }
 
-export default function GraphExplorer() {
+/** The project's relationship graph (`graph` tab) and its service/asset tables (`tables`, assets tab). */
+export default function GraphExplorer({ mode }: { mode: 'graph' | 'tables' }) {
+  const { pid: projectId = '' } = useParams<{ pid: string }>();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const projectId = params.get('project_id') ?? '';
-  const campaigns = params.getAll('campaign_id');
   const focus = params.get('focus') ?? '';
   const selectedView = params.get('view');
-  const view = selectedView === 'services' || selectedView === 'assets' ? selectedView : 'graph';
+  const view = mode === 'graph' ? 'graph' : selectedView === 'services' ? 'services' : 'assets';
   const tableSearch = params.get('table_q') ?? '';
   const tableSort: TableSort = params.get('sort') === 'version' ? 'version' : 'product';
   const descending = params.get('dir') === 'desc';
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [runs, setRuns] = useState<CampaignSummary[]>([]);
   const [data, setData] = useState<GraphView>();
   const [error, setError] = useState<UiError>();
-  const [scopeError, setScopeError] = useState<UiError>();
   const [loading, setLoading] = useState(false);
   const [more, setMore] = useState(false);
   const [pageError, setPageError] = useState<UiError>();
@@ -127,19 +128,28 @@ export default function GraphExplorer() {
   const [search, setSearch] = useState(params.get('q') ?? '');
   const activeSearch = params.get('q') ?? '';
   const request = new URLSearchParams(params);
-  const viewFields = ['view', 'table_q', 'sort', 'dir', 'focus', 'layout', 'collapsed', 'path', 'path_index'];
-  for (const field of viewFields) request.delete(field);
+  const viewFields = ['view', 'table_q', 'sort', 'dir', 'focus', 'expand', 'layout', 'collapsed', 'path', 'path_index'];
+  for (const field of [...viewFields, 'campaign_id']) request.delete(field);
+  request.set('project_id', projectId);
   const requestKey = request.toString();
-  const hasScope = Boolean(projectId || campaigns.length);
   const selectedLayout = params.get('layout');
   const layout: LayoutMode = selectedLayout === 'force' || selectedLayout === 'concentric' ? selectedLayout : 'hierarchy';
   const grouping = params.get('group_by') !== 'asset';
   const destination = params.get('path') ?? '';
-  const scoped = new URLSearchParams();
-  for (const field of ['project_id', 'campaign_id', 'as_of', 'edge_types']) {
+  const scoped = new URLSearchParams({ project_id: projectId });
+  for (const field of ['as_of', 'edge_types']) {
     for (const value of params.getAll(field)) scoped.append(field, value);
   }
   const interactions = useGraphExpansion(scoped.toString(), destination, requestKey);
+  // A table row on the assets tab opens the graph tab already expanded around its node.
+  const expandOnOpen = useRef(mode === 'graph' && params.has('expand') ? focus : '');
+  const expandRef = useRef(interactions.expand);
+  expandRef.current = interactions.expand;
+  useEffect(() => {
+    const id = expandOnOpen.current;
+    expandOnOpen.current = '';
+    if (id) void expandRef.current(id);
+  }, []);
   const requestedPath = Number(params.get('path_index') ?? 0);
   const pathIndex = interactions.paths?.paths[requestedPath] ? requestedPath : 0;
   const highlighted = interactions.paths?.paths[pathIndex];
@@ -147,42 +157,7 @@ export default function GraphExplorer() {
   const collapsed = useMemo(() => new Set(collapseKey ? collapseKey.split('|') : []), [collapseKey]);
 
   useEffect(() => {
-    let active = true;
-    async function loadProjects() {
-      const items: Project[] = [];
-      let cursor: string | undefined;
-      do {
-        const page = await apiClient.listProjects({ cursor, limit: 100 });
-        items.push(...page.items);
-        cursor = page.next_cursor;
-      } while (cursor && active);
-      if (active) setProjects(items);
-    }
-    loadProjects().catch((err) => { if (active) setScopeError(toUiError(err)); });
-    return () => { active = false; };
-  }, [retry]);
-
-  const runProject = projectId || data?.project_id || '';
-  useEffect(() => {
-    let active = true;
-    if (!runProject) return;
-    async function loadRuns() {
-      const items: CampaignSummary[] = [];
-      let cursor: string | undefined;
-      do {
-        const page = await apiClient.listProjectCampaigns(runProject, { cursor, limit: 100 });
-        for (const item of page.items) if (item.campaign) items.push(item.campaign);
-        cursor = page.next_cursor;
-      } while (cursor && active);
-      if (active) setRuns(items);
-    }
-    loadRuns().catch((err) => { if (active) setScopeError(toUiError(err)); });
-    return () => { active = false; };
-  }, [runProject, retry]);
-
-  useEffect(() => {
     const controller = new AbortController();
-    if (!hasScope) return;
     setLoading(true);
     setData(undefined);
     setError(undefined);
@@ -192,7 +167,7 @@ export default function GraphExplorer() {
       (err) => { if (!controller.signal.aborted) setError(toUiError(err, '/graph')); },
     ).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [requestKey, hasScope, retry]);
+  }, [requestKey, retry]);
 
   const update = (key: string, values: string[]) => {
     const next = new URLSearchParams(params);
@@ -202,10 +177,6 @@ export default function GraphExplorer() {
       for (const field of ['focus', 'collapsed', 'path', 'path_index']) next.delete(field);
     }
     if (key === 'path') next.delete('path_index');
-    if (key === 'project_id') {
-      next.delete('campaign_id');
-      setRuns([]);
-    }
     setParams(next, { replace: key === 'table_q' });
   };
 
@@ -296,19 +267,19 @@ export default function GraphExplorer() {
 
   const limits = data?.limits_applied;
   const closeDetail = () => update('focus', []);
-  const switchView = (nextView: typeof view) => {
+  const switchView = (nextView: 'services' | 'assets') => {
     const next = new URLSearchParams(params);
-    if (nextView === 'graph') next.delete('view');
+    if (nextView === 'assets') next.delete('view');
     else next.set('view', nextView);
     next.delete('focus');
     setParams(next);
   };
   const focusFromTable = (id: string, expand?: boolean) => {
     const next = new URLSearchParams(params);
-    next.delete('view');
+    for (const field of ['view', 'table_q', 'sort', 'dir']) next.delete(field);
     next.set('focus', id);
-    setParams(next);
-    if (expand && !interactions.pages[id]) void interactions.expand(id);
+    if (expand) next.set('expand', '1');
+    navigate(projectPath(projectId, 'graph') + '?' + next);
   };
   const sortTable = (column: TableSort) => {
     const next = new URLSearchParams(params);
@@ -358,22 +329,8 @@ export default function GraphExplorer() {
   return (
     <section className="graph-explorer">
       <header>
-        <h1>Đồ thị tri thức</h1>
+        <h2>{mode === 'graph' ? 'Đồ thị tri thức' : 'Tài sản & dịch vụ'}</h2>
         <div className="graph-controls">
-          <label>Dự án<select value={runProject} onChange={(event) => update('project_id', [event.target.value])}>
-            <option value="">Chọn dự án</option>
-            {projects.map((project) => <option key={project.project_id} value={project.project_id}>{project.name}</option>)}
-          </select></label>
-          <details className="graph-runs">
-            <summary>{campaigns.length ? campaigns.length + ' lượt chạy' : 'Tất cả lượt chạy'}</summary>
-            <div>{runs.map((run) => <label key={run.campaign_id}>
-              <input type="checkbox" checked={campaigns.includes(run.campaign_id)}
-                disabled={campaigns.length >= 5 && !campaigns.includes(run.campaign_id)}
-                onChange={(e) => update('campaign_id', e.target.checked
-                  ? [...campaigns, run.campaign_id] : campaigns.filter((id) => id !== run.campaign_id))} />
-              {run.name}
-            </label>)}</div>
-          </details>
           <label>Thời điểm
             <input type="datetime-local" value={params.get('as_of')?.slice(0, 16) ?? ''}
               onChange={(event) => update('as_of', [event.target.value ? event.target.value + ':00Z' : ''])} aria-label="Thời điểm UTC" />
@@ -389,16 +346,13 @@ export default function GraphExplorer() {
             <SlidersHorizontal size={16} /> Lọc
           </button>
         </div>
-        <div className="graph-view-controls" role="group" aria-label="Chế độ xem tài sản">
-          <button className="btn btn-sm" type="button" aria-pressed={view === 'graph'}
-            onClick={() => switchView('graph')}>Đồ thị</button>
+        {mode === 'tables' && <div className="graph-view-controls" role="group" aria-label="Chế độ xem tài sản">
           <button className="btn btn-sm" type="button" aria-pressed={view === 'services'}
             onClick={() => switchView('services')}>Bảng Dịch vụ</button>
           <button className="btn btn-sm" type="button" aria-pressed={view === 'assets'}
             onClick={() => switchView('assets')}>Bảng Tài sản</button>
-        </div>
+        </div>}
       </header>
-      {scopeError && <ErrorDisplay error={scopeError} onRetry={() => { setScopeError(undefined); setRetry(retry + 1); }} />}
       <div className={'graph-columns' + (view === 'graph' ? '' : ' graph-table-columns')}>
         <aside className={'graph-filters' + (filterOpen ? ' graph-sheet-open' : '')} aria-label="Bộ lọc đồ thị">
           <div className="graph-details-heading"><strong>Bộ lọc</strong>
@@ -459,8 +413,7 @@ export default function GraphExplorer() {
             (data.truncation_reasons.includes('timeout') ? 'Truy vấn hết thời gian. ' : 'Kết quả được giới hạn. ')
             + (limits ? 'Tối đa ' + limits.max_nodes + ' nút, ' + limits.max_edges + ' cạnh mỗi trang và ' + limits.timeout_ms + ' ms.' : '')
           } />}
-          {!hasScope ? <div className="graph-state">Chọn dự án để xem tài sản.</div>
-            : loading ? <div className="graph-state graph-skeleton" role="status">Đang nạp dữ liệu…</div>
+          {loading ? <div className="graph-state graph-skeleton" role="status">Đang nạp dữ liệu…</div>
             : !error && data && view !== 'graph' ?
               <div className="graph-table-view">
                 {activeSearch && <div className="graph-actions">
@@ -479,7 +432,7 @@ export default function GraphExplorer() {
                   disabled={more} onClick={loadPage}>Tải trang tiếp</button>}
               </div>
             : !error && data && data.nodes.length === 0 && !data.truncated ?
-              <div className="graph-state">Chưa có tài sản phù hợp. <Link to="/activity">Xem hoạt động</Link></div>
+              <div className="graph-state">Chưa có tài sản phù hợp. <Link to={projectPath(projectId, 'campaigns')}>Xem các lượt chạy</Link></div>
               : elements.length > 0 && <GraphCanvas key={requestKey} elements={elements} focus={focus || searchFocus || ''}
                 onSelect={(id) => update('focus', [id])} onExpand={expandNode} anchor={interactions.anchor || destination}
                 expandedClusterPage={expandedClusterPage} layout={layout} pathIds={pathIds} />}

@@ -12,6 +12,8 @@ import type {
   ProvenanceDetail,
   Finding,
   FindingHistoryResponse,
+  Project,
+  IntelStatus,
 } from '../api/types';
 
 export const mockCampaigns: Campaign[] = [
@@ -203,6 +205,67 @@ export const mockCampaigns: Campaign[] = [
     },
   },
 ];
+
+/** One project per mock campaign, so every campaign is reachable under /projects/:pid. */
+export const mockProjectFixtures: Project[] = mockCampaigns.map((campaign) => {
+  const summary = {
+    campaign_id: campaign.campaign_id,
+    run_no: campaign.run_no ?? 1,
+    name: campaign.name,
+    status: campaign.status,
+    trigger: campaign.trigger,
+    project_target_version: campaign.project_target_version,
+    created_at: campaign.created_at,
+  };
+  const open = !['COMPLETED', 'FAILED', 'CANCELLED'].includes(campaign.status);
+  return {
+    project_id: campaign.project_id!,
+    name: campaign.name,
+    objective: campaign.objective ?? '',
+    status: 'ACTIVE',
+    target_version: campaign.project_target_version ?? 1,
+    targets: campaign.targets as Project['targets'],
+    policy_version: 1,
+    policy: campaign.policy as Project['policy'],
+    schedule_version: null,
+    schedule: null,
+    on_expiry: 'skip_new_runs',
+    next_fire_at: null,
+    open_campaign: open ? summary : null,
+    latest_campaign: summary,
+    campaigns_total: 1,
+    spend_to_date: {
+      llm_cost_usd: campaign.budget?.used.llm_cost_usd ?? 0,
+      llm_tokens: campaign.budget?.used.llm_tokens ?? 0,
+      jobs: campaign.budget?.used.jobs ?? 0,
+    },
+    max_cost_per_day_usd: null,
+    max_tokens_per_day: null,
+    created_at: campaign.created_at,
+    closed_at: null,
+  };
+});
+
+export const mockIntelStatus: IntelStatus = {
+  generated_at: '2026-11-20T12:00:00Z',
+  stale_feeds: ['epss'],
+  feeds: [
+    {
+      feed: 'nvd',
+      stale: false,
+      age_seconds: 7200,
+      snapshot: { version: 'nvd-2026-11-20', snapshot_at: '2026-11-20T09:00:00Z', fetched_at: '2026-11-20T10:00:00Z', record_count: 250000 },
+    },
+    {
+      feed: 'kev',
+      stale: false,
+      age_seconds: 3600,
+      snapshot: { version: '2026.11.20', snapshot_at: '2026-11-20T10:00:00Z', fetched_at: '2026-11-20T11:00:00Z', record_count: 1400 },
+    },
+    { feed: 'epss', stale: true, age_seconds: null, snapshot: null },
+  ],
+  last_run: null,
+};
 
 export const mockJobs: ScanJob[] = [
   {

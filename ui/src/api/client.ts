@@ -39,6 +39,7 @@ import type {
   VerificationRequest,
   PlatformLimits,
   ListVerificationsParams,
+  IntelStatus,
 } from './types';
 import {
   recordCampaignEventId,
@@ -613,6 +614,7 @@ export const apiClient = {
     if (this.isMock) return (await getMockHandlers()).listFindings(params);
     const query = new URLSearchParams();
     if (params?.campaign_id) query.set('campaign_id', params.campaign_id);
+    if (params?.project_id) query.set('project_id', params.project_id);
     if (params?.asset_id) query.set('asset_id', params.asset_id);
     if (params?.status && params.status.length > 0) query.set('status', params.status.join(','));
     if (params?.severity && params.severity.length > 0) query.set('severity', params.severity.join(','));
@@ -753,6 +755,11 @@ export const apiClient = {
     }
 
     return null;
+  },
+
+  async getIntelStatus(): Promise<IntelStatus> {
+    if (this.isMock) return (await getMockHandlers()).getIntelStatus();
+    return request<IntelStatus>('/intel/status');
   },
 
   async getPlatformLimits(): Promise<PlatformLimits> {
