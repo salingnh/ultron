@@ -115,11 +115,11 @@ export function resetMockData() {
 }
 
 const ALLOWED_OPERATOR_TRANSITIONS: Record<FindingStatus, FindingStatus[]> = {
-  CANDIDATE: ['FALSE_POSITIVE', 'ACCEPTED_RISK'],
-  CORROBORATED: ['FALSE_POSITIVE', 'ACCEPTED_RISK'],
+  CANDIDATE: ['CONFIRMED', 'FALSE_POSITIVE', 'ACCEPTED_RISK'],
+  CORROBORATED: ['CONFIRMED', 'FALSE_POSITIVE', 'ACCEPTED_RISK'],
   CONFIRMED: ['FALSE_POSITIVE', 'ACCEPTED_RISK'],
   VERIFIED: ['FALSE_POSITIVE', 'ACCEPTED_RISK'],
-  REGRESSED: ['FALSE_POSITIVE', 'ACCEPTED_RISK'],
+  REGRESSED: ['CONFIRMED', 'FALSE_POSITIVE', 'ACCEPTED_RISK'],
   FALSE_POSITIVE: ['CANDIDATE'],
   ACCEPTED_RISK: ['CANDIDATE'],
   FIXED: [],
@@ -294,6 +294,10 @@ export const mockHandlers = {
       name: payload.name ?? found.name,
       on_expiry: payload.on_expiry ?? found.on_expiry,
       labels: payload.labels ?? found.labels,
+      ...('severity_min_report' in payload ? { severity_min_report: payload.severity_min_report } : {}),
+      ...('ai_confirm_min_confidence' in payload
+        ? { ai_confirm_min_confidence: payload.ai_confirm_min_confidence }
+        : {}),
     };
     mockProjects = mockProjects.map((p) => (p.project_id === id ? updated : p));
     return updated;
@@ -838,6 +842,9 @@ export const mockHandlers = {
       to_status: payload.to,
       reason: payload.reason.trim(),
       ...(payload.evidence_id ? { evidence_id: payload.evidence_id } : {}),
+      ...(payload.to === 'CONFIRMED'
+        ? { confirmed_by: 'operator' as const, evidence_ids: payload.evidence_ids }
+        : {}),
       actor: { kind: 'operator', id: 'current-operator' },
       cause: 'operator',
       created_at: now,

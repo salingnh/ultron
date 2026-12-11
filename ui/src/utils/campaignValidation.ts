@@ -115,6 +115,8 @@ export interface PolicyFormValues {
   idleCyclesBeforePause: string;
   capabilityDenylistText: string;
   targetDenylistText: string;
+  excludedHostsText: string;
+  excludedPathsText: string;
   authOwner: string;
   authReference: string;
   authDate: string;
@@ -164,6 +166,8 @@ export const SAFE_LAB_POLICY_DEFAULTS: PolicyFormValues = {
   idleCyclesBeforePause: '3',
   capabilityDenylistText: '',
   targetDenylistText: '',
+  excludedHostsText: '',
+  excludedPathsText: '',
   authOwner: '',
   authReference: '',
   authDate: '',
@@ -208,6 +212,10 @@ export function policyToFormValues(policy?: RoEPolicy): PolicyFormValues {
         : '3',
     capabilityDenylistText: (policy.capability_denylist || []).join('\n'),
     targetDenylistText: (policy.target_denylist || []).join('\n'),
+    excludedHostsText: (policy.scope_exclusions?.hosts || []).join('\n'),
+    excludedPathsText: (policy.scope_exclusions?.url_paths || [])
+      .map((rule) => (rule.host ? `${rule.host} ${rule.prefix}` : rule.prefix))
+      .join('\n'),
     authOwner: policy.authorization?.owner ?? '',
     authReference: policy.authorization?.reference ?? '',
     authDate: policy.authorization?.date ?? '',
@@ -356,6 +364,33 @@ export function validatePolicyForm(values: PolicyFormValues): {
     errors.targetDenylistText = 'Danh sách loại trừ tối đa 10.000 mục.';
   }
 
+  const excludedHosts = parseLines(values.excludedHostsText);
+  const hostDups = findDuplicates(excludedHosts);
+  if (hostDups.length > 0) {
+    errors.excludedHostsText = `Host loại trừ bị lặp: ${hostDups.join(', ')}`;
+  } else if (excludedHosts.length > 1000) {
+    errors.excludedHostsText = 'Tối đa 1.000 host loại trừ.';
+  }
+
+  const pathLines = parseLines(values.excludedPathsText);
+  const urlPaths: { prefix: string; host?: string }[] = [];
+  const pathDups = findDuplicates(pathLines);
+  if (pathDups.length > 0) {
+    errors.excludedPathsText = `Đường dẫn loại trừ bị lặp: ${pathDups.join(', ')}`;
+  } else if (pathLines.length > 1000) {
+    errors.excludedPathsText = 'Tối đa 1.000 đường dẫn loại trừ.';
+  } else {
+    for (const line of pathLines) {
+      const parts = line.split(/\s+/);
+      const prefix = parts[parts.length - 1];
+      if (parts.length > 2 || !/^\/[^?#\s\\]*$/.test(prefix) || prefix.length > 2048) {
+        errors.excludedPathsText = `Dòng "${line}" không hợp lệ: dùng "/đường-dẫn" hoặc "host /đường-dẫn", không gồm ? hay #.`;
+        break;
+      }
+      urlPaths.push(parts.length === 2 ? { prefix, host: parts[0] } : { prefix });
+    }
+  }
+
   let authPayload: RoEPolicy['authorization'];
   if (isInternet) {
     const authOwner = values.authOwner.trim();
@@ -452,6 +487,12 @@ export function validatePolicyForm(values: PolicyFormValues): {
   }
   if (targetDeny.length > 0) {
     policy.target_denylist = targetDeny;
+  }
+  if (excludedHosts.length > 0 || urlPaths.length > 0) {
+    policy.scope_exclusions = {
+      ...(excludedHosts.length > 0 ? { hosts: excludedHosts } : {}),
+      ...(urlPaths.length > 0 ? { url_paths: urlPaths } : {}),
+    };
   }
   if (authPayload) {
     policy.authorization = authPayload;
@@ -663,6 +704,8 @@ export function mapServerFieldToKey(field?: string): string | null {
   if (policyPath === '/budget/idle_cycles_before_pause') return 'idleCyclesBeforePause';
   if (policyPath.startsWith('/capability_denylist')) return 'capabilityDenylistText';
   if (policyPath.startsWith('/target_denylist')) return 'targetDenylistText';
+  if (policyPath.startsWith('/scope_exclusions/hosts')) return 'excludedHostsText';
+  if (policyPath.startsWith('/scope_exclusions/url_paths')) return 'excludedPathsText';
   if (policyPath === '/authorization/owner') return 'authOwner';
   if (policyPath === '/authorization/reference') return 'authReference';
   if (policyPath === '/authorization/date') return 'authDate';

@@ -604,6 +604,67 @@ export const RoEPolicyFields: React.FC<RoEPolicyFieldsProps> = ({
           serverError={serverErrors.targetDenylistText}
         />
       </div>
+
+      <div className="form-field" style={{ marginTop: 12 }}>
+        <label className="form-label" htmlFor={`${idPrefix}-excluded-hosts`}>
+          Host ngoài phạm vi (scope_exclusions.hosts — mỗi dòng một host, *.tên-miền, IP hoặc CIDR)
+        </label>
+        <textarea
+          id={`${idPrefix}-excluded-hosts`}
+          className="form-textarea"
+          style={{ minHeight: 58 }}
+          placeholder="Ví dụ: *.corp.example"
+          value={values.excludedHostsText}
+          disabled={disabled}
+          aria-invalid={Boolean(clientErrors.excludedHostsText || serverErrors.excludedHostsText)}
+          onChange={(e) => onChange({ excludedHostsText: e.target.value })}
+        />
+        <InlineFieldError
+          clientError={clientErrors.excludedHostsText}
+          serverError={serverErrors.excludedHostsText}
+        />
+      </div>
+
+      <div className="form-field" style={{ marginBottom: 12 }}>
+        <label className="form-label" htmlFor={`${idPrefix}-excluded-paths`}>
+          Đường dẫn URL ngoài phạm vi (scope_exclusions.url_paths — mỗi dòng "/tiền-tố" hoặc "host /tiền-tố")
+        </label>
+        <textarea
+          id={`${idPrefix}-excluded-paths`}
+          className="form-textarea"
+          style={{ minHeight: 58 }}
+          placeholder="Ví dụ: app.example.com /admin"
+          value={values.excludedPathsText}
+          disabled={disabled}
+          aria-invalid={Boolean(clientErrors.excludedPathsText || serverErrors.excludedPathsText)}
+          onChange={(e) => onChange({ excludedPathsText: e.target.value })}
+        />
+        <InlineFieldError
+          clientError={clientErrors.excludedPathsText}
+          serverError={serverErrors.excludedPathsText}
+        />
+        {values.excludedPathsText.trim() && (
+          <div
+            role="alert"
+            aria-label="Cảnh báo loại trừ đường dẫn"
+            style={{
+              marginTop: 6,
+              padding: '8px 10px',
+              borderRadius: 'var(--radius-sm)',
+              backgroundColor: 'var(--warning-bg)',
+              border: '1px solid var(--warning)',
+              fontSize: 'var(--text-xs)',
+              color: 'var(--ink)',
+            }}
+          >
+            <AlertTriangle size={13} style={{ color: 'var(--warning)', marginRight: 4 }} />
+            Khi có bất kỳ đường dẫn loại trừ nào, các capability sau bị từ chối trong cả lượt chạy vì
+            không thực thi được luật đường dẫn: <span className="mono">web.probe_http</span>,{' '}
+            <span className="mono">verify.check</span>, <span className="mono">service.fingerprint</span>{' '}
+            (và mọi công cụ dùng mạng chưa được rà soát).
+          </div>
+        )}
+      </div>
     </div>
   );
 };
