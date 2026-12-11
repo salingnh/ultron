@@ -106,24 +106,39 @@ const SAMPLE_DIFF: ProjectDiff = {
   },
   services: {
     new: [],
-    base_uncovered: [],
+    base_uncovered: [
+      { canonical_key: 'service:192.0.2.1:80/tcp', kind: 'service' },
+      { canonical_key: 'service:192.0.2.1:443/tcp', kind: 'service' },
+      { canonical_key: 'service:192.0.2.1:22/tcp', kind: 'service' },
+    ],
     gone: [],
     uncovered: [],
-    counts: { new: 0, base_uncovered: 0, gone: 0, uncovered: 0 },
+    counts: { new: 0, base_uncovered: 3, gone: 0, uncovered: 0 },
   },
   versions: {
     changed: [],
-    base_uncovered: [],
-    counts: { changed: 0, base_uncovered: 0 },
+    base_uncovered: [
+      { canonical_key: 'dns:version.test', predicate: 'service.product', previous: null, current: 'httpd' },
+    ],
+    counts: { changed: 0, base_uncovered: 1 },
   },
   findings: {
     new: [],
-    base_uncovered: [],
+    base_uncovered: [
+      {
+        finding_id: '019b0000-0000-7000-8000-0000000000f1',
+        rule_id: 'rule.base-unchecked',
+        asset_key: 'dns:finding.test',
+        title: 'Finding base did not check',
+        severity: 'UNRATED',
+        status: 'CANDIDATE',
+      },
+    ],
     open: [],
     fixed: [],
     regressed: [],
     unverified: [],
-    counts: { new: 0, base_uncovered: 0, open: 0, fixed: 0, regressed: 0, unverified: 0 },
+    counts: { new: 0, base_uncovered: 1, open: 0, fixed: 0, regressed: 0, unverified: 0 },
   },
   intel_between: { count: 1, link: '/projects/019b0000-0000-7000-8000-000000000001/diff' },
   truncated: true,
@@ -222,6 +237,29 @@ describe('Project UI screens & validation', () => {
     expect(screen.getByText('Chưa phủ ở lượt gốc (2)')).toBeInTheDocument();
     expect(screen.getByText('Chưa phủ ở lượt mới (1)')).toBeInTheDocument();
     expect(screen.getByText(/Kết quả đã bị cắt bớt/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['assets', ['Chưa phủ ở lượt gốc (2)']],
+    ['services', ['Chưa phủ ở lượt gốc (3)']],
+    ['versions', [/Đổi: 0 · Chưa phủ ở lượt gốc: 1/, /\[Chưa phủ ở lượt gốc\] dns:version\.test/]],
+    ['findings', ['Chưa phủ ở lượt gốc: 1', 'Chưa phủ ở lượt gốc (Base uncovered)']],
+  ])('ProjectDiffScreen attributes %s base_uncovered to the base run', async (_bucket, labels) => {
+    vi.spyOn(apiClient, 'listProjectCampaigns').mockResolvedValue(SAMPLE_RUNS);
+    vi.spyOn(apiClient, 'diffProjectCampaigns').mockResolvedValue(SAMPLE_DIFF);
+
+    render(
+      <MemoryRouter initialEntries={[`/projects/${SAMPLE_PROJECT.project_id}/diff`]}>
+        <Routes>
+          <Route path="/projects/:id/diff" element={<ProjectDiffScreen />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await screen.findByText(/Lượt đang xem: #2/);
+    for (const label of labels) {
+      expect(screen.getByText(label)).toBeInTheDocument();
+    }
   });
 
   it('summarizeOperatorError maps all ProjectRule codes to Vietnamese', () => {

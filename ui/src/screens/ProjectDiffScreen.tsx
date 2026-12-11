@@ -199,7 +199,7 @@ export const ProjectDiffScreen: React.FC = () => {
             <div className="card-title" style={{ marginBottom: 10 }}>
               <span>Thay đổi phiên bản (Versions)</span>
               <span className="brand-badge">
-                Đổi: {diff.versions.counts.changed} · Chưa phủ ở lượt này: {diff.versions.counts.base_uncovered}
+                Đổi: {diff.versions.counts.changed} · Chưa phủ ở lượt gốc: {diff.versions.counts.base_uncovered}
               </span>
             </div>
             {diff.versions.changed.length === 0 && diff.versions.base_uncovered.length === 0 ? (
@@ -213,7 +213,7 @@ export const ProjectDiffScreen: React.FC = () => {
                 ))}
                 {diff.versions.base_uncovered.map((v, i) => (
                   <div key={`vu-${i}`} className="mono" style={{ color: 'var(--muted)' }}>
-                    [Chưa phủ ở lượt mới] {v.canonical_key} ({v.predicate}): {v.current}
+                    [Chưa phủ ở lượt gốc] {v.canonical_key} ({v.predicate}): {v.current}
                   </div>
                 ))}
               </div>
@@ -229,7 +229,7 @@ export const ProjectDiffScreen: React.FC = () => {
               <span className="brand-badge">Đã khắc phục: {diff.findings.counts.fixed}</span>
               <span className="brand-badge">Tái phát: {diff.findings.counts.regressed}</span>
               <span className="brand-badge">Chưa xác minh: {diff.findings.counts.unverified}</span>
-              <span className="brand-badge">Chưa phủ ở lượt mới: {diff.findings.counts.base_uncovered}</span>
+              <span className="brand-badge">Chưa phủ ở lượt gốc: {diff.findings.counts.base_uncovered}</span>
             </div>
 
             {(
@@ -239,7 +239,7 @@ export const ProjectDiffScreen: React.FC = () => {
                 ['Đã khắc phục (Fixed)', diff.findings.fixed],
                 ['Vẫn mở (Open)', diff.findings.open],
                 ['Chưa xác minh (Unverified)', diff.findings.unverified],
-                ['Chưa phủ ở lượt mới (Base uncovered)', diff.findings.base_uncovered],
+                ['Chưa phủ ở lượt gốc (Base uncovered)', diff.findings.base_uncovered],
               ] as const
             ).map(([label, list]) =>
               list.length > 0 ? (
