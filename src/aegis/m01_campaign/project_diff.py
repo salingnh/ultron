@@ -191,6 +191,27 @@ def _prior_seen_keys(
     return {str(r["canonical_key"]) for r in rows}
 
 
+def _prior_seen_findings(
+    connection: psycopg.Connection[Any], *, project_id: str, before_campaign_id: str
+) -> set[str]:
+    """Findings that a job of an earlier run of the project actually saw."""
+    rows = connection.execute(
+        """
+        SELECT DISTINCT fr.finding_id
+          FROM aegis.campaign c
+          JOIN aegis.scan_job j ON j.campaign_id = c.campaign_id
+          JOIN aegis.finding_run fr ON fr.scan_id = j.job_id
+         WHERE c.project_id = %s
+           AND fr.seen
+           AND (c.created_at, c.campaign_id) < (
+               SELECT created_at, campaign_id FROM aegis.campaign WHERE campaign_id = %s
+           )
+        """,
+        (project_id, before_campaign_id),
+    ).fetchall()
+    return {str(r["finding_id"]) for r in rows}
+
+
 def _symmetric_bucket(
     *,
     curr_items: dict[str, str],
@@ -336,7 +357,7 @@ def diff_project_campaigns(
             "previous": prev_val,
             "current": curr_val,
         }
-        if key in base_covered or not base_covered:
+        if key in base_covered:
             v_changed.append(entry)
         else:
             v_base_uncovered.append(entry)
@@ -350,6 +371,9 @@ def diff_project_campaigns(
 
     curr_findings = _finding_runs(connection, curr_id)
     base_findings = _finding_runs(connection, base_id)
+    prior_findings = _prior_seen_findings(
+        connection, project_id=project_id, before_campaign_id=curr_id
+    )
     f_buckets: dict[str, list[dict[str, Any]]] = {
         "new": [],
         "base_uncovered": [],
@@ -372,8 +396,8 @@ def diff_project_campaigns(
             "status": row["status"],
         }
         if cur is not None and prev is None:
-            item["tag"] = "returned" if str(row["asset_key"]) in prior_seen else "first_time"
-            if str(row["asset_key"]) in base_covered or not base_covered:
+            item["tag"] = "returned" if fid in prior_findings else "first_time"
+            if str(row["asset_key"]) in base_covered:
                 f_buckets["new"].append(item)
             else:
                 f_buckets["base_uncovered"].append(item)
