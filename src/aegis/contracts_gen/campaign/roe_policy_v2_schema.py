@@ -18,6 +18,26 @@ class TargetDenylistItem(RootModel[constr(min_length=1)]):
     root: constr(min_length=1)
 
 
+class Host(RootModel[constr(max_length=255)]):
+    root: constr(max_length=255)
+
+
+class UrlPath(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    prefix: constr(pattern=r"^/[^?#\s\\]*$", max_length=2048)
+    host: constr(max_length=253) | None = None
+
+
+class ScopeExclusions(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    hosts: list[Host] | None = Field(None, max_length=1000)
+    url_paths: list[UrlPath] | None = Field(None, max_length=1000)
+
+
 class RateLimits(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -78,6 +98,10 @@ class RoePolicy(BaseModel):
         None,
         description="Danh sách mục tiêu bị loại bổ sung. Sandbox luôn cách ly hạ tầng điều khiển/dữ liệu; kiểm tra cấu hình này áp dụng cho mọi job.",
         max_length=10000,
+    )
+    scope_exclusions: ScopeExclusions | None = Field(
+        None,
+        description="Phạm vi loại trừ tùy chọn trong snapshot: host chính xác, tên miền con wildcard, IP/CIDR, hoặc tiền tố đường dẫn HTTP theo host hay toàn cục.",
     )
     max_parallel_jobs: conint(ge=1, le=50)
     max_duration_hours: conint(ge=1, le=168)

@@ -1084,6 +1084,16 @@ export interface components {
             network_profile?: "lab" | "internet";
             /** @description Danh sách mục tiêu bị loại bổ sung. Sandbox luôn cách ly hạ tầng điều khiển/dữ liệu; kiểm tra cấu hình này áp dụng cho mọi job. */
             target_denylist?: string[];
+            /** @description Phạm vi loại trừ tùy chọn trong snapshot: host chính xác, tên miền con wildcard, IP/CIDR, hoặc tiền tố đường dẫn HTTP theo host hay toàn cục. */
+            scope_exclusions?: {
+                hosts?: string[];
+                url_paths?: {
+                    /** Format: aegis-path-prefix */
+                    prefix: string;
+                    /** Format: aegis-excluded-path-host */
+                    host?: string;
+                }[];
+            };
             max_parallel_jobs: number;
             max_duration_hours: number;
             rate_limits?: {

@@ -61,6 +61,23 @@ def ip_or_cidr(value: str) -> bool:
         return False
 
 
+def excluded_host(value: str, *, network: bool = True) -> bool:
+    if network and value.startswith("*."):
+        suffix = value[2:]
+        return domain_seed(suffix) and not ip_literal(suffix.rstrip("."))
+    if "/" in value:
+        return network and ip_or_cidr(value)
+    return ip_literal(value) or domain_seed(value)
+
+
+def path_prefix(value: str) -> bool:
+    return (
+        value.startswith("/")
+        and re.search(r"[?#\\\s\x00-\x1f\x7f]", value) is None
+        and re.search(r"%(?![a-fA-F0-9]{2})", value) is None
+    )
+
+
 def canonical_key(value: str) -> bool:
     kind, _, body = value.partition(":")
     if kind == "dns":
@@ -186,6 +203,9 @@ def format_checker() -> FormatChecker:
         "aegis-domain-seed": domain_seed,
         "aegis-ip-address": ip_literal,
         "aegis-ip-or-cidr": ip_or_cidr,
+        "aegis-excluded-host": excluded_host,
+        "aegis-excluded-path-host": lambda value: excluded_host(value, network=False),
+        "aegis-path-prefix": path_prefix,
         "aegis-iana-timezone": iana_timezone,
     }
     for name, check in checks.items():
