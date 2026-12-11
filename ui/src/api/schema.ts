@@ -926,12 +926,7 @@ export interface components {
             paths: components["schemas"]["GraphPath"][];
             truncated: boolean;
             truncation_reasons: ("paths" | "depth" | "timeout")[];
-            limits_applied: {
-                max_depth: number;
-                /** @constant */
-                max_paths: 5;
-                timeout_ms: number;
-            };
+            limits_applied: components["schemas"]["GraphPathLimits"];
         };
         GraphView: components["schemas"]["graph-view.v2.schema"];
         /** @enum {string} */
@@ -2720,6 +2715,12 @@ export interface components {
             nodes: (components["schemas"]["GraphAssetNode"] | components["schemas"]["GraphTargetNode"] | components["schemas"]["GraphCveCluster"] | components["schemas"]["GraphFindingCluster"] | components["schemas"]["GraphFindingPointer"])[];
             edges: (components["schemas"]["GraphSeedEdge"] | components["schemas"]["GraphRelationship"] | components["schemas"]["GraphAggregateEdge"])[];
         };
+        GraphPathLimits: {
+            max_depth: number;
+            /** @constant */
+            max_paths: 5;
+            timeout_ms: number;
+        };
         GraphVulnerabilityNode: {
             id: string;
             /** @constant */
@@ -2913,12 +2914,13 @@ export interface components {
                     paths: components["schemas"]["GraphPath"][];
                     truncated: boolean;
                     truncation_reasons: ("paths" | "depth" | "timeout")[];
-                    limits_applied: {
-                        max_depth: number;
-                        /** @constant */
-                        max_paths: 5;
-                        timeout_ms: number;
-                    };
+                    limits_applied: components["schemas"]["GraphPathLimits"];
+                };
+                GraphPathLimits: {
+                    max_depth: number;
+                    /** @constant */
+                    max_paths: 5;
+                    timeout_ms: number;
                 };
             };
         };

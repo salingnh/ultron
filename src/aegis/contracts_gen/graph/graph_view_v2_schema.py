@@ -274,26 +274,13 @@ class TruncationReason1(Enum):
     timeout = "timeout"
 
 
-class LimitsApplied(BaseModel):
+class GraphPathLimits(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
     max_depth: conint(ge=1, le=8)
     max_paths: Literal[5]
     timeout_ms: conint(ge=0)
-
-
-class GraphPaths(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    project_id: ids_v2_schema.Id
-    campaign_ids: list[ids_v2_schema.Id]
-    as_of: ids_v2_schema.Timestamp | None
-    paths: list[GraphPath] = Field(..., max_length=5)
-    truncated: bool
-    truncation_reasons: list[TruncationReason1]
-    limits_applied: LimitsApplied
 
 
 class GraphView(BaseModel):
@@ -319,3 +306,16 @@ class GraphView(BaseModel):
     limits_applied: GraphViewLimits
     next_cursor: str | None
     total_items: conint(ge=0) | None = None
+
+
+class GraphPaths(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    project_id: ids_v2_schema.Id
+    campaign_ids: list[ids_v2_schema.Id]
+    as_of: ids_v2_schema.Timestamp | None
+    paths: list[GraphPath] = Field(..., max_length=5)
+    truncated: bool
+    truncation_reasons: list[TruncationReason1]
+    limits_applied: GraphPathLimits

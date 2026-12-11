@@ -810,27 +810,30 @@
           }
         },
         "limits_applied": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "max_depth",
-            "max_paths",
-            "timeout_ms"
-          ],
-          "properties": {
-            "max_depth": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 8
-            },
-            "max_paths": {
-              "const": 5
-            },
-            "timeout_ms": {
-              "type": "integer",
-              "minimum": 0
-            }
-          }
+          "$ref": "#/$defs/GraphPathLimits"
+        }
+      }
+    },
+    "GraphPathLimits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_depth",
+        "max_paths",
+        "timeout_ms"
+      ],
+      "properties": {
+        "max_depth": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        },
+        "max_paths": {
+          "const": 5
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     }
