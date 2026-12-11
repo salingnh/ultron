@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, cast
 
 import psycopg
 import pytest
@@ -707,3 +707,190 @@ def test_the_rebuild_command_replays_under_a_new_generation(
         assets_after = analytic_assets(driver)
         assert assets_after, "the rebuild must repopulate the graph"
         assert cli.main(["status"]) == 0
+
+
+def test_multi_campaign_edge_campaign_ids_and_rebuild(
+    database: tuple[str, list[str]],
+) -> None:
+    """Sightings from two campaigns populate edge.campaign_ids[] and survive rebuild."""
+    from aegis.m23_graph import queries
+
+    dsn, jobs = database
+    second_campaign = str(uuid7())
+    second_scope = str(uuid7())
+    second_seed = str(uuid7())
+    second_policy = "roe-2"
+    second_decision = str(uuid7())
+    second_job = str(uuid7())
+    with graph_driver() as driver, connect(dsn) as connection:
+        row_p = connection.execute(
+            "SELECT policy, policy_hash, created_by FROM policy_snapshot LIMIT 1"
+        ).fetchone()
+        row_s = connection.execute("SELECT targets FROM scope_snapshot LIMIT 1").fetchone()
+        row_j = connection.execute(
+            "SELECT capability, provider, provider_version, adapter_version, image_digest,"
+            " manifest_sha256, input, targets, requested_by"
+            " FROM scan_job WHERE job_id = %s",
+            (jobs[0],),
+        ).fetchone()
+        assert row_p is not None and row_s is not None and row_j is not None
+        seed_refs = [{"seed_id": second_seed}]
+        with connection.transaction():
+            connection.execute(
+                "INSERT INTO policy_snapshot"
+                " (policy_version, campaign_id, policy, policy_hash, created_by)"
+                " VALUES (%s, %s, %s, %s, %s)",
+                (
+                    second_policy,
+                    second_campaign,
+                    Jsonb(row_p["policy"]),
+                    row_p["policy_hash"],
+                    Jsonb(row_p["created_by"]),
+                ),
+            )
+            connection.execute(
+                "INSERT INTO scope_snapshot (scope_id, campaign_id, targets) VALUES (%s, %s, %s)",
+                (second_scope, second_campaign, Jsonb(row_s["targets"])),
+            )
+            connection.execute(
+                "INSERT INTO campaign"
+                " (campaign_id, name, objective, status, current_policy_version,"
+                " scope_id, created_by)"
+                " VALUES (%s, 'Rescan BE3', 'Verify edge campaign_ids', 'RUNNING', %s, %s, %s)",
+                (second_campaign, second_policy, second_scope, Jsonb(row_p["created_by"])),
+            )
+            connection.execute(
+                "INSERT INTO campaign_target (target_id, scope_id, kind, raw_value, canonical_key)"
+                " VALUES (%s, %s, 'domain', 'seed.internal.example', 'dns:seed.internal.example')",
+                (second_seed, second_scope),
+            )
+        connection.execute(
+            "INSERT INTO policy_decision"
+            " (decision_id, campaign_id, capability, provider, targets, input, decision,"
+            " rationale, requested_by, target_refs, policy_version, scope_id,"
+            " idempotency_key, trace_id)"
+            " VALUES (%s, %s, %s, %s, %s, %s, 'approved', 'BE3', %s, %s, %s, %s, %s, %s)",
+            (
+                second_decision,
+                second_campaign,
+                row_j["capability"],
+                row_j["provider"],
+                row_j["targets"],
+                Jsonb(row_j["input"]),
+                Jsonb(row_j["requested_by"]),
+                Jsonb(seed_refs),
+                second_policy,
+                second_scope,
+                str(uuid7()),
+                str(uuid7()).replace("-", ""),
+            ),
+        )
+        connection.execute(
+            "INSERT INTO scan_job"
+            " (job_id, campaign_id, decision_id, capability, provider, provider_version,"
+            " adapter_version, image_digest, manifest_sha256, scan_cycle, job_fingerprint,"
+            " policy_version, scope_id, input, targets, target_refs, requested_by,"
+            " rationale, trace_id)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
+            " 'BE3', %s)",
+            (
+                second_job,
+                second_campaign,
+                second_decision,
+                row_j["capability"],
+                row_j["provider"],
+                row_j["provider_version"],
+                row_j["adapter_version"],
+                row_j["image_digest"],
+                row_j["manifest_sha256"],
+                str(uuid7()),
+                second_job.replace("-", ""),
+                second_policy,
+                second_scope,
+                Jsonb(row_j["input"]),
+                row_j["targets"],
+                Jsonb(seed_refs),
+                Jsonb(row_j["requested_by"]),
+                str(uuid7()).replace("-", ""),
+            ),
+        )
+
+        ingest(
+            dsn,
+            jobs[0],
+            assets=[domain("dns:root-be3.test"), domain("dns:sub-be3.test")],
+            relationships=[
+                {
+                    "type": "SUBDOMAIN_OF",
+                    "from": "dns:sub-be3.test",
+                    "to": "dns:root-be3.test",
+                    "observed_at": "2026-12-10T11:00:00Z",
+                    "confidence": 0.9,
+                }
+            ],
+        )
+        from aegis.m27_ingestion.service import IngestionService
+        from tests.m23_support import EVIDENCE_SHA, RAW_EVIDENCE, evidence_entry
+        from tests.support_ingestion import build_envelope, seed_evidence
+
+        seed_evidence(
+            cast(psycopg.Connection[tuple[object, ...]], connection),
+            second_job,
+            sha256=EVIDENCE_SHA,
+            size_bytes=len(RAW_EVIDENCE),
+        )
+        second_envelope = build_envelope(
+            second_job,
+            assets=[domain("dns:root-be3.test"), domain("dns:sub-be3.test")],
+            relationships=[
+                {
+                    "type": "SUBDOMAIN_OF",
+                    "from": "dns:sub-be3.test",
+                    "to": "dns:root-be3.test",
+                    "observed_at": "2026-12-10T11:00:00Z",
+                    "confidence": 0.9,
+                }
+            ],
+            evidence=[evidence_entry(second_job)],
+        )
+        second_envelope["campaign_id"] = second_campaign
+        second_envelope["scope_id"] = second_scope
+        second_envelope["policy_version"] = second_policy
+        second_envelope["provenance"]["seed_targets"] = seed_refs
+        IngestionService.from_dsn(dsn).submit_payload(second_envelope)
+
+        # Direct SQL can insert a relationship without a sighting. A source job and
+        # its campaign on that row are insufficient evidence of graph membership.
+        connection.execute(
+            "INSERT INTO relationship"
+            " (relationship_id, type, from_asset_id, to_asset_id, observed_at, valid_from,"
+            " source_job_id, confidence, campaign_id)"
+            " SELECT %s, 'ALIAS_OF', from_asset_id, to_asset_id, observed_at, valid_from,"
+            " source_job_id, confidence, campaign_id FROM relationship WHERE type = 'SUBDOMAIN_OF'",
+            (str(uuid7()),),
+        )
+        project_all(dsn, driver, consumer="be3#g1")
+        before = graph.snapshot(driver)
+
+        sub_edges = [e for e in before["edges"].values() if e["type"] == "SUBDOMAIN_OF"]
+        assert len(sub_edges) == 1
+        assert sub_edges[0]["properties"]["campaign_ids"] == sorted([CAMPAIGN_ID, second_campaign])
+        alias_edges = [e for e in before["edges"].values() if e["type"] == "ALIAS_OF"]
+        assert len(alias_edges) == 1
+        assert alias_edges[0]["properties"]["campaign_ids"] == []
+        for relationship in (*sub_edges, *alias_edges):
+            assert "campaign_id" not in relationship["properties"]
+
+        for cid in (CAMPAIGN_ID, second_campaign):
+            res = queries.get_asset_neighbors(
+                driver, campaign_id=cid, canonical_key="dns:root-be3.test", max_hops=1, limit=10
+            )
+            assert {n["canonical_key"] for n in res["nodes"]} == {
+                "dns:root-be3.test",
+                "dns:sub-be3.test",
+            }
+            assert len(res["edges"]) == 1
+
+        wipe_graph(driver)
+        project_all(dsn, driver, consumer="be3#g2")
+        assert graph.snapshot(driver) == before
