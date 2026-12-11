@@ -13,8 +13,9 @@ export function GraphCanvas({ elements, focus, onSelect }: {
 
   useEffect(() => {
     if (!container.current) return;
+    const host = container.current;
     const cy = cytoscape({
-      container: container.current,
+      container: host,
       minZoom: .08,
       maxZoom: 4,
       hideEdgesOnViewport: true,
@@ -24,9 +25,9 @@ export function GraphCanvas({ elements, focus, onSelect }: {
     });
     graph.current = cy;
 
+    let compact = host.clientWidth < 500;
     const restyle = () => {
       const css = getComputedStyle(document.documentElement);
-      const compact = cy.width() < 500;
       const color = (token: string) => css.getPropertyValue(token).trim();
       cy.style([
         { selector: 'node', style: {
@@ -60,12 +61,21 @@ export function GraphCanvas({ elements, focus, onSelect }: {
       cy.elements().not(target.closedNeighborhood()).addClass('dim');
     });
     cy.on('mouseout', 'node', () => cy.elements('.dim').removeClass('dim'));
+    let width = host.clientWidth;
+    let height = host.clientHeight;
     const resize = new ResizeObserver(() => {
+      if (width === host.clientWidth && height === host.clientHeight) return;
+      width = host.clientWidth;
+      height = host.clientHeight;
       cy.resize();
-      restyle();
-      cy.fit(undefined, 42);
+      const nextCompact = width < 500;
+      if (compact !== nextCompact) {
+        compact = nextCompact;
+        restyle();
+      }
+      if (cy.nodes().length) cy.fit(undefined, 42);
     });
-    resize.observe(container.current);
+    resize.observe(host);
     return () => {
       observer.disconnect();
       resize.disconnect();
@@ -81,13 +91,14 @@ export function GraphCanvas({ elements, focus, onSelect }: {
       cy.elements().remove();
       cy.add(elements);
     });
+    const dense = elements.length >= 500;
     cy.layout({
-      name: elements.length < 500 ? 'breadthfirst' : 'grid',
+      name: dense ? 'grid' : 'breadthfirst',
       animate: false,
       padding: 42,
       directed: true,
       spacingFactor: 1.6,
-      nodeDimensionsIncludeLabels: true,
+      nodeDimensionsIncludeLabels: !dense,
       avoidOverlap: true,
     }).run();
   }, [elements]);
