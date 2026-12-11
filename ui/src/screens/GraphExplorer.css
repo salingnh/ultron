@@ -48,7 +48,7 @@
   .graph-controls .graph-filter-toggle, .graph-filters .graph-filter-toggle { display: inline-flex; }
   .graph-filters, .graph-inspector { display: none; }
   .graph-filters.graph-sheet-open, .graph-inspector.graph-sheet-open {
-    display: block; position: fixed; inset: auto 0 0; z-index: 40; max-height: 75vh; overflow-y: auto;
+    display: block; position: fixed; inset: auto 0 0; z-index: 110; max-height: 75vh; overflow-y: auto;
     box-shadow: var(--shadow-md); padding: 16px;
   }
   .graph-inspector.graph-sheet-open { inset: 0; max-height: none; }
