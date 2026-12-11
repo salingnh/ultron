@@ -8,6 +8,8 @@ from typing import Any
 
 import psycopg
 
+from aegis.m20_vuln.severity import ASSESSABLE_STATUSES
+
 from .campaigns import timestamp
 from .errors import ProjectNotFound, ProjectRuleConflict
 
@@ -380,7 +382,7 @@ def diff_project_campaigns(
                 f_buckets["regressed"].append(item)
             elif not cur["seen"] or cur["status"] == "FIXED":
                 f_buckets["fixed"].append(item)
-            elif cur["status"] in ("OPEN", "CONFIRMED", "VERIFIED", "SUPPRESSED"):
+            elif cur["status"] in ASSESSABLE_STATUSES:
                 f_buckets["open"].append(item)
             else:
                 f_buckets["unverified"].append(item)
