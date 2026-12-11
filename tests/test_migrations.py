@@ -888,9 +888,9 @@ def test_0020_projects_cutover_backfills_and_enforces_not_null() -> None:
             return cid, sid
 
         # Test 1: pre-check refusals on a throwaway DB (WAITING, >1 open, mixed network_profile).
-        _insert_legacy(1, status="RUNNING", domains=["a.test", "b.test"], ended=False)
+        _insert_legacy(1, status="PAUSED", domains=["a.test", "b.test"], ended=False)
         c_dup_open, _ = _insert_legacy(
-            2, status="CREATED", domains=["b.test", "a.test"], ended=False
+            2, status="PAUSED", domains=["b.test", "a.test"], ended=False
         )
         _insert_legacy(3, status="COMPLETED", domains=["p2.test"])
         c_mixed, _ = _insert_legacy(4, status="COMPLETED", domains=["p2.test"], policy=inet_policy)
@@ -922,7 +922,9 @@ def test_0020_projects_cutover_backfills_and_enforces_not_null() -> None:
             idx: int,
             *,
             status: str,
-            domains: list[str],
+            values: list[str],
+            kind: str = "domain",
+            policy: Jsonb = lab_policy,
             ended: bool = True,
         ) -> tuple[str, str]:
             cid = f"01900000-0000-7000-8000-0000000c10{idx:02x}"
@@ -940,35 +942,70 @@ def test_0020_projects_cutover_backfills_and_enforces_not_null() -> None:
                 connection.execute(
                     "INSERT INTO scope_snapshot (scope_id, campaign_id, targets)"
                     " VALUES (%s, %s, %s)",
-                    (sid, cid, Jsonb({"domains": domains})),
+                    (sid, cid, Jsonb({f"{kind}s": values})),
                 )
                 connection.execute(
                     "INSERT INTO policy_snapshot"
                     " (policy_version, campaign_id, policy, policy_hash, created_by)"
                     " VALUES (%s, %s, %s, %s, %s)",
-                    (pv, cid, lab_policy, f"{idx:064x}", actor),
+                    (pv, cid, policy, f"{idx:064x}", actor),
                 )
-                for dom in domains:
+                for value in values:
+                    prefix = "dns" if kind == "domain" else "ip"
                     connection.execute(
                         "INSERT INTO campaign_target"
                         " (target_id, scope_id, kind, raw_value, canonical_key)"
-                        " VALUES (gen_random_uuid(), %s, 'domain', %s, %s)",
-                        (sid, dom, f"dns:{dom}"),
+                        " VALUES (gen_random_uuid(), %s, %s, %s, %s)",
+                        (sid, kind, value, f"{prefix}:{value}"),
                     )
+                connection.execute(
+                    "INSERT INTO campaign_status_change (campaign_id, seq, to_status, actor)"
+                    " VALUES (%s, 1, %s, %s)",
+                    (cid, status, actor),
+                )
             return cid, sid
 
-        c1, _ = _insert_clean(1, status="COMPLETED", domains=["a.test", "b.test"])
-        c2, _ = _insert_clean(2, status="RUNNING", domains=["b.test", "a.test"], ended=False)
-        _insert_clean(3, status="COMPLETED", domains=["p2.test"])
-        _insert_clean(4, status="FAILED", domains=["p3.test"])
-        c5, _ = _insert_clean(5, status="CANCELLED", domains=["p4.test"])
-        c6, _ = _insert_clean(6, status="CANCELLED", domains=["p5.test"])
+        internet_names = [f"host-{i}.example.com" for i in range(1, 8)]
+        c1, _ = _insert_clean(1, status="COMPLETED", values=internet_names, policy=inet_policy)
+        c2, _ = _insert_clean(
+            2, status="PAUSED", values=internet_names[::-1], policy=inet_policy, ended=False
+        )
+        for idx in range(3, 10):
+            status = "CANCELLED" if idx == 9 else "COMPLETED"
+            _insert_clean(idx, status=status, values=internet_names, policy=inet_policy)
+        for idx in (10, 11):
+            _insert_clean(idx, status="COMPLETED", values=["lab.example.com"])
+        for idx in range(12, 16):
+            status = "CANCELLED" if idx == 15 else "COMPLETED"
+            _insert_clean(idx, status=status, values=["192.0.2.211"], kind="ip")
+        c5, _ = _insert_clean(16, status="CANCELLED", values=["192.0.2.62"], kind="ip")
+        c6, _ = _insert_clean(17, status="CANCELLED", values=internet_names[:1], policy=inet_policy)
 
-        count_before = connection.execute("SELECT count(*) FROM campaign").fetchone()
+        campaigns_before = connection.execute(
+            "SELECT to_jsonb(c) - '{project_id,project_target_version,trigger}'::text[]"
+            " FROM campaign c ORDER BY campaign_id"
+        ).fetchall()
+        history_before = connection.execute(
+            "SELECT to_jsonb(sc) FROM campaign_status_change sc ORDER BY campaign_id, seq"
+        ).fetchall()
+        jobs_before = connection.execute("SELECT count(*) FROM scan_job").fetchone()
+        assert len(campaigns_before) == len(history_before) == 17
         applied = apply_migrations(connection, through_twenty)
         assert [version.rsplit("/", 1)[-1] for version in applied.applied] == [twenty]
-        count_after = connection.execute("SELECT count(*) FROM campaign").fetchone()
-        assert count_before == count_after
+        assert (
+            connection.execute(
+                "SELECT to_jsonb(c) - '{project_id,project_target_version,trigger}'::text[]"
+                " FROM campaign c ORDER BY campaign_id"
+            ).fetchall()
+            == campaigns_before
+        )
+        assert (
+            connection.execute(
+                "SELECT to_jsonb(sc) FROM campaign_status_change sc ORDER BY campaign_id, seq"
+            ).fetchall()
+            == history_before
+        )
+        assert connection.execute("SELECT count(*) FROM scan_job").fetchone() == jobs_before
 
         proj_count = connection.execute("SELECT count(*) FROM project").fetchone()
         assert proj_count is not None and proj_count[0] == 5
@@ -989,7 +1026,7 @@ def test_0020_projects_cutover_backfills_and_enforces_not_null() -> None:
 
         for cancelled_cid in (c5, c6):
             closed_row = connection.execute(
-                "SELECT p.status, p.closed_at, p.closed_by, sc.to_status"
+                "SELECT p.status, p.closed_at, p.closed_by, sc.to_status, c.ended_at"
                 " FROM campaign c"
                 " JOIN project p ON p.project_id = c.project_id"
                 " JOIN project_status_change sc ON sc.project_id = p.project_id AND sc.seq = 2"
@@ -998,11 +1035,11 @@ def test_0020_projects_cutover_backfills_and_enforces_not_null() -> None:
             ).fetchone()
             assert closed_row is not None
             assert closed_row[0] == "CLOSED"
-            assert closed_row[1] is not None
+            assert closed_row[1] is not None and closed_row[1] == closed_row[4]
             assert closed_row[2] == {"kind": "module", "id": "M01"}
             assert closed_row[3] == "CLOSED"
 
-        # Index check: CREATED on P1 (which already has RUNNING c2) is refused.
+        # Index check: CREATED on P1 (which already has PAUSED c2) is refused.
         s_idx = "01900000-0000-7000-8000-0000000b0098"
         c_idx = "01900000-0000-7000-8000-0000000c0098"
         with pytest.raises(psycopg.errors.UniqueViolation), connection.transaction():
