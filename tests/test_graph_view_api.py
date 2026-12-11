@@ -3,10 +3,12 @@
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import uuid4
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from psycopg.types.json import Jsonb
 
 from aegis import validation
 from aegis.m18_intel.sync import FeedSync
@@ -22,7 +24,7 @@ from tests.db_support import migrated_database, requires_postgres
 from tests.m23_support import CAMPAIGN_ID, connect, ingest, pipeline_database
 from tests.support_ingestion import asset as fixture_asset
 from tests.support_ingestion import observation
-from tests.test_projects_diff import _seed_finding, _seed_finding_run, _seed_job
+from tests.test_projects_diff import _cover, _seed_finding, _seed_finding_run, _seed_job
 
 PATH = f"{support.API}/graph"
 SCHEMA = "graph/graph-view.v2.schema.json"
@@ -249,6 +251,9 @@ def test_cluster_respects_candidate_visibility_and_as_of() -> None:
         assert cluster["counts"]["total"] == len(candidates.json()["items"]) == 1
         assert cluster["counts"]["critical"] == cluster["counts"]["kev"] == 1
         peer = next(n for n in body["nodes"] if n.get("canonical_key") == peer_app)
+        assert peer["cpe"] == intel.APACHE_CPE
+        assert peer["product"] == "http_server"
+        assert peer["version"] == "2.4.49"
         peer_cluster = next(n for n in body["nodes"] if n.get("anchor") == peer["id"])
         assert peer_cluster["counts"]["total"] == 1
         assert asset["group_cve_counts"] == peer["group_cve_counts"]
@@ -345,3 +350,75 @@ def test_dense_page_returns_the_edge_cap_before_the_sql_timeout() -> None:
     assert page["limits_applied"]["max_edges"] == len(page["edges"]) == 5000
     ids = {node["id"] for node in page["nodes"]}
     assert all(edge["from"] in ids and edge["to"] in ids for edge in page["edges"])
+
+
+@requires_postgres
+def test_service_table_fields_use_latest_observation_in_scope_and_as_of(
+    project_runs: dict[str, Any],
+) -> None:
+    sample = project_runs
+    client: TestClient = sample["client"]
+    asset_id = uuid7()
+    first_time = datetime.fromisoformat(sample["t1"])
+    second_time = first_time + timedelta(microseconds=1)
+    key = "service:192.0.2.4:443/tcp"
+    with psycopg.connect(sample["dsn"]) as db:
+        db.execute(
+            "INSERT INTO aegis.asset (asset_id, canonical_key, kind, first_seen, last_seen,"
+            " exposure, criticality, normalization_version)"
+            " VALUES (%s,%s,'service',%s,%s,'internal','high','aegis-norm/1')",
+            (asset_id, key, first_time, second_time),
+        )
+        for campaign, job, observed_at, version in (
+            (sample["first"], sample["job1"], first_time, "1.4.2"),
+            (sample["second"], sample["job2"], second_time, "2.0.0"),
+        ):
+            db.execute(
+                "INSERT INTO aegis.asset_campaign (asset_id,campaign_id,first_seen,first_job_id)"
+                " VALUES (%s,%s,%s,%s)",
+                (asset_id, campaign, observed_at, job),
+            )
+            _cover(db, job, key)
+            revision = db.execute(
+                "INSERT INTO aegis.graph_revision (campaign_id,causal_job_id,envelope_event_id)"
+                " VALUES (%s,%s,%s) RETURNING revision",
+                (campaign, job, job),
+            ).fetchone()
+            assert revision is not None
+            db.execute(
+                "INSERT INTO aegis.observation"
+                " (observation_id,campaign_id,scan_id,envelope_event_id,revision,subject_asset_id,"
+                " predicate,value,value_hash,provider,provider_version,observed_at)"
+                " VALUES (%s,%s,%s,%s,%s,%s,'service.product',%s,%s,'fixture','1',%s)",
+                (
+                    uuid7(),
+                    campaign,
+                    job,
+                    job,
+                    revision[0],
+                    asset_id,
+                    Jsonb(
+                        {
+                            "product": "Example server",
+                            "version": version,
+                            "cpe": f"cpe:2.3:a:example:server:{version}:*:*:*:*:*:*:*",
+                            "private_fixture_field": "never returned",
+                        }
+                    ),
+                    uuid4().hex * 2,
+                    observed_at,
+                ),
+            )
+    queries = [
+        ({"project_id": sample["project"]}, "2.0.0"),
+        ({"campaign_id": sample["first"]}, "1.4.2"),
+        ({"project_id": sample["project"], "as_of": sample["t1"]}, "1.4.2"),
+    ]
+    for params, version in queries:
+        response = get_graph(client, **params)
+        node = next(item for item in response["nodes"] if item.get("asset_id") == str(asset_id))
+        assert node["product"] == "Example server"
+        assert node["version"] == version
+        assert node["cpe"] == f"cpe:2.3:a:example:server:{version}:*:*:*:*:*:*:*"
+        assert (node["exposure"], node["criticality"]) == ("internal", "high")
+        assert "private_fixture_field" not in str(response) and "_fingerprints" not in str(response)
