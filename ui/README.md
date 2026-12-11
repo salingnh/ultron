@@ -4,30 +4,31 @@ Operations console for Ultron security orchestration, implementing Item #51 (Car
 
 ## Features & Screens
 
-1. **Campaign Management (`/campaigns`, `/campaigns/:id`)**: mỗi campaign là một lượt chạy của một dự án; không tạo campaign trực tiếp.
-   - Filterable campaigns table (CREATED, RUNNING, WAITING, PAUSED, COMPLETED, FAILED, CANCELLED) with budget (`budget.limits/used/remaining`) and counters (`counters.jobs_by_status`, `counters.assets_by_kind`) from the API; absent fields are shown as absent, never fabricated.
-   - Create form (`/projects/new`, `POST /projects` + `Idempotency-Key`): targets, RoE (`network_profile` lab|internet, rate/connection caps, budget), structured authorization (owner, reference, date, authorized suffixes) required for internet, confirmation before an internet project. `max_agent_sessions` is omitted unless the operator sets it (API default); the form shows the minimum for the chosen capabilities.
-   - Campaign detail: target seeds, RoE policy panel with snapshot adoption (`POST /campaigns/{id}/policy`, non-terminal campaigns only), budget/counter panel, links to jobs, activity and asset graph.
-   - Operations controls: Tạm dừng (Pause), Tiếp tục (Resume), Hủy (Cancel) with confirmation modal and idempotent requests.
+Navigation has four entries: Dự án (`/projects`, landing), Hàng đợi xác nhận (`/triage`), Công cụ (`/tools`), Tình báo CVE (`/intel`). Campaigns, jobs, activity, graph and findings are tabs inside a project or a run; the old top-level routes (`/campaigns`, `/jobs`, `/activity`, `/graph`, `/findings`, `/assets`) are removed without redirects.
+
+1. **Projects (`/projects`, `/projects/new`)**
+   - One card per project with the facts the API returns (current/latest run, next run and schedule, run count, spend to date, targets, authorization, labels); absent fields are shown as absent, never fabricated.
+   - Create form (`POST /projects` + `Idempotency-Key`): targets, RoE (`network_profile` lab|internet, rate/connection caps, budget), structured authorization (owner, reference, date, authorized suffixes) required for internet, confirmation before an internet project. `max_agent_sessions` is omitted unless the operator sets it (API default); the form shows the minimum for the chosen capabilities.
+   - Daily cost/token values are estimates from the per-run budget and the schedule; only the per-run budget is enforced, and it is shown next to the estimate.
    - First-run help when no operator token is configured; the token modal closes on Escape and traps focus.
 
-2. **Job Table & Flow Graph (`/jobs`)**
-   - Dual-view toggle between tabular list and React Flow interactive dependency graph.
-   - Visualizes job wait reasons (`DEPENDENCY_PENDING`, `DEPENDENCY_FAILED`).
-   - Displays retry attempts, generations, and capability references.
+2. **Project tabs (`/projects/:pid/{overview|campaigns|assets|graph|findings|diff|settings}`)**
+   - Breadcrumb Dự án › project; context comes from the URL, so tabs have no project/campaign pickers (the diff tab keeps its two run selectors).
+   - Graph and assets tabs use the graph explorer scoped to the project (`GET /graph`); findings use `GET /findings?project_id=`; diff compares two runs (`GET /projects/{id}/diff`).
+   - Settings: target set (new version), schedule with preview, RoE and budget, pause/resume/close.
 
-3. **Asset Graph & Provenance Panel (`/assets`)**
-   - SVG topology graph displaying assets (domains, IPs, services) and relationships.
-   - Truncated banner notification when query limits cap result sets (`truncated: true`).
-   - Slide-over Provenance Panel displaying tool name, tool version, job ID, observation timestamps, confidence bar, and full unmasked 64-character SHA-256 evidence digests.
+3. **Run tabs (`/projects/:pid/campaigns/:cid/{progress|flow|jobs|results|policy}`)**
+   - Header with Tạm dừng (Pause), Tiếp tục (Resume), Hủy (Cancel), confirmation modal and idempotent requests; a run whose `project_id` differs from `:pid` is refused.
+   - Progress: one timeline merging agent sessions, policy decisions (approved/denied, reason code), jobs and blockers (`GET /campaigns/{id}/activity`, `GET /jobs`), with SSE refresh that resumes from `Last-Event-ID` and coalesces refetches.
+   - Flow and jobs: React Flow dependency graph and job table with wait reasons (`DEPENDENCY_PENDING`, `DEPENDENCY_FAILED`), retries and generations.
+   - Results: findings of the run with assessment, verification evidence, history and operator transitions (reason required).
+   - Policy: RoE snapshot and adoption (`POST /campaigns/{id}/policy`, non-terminal runs only), budget and counters.
 
-4. **Tool Catalogue (`/tools`)**
-   - Operations catalogue listing all registered execution tools and adapters.
-   - Entrypoint functions, health check statuses, and Podman OCI sandbox isolation specifications.
+4. **Hàng đợi xác nhận (`/triage`)**: findings from every project in CANDIDATE, CORROBORATED, VERIFIED or REGRESSED, waiting for an operator decision.
 
-5. **Agent Activity (`/activity`)**
-   - `GET /campaigns/{campaign_id}/activity`: agent sessions (start/finish, stop reason), policy decisions (approved/denied, reason code, targets, linked job), blockers, budget per session, idle cycles; kind/decision filters, keyset pagination with a truncated banner.
-   - Live refresh: SSE resumes from the last known event (`Last-Event-ID`), subscribes only to event types the screen needs, and coalesces refetches (O(1) requests when opening a campaign).
+5. **Tình báo CVE (`/intel`)**: freshness of the vulnerability feeds (`GET /intel/status`).
+
+6. **Tool Catalogue (`/tools`)**: registered tools and adapters, health status, Podman OCI sandbox specifications.
 
 Errors show a short operator message (code, HTTP status, path, next action) with technical details collapsed; an error belongs to the view that failed (a graph error does not cover the service/asset tables).
 
@@ -99,13 +100,10 @@ VITE_USE_MOCK=true npm run dev
 
 #### 4. Khảo sát các màn hình chính
 
-- **Quản lý Chiến dịch (`/campaigns`)**: Xem danh sách chiến dịch, trạng thái, tạo mới, tạm dừng, tiếp tục hoặc hủy chiến dịch.
-- **Kế hoạch & Luồng Job (`/jobs`)**: Chuyển đổi giữa bảng Job chi tiết và Đồ thị Luồng tương tác (React Flow).
-- **Đồ thị Tri thức & Nguồn gốc Tài sản (`/assets`)**:
-  - Khảo sát các đỉnh (Node: tên miền, IP) và cạnh quan hệ (Edge: SUBDOMAIN_OF, RESOLVES_TO).
-  - Nhấp vào bất kỳ Node hoặc Edge để mở **Bảng điều khiển Nguồn gốc (Provenance Panel)** ở cạnh phải, hiển thị đầy đủ công cụ trinh sát, phiên bản, Job ID, thời điểm quan sát, độ tin cậy và mã băm bằng chứng SHA-256 không bị che giấu.
-  - Chuyển sang **Bảng Tài sản** để xem dưới dạng bảng mật độ cao kèm bộ lọc theo loại tài sản (`domain`, `ip`) và tìm kiếm canonical key.
-- **Danh mục Công cụ (`/tools`)**: Xem trạng thái đăng ký M05, phiên bản OCI container sandbox và sức khỏe các công cụ trinh sát.
+- **Dự án (`/projects`)**: mở một dự án để xem tổng quan, lượt chạy, tài sản, đồ thị, findings, so sánh và cài đặt.
+- **Lượt chạy**: mở từ tab Lượt chạy; xem tiến trình, luồng agent, jobs, kết quả & xác nhận, chính sách.
+- **Hàng đợi xác nhận (`/triage`)** và **Tình báo CVE (`/intel`)**.
+- **Danh mục Công cụ (`/tools`)**: trạng thái đăng ký M05, phiên bản OCI container sandbox và sức khỏe công cụ.
 
 ### Prerequisites
 
@@ -159,7 +157,7 @@ From an isolated checkout, run `scripts/ci/local-verify.sh` at the repository ro
   ```bash
   npm run codegen
   ```
-- **End-to-End Tests & Screenshots**: Run Playwright suite to verify routes (incl. `/projects/new`, `/activity`) and generate screenshots at 1440px and 390px in light and dark mode (mock by default; `VITE_USE_MOCK=false` + a real backend for real-API shots):
+- **End-to-End Tests & Screenshots**: Run Playwright suite to verify every route and tab and generate screenshots at 1440px and 390px in light and dark mode (mock by default; `VITE_USE_MOCK=false` + a real backend for real-API shots):
   ```bash
   npm run test:e2e
   ```
