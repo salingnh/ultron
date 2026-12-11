@@ -210,19 +210,28 @@ def prefetch_assets(
     }
 
 
-def prefetch_relationships(
-    conn: psycopg.Connection[dict[str, Any]], from_asset_ids: Iterable[str]
+def _fetch_relationships(
+    conn: psycopg.Connection[dict[str, Any]],
+    asset_ids: Iterable[str],
+    *,
+    key_column: str,
 ) -> dict[str, tuple[RelationshipSnapshot, ...]]:
-    """Every projectable edge whose start is one of `from_asset_ids`, ordered per asset."""
-    ids = _uuid_list(from_asset_ids)
+    ids = _uuid_list(asset_ids)
     if not ids:
         return {}
     rows = conn.execute(
-        "SELECT relationship_id, type, from_asset_id, to_asset_id, observed_at, valid_from,"
-        "       valid_to, source_job_id, confidence, campaign_id"
-        "  FROM relationship"
-        " WHERE from_asset_id = ANY(%s::uuid[]) AND type = ANY(%s::text[])"
-        " ORDER BY from_asset_id, valid_from, relationship_id",
+        "SELECT r.relationship_id, r.type, r.from_asset_id, r.to_asset_id, r.observed_at,"
+        "       r.valid_from, r.valid_to, r.source_job_id, r.confidence,"
+        "       ARRAY("
+        "           SELECT DISTINCT j.campaign_id"
+        "             FROM relationship_sighting s"
+        "             JOIN scan_job j ON j.job_id = s.scan_id"
+        "            WHERE s.relationship_id = r.relationship_id"
+        "            ORDER BY j.campaign_id"
+        "       ) AS campaign_ids"
+        "  FROM relationship r"
+        f" WHERE r.{key_column} = ANY(%s::uuid[]) AND r.type = ANY(%s::text[])"
+        f" ORDER BY r.{key_column}, r.valid_from, r.relationship_id",
         (ids, list(RELATIONSHIP_TYPES)),
     ).fetchall()
     grouped: dict[str, list[RelationshipSnapshot]] = {}
@@ -237,10 +246,20 @@ def prefetch_relationships(
             valid_to=row["valid_to"],
             source_job_id=str(row["source_job_id"]),
             confidence=float(row["confidence"]),
-            campaign_id=str(row["campaign_id"]),
+            campaign_ids=tuple(str(cid) for cid in row["campaign_ids"]),
         )
-        grouped.setdefault(snapshot.from_asset_id, []).append(snapshot)
+        group_key = (
+            snapshot.from_asset_id if key_column == "from_asset_id" else snapshot.to_asset_id
+        )
+        grouped.setdefault(group_key, []).append(snapshot)
     return {key: tuple(value) for key, value in grouped.items()}
+
+
+def prefetch_relationships(
+    conn: psycopg.Connection[dict[str, Any]], from_asset_ids: Iterable[str]
+) -> dict[str, tuple[RelationshipSnapshot, ...]]:
+    """Every projectable edge whose start is one of `from_asset_ids`, ordered per asset."""
+    return _fetch_relationships(conn, from_asset_ids, key_column="from_asset_id")
 
 
 def prefetch_incoming_relationships(
@@ -252,33 +271,7 @@ def prefetch_incoming_relationships(
     `DISCOVERED_FROM` from the source to the discovered asset, and a batch that only names the
     discovered asset would otherwise never plan that edge.
     """
-    ids = _uuid_list(to_asset_ids)
-    if not ids:
-        return {}
-    rows = conn.execute(
-        "SELECT relationship_id, type, from_asset_id, to_asset_id, observed_at, valid_from,"
-        "       valid_to, source_job_id, confidence, campaign_id"
-        "  FROM relationship"
-        " WHERE to_asset_id = ANY(%s::uuid[]) AND type = ANY(%s::text[])"
-        " ORDER BY to_asset_id, valid_from, relationship_id",
-        (ids, list(RELATIONSHIP_TYPES)),
-    ).fetchall()
-    grouped: dict[str, list[RelationshipSnapshot]] = {}
-    for row in rows:
-        snapshot = RelationshipSnapshot(
-            relationship_id=str(row["relationship_id"]),
-            type=str(row["type"]),
-            from_asset_id=str(row["from_asset_id"]),
-            to_asset_id=str(row["to_asset_id"]),
-            observed_at=row["observed_at"],
-            valid_from=row["valid_from"],
-            valid_to=row["valid_to"],
-            source_job_id=str(row["source_job_id"]),
-            confidence=float(row["confidence"]),
-            campaign_id=str(row["campaign_id"]),
-        )
-        grouped.setdefault(snapshot.to_asset_id, []).append(snapshot)
-    return {key: tuple(value) for key, value in grouped.items()}
+    return _fetch_relationships(conn, to_asset_ids, key_column="to_asset_id")
 
 
 def prefetch_observations(
