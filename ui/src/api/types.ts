@@ -197,6 +197,8 @@ export type ListVerificationsParams = NonNullable<
   operations['listVerifications']['parameters']['query']
 >;
 
+export type IntelStatus = operations['getIntelStatus']['responses'][200]['content']['application/json'];
+
 export interface UiError {
   status?: number;
   code: string;

@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CalendarClock, ChevronRight, FolderKanban, GitCompare, Plus, RefreshCw } from 'lucide-react';
+import { ChevronRight, FolderKanban, GitCompare, Plus, RefreshCw } from 'lucide-react';
 import { apiClient, toUiError } from '../api/client';
 import type { Project, ProjectStatus, UiError } from '../api/types';
 import { CopyableId } from '../components/CopyableId';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { StatusChip } from '../components/StatusChip';
-import { formatIsoDateTime, formatScheduleSummary } from '../utils/projectFormat';
+import { FireFailureNotice, ProjectFacts } from '../components/ProjectFacts';
+import { projectPath } from '../utils/routes';
 
 export const ProjectListScreen: React.FC = () => {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -120,110 +121,41 @@ export const ProjectListScreen: React.FC = () => {
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {projects.map((p) => {
-            const latest = p.open_campaign ?? p.latest_campaign;
-            return (
-              <div key={p.project_id} className="card">
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'flex-start',
-                    flexWrap: 'wrap',
-                    gap: 12,
-                  }}
-                >
-                  <div style={{ flex: '1 1 320px', minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <Link
-                        to={`/projects/${p.project_id}`}
-                        style={{
-                          fontSize: 'var(--text-base)',
-                          fontWeight: 700,
-                          color: 'var(--ink)',
-                          textDecoration: 'none',
-                        }}
-                      >
-                        {p.name}
-                      </Link>
-                      <StatusChip status={p.status} size="sm" />
-                      <span className="brand-badge">Mục tiêu v{p.target_version}</span>
-                      <span className="brand-badge">RoE v{p.policy_version}</span>
-                      <span className="brand-badge">{p.policy.network_profile}</span>
-                    </div>
-
-                    <p
-                      style={{
-                        fontSize: 'var(--text-sm)',
-                        color: 'var(--muted)',
-                        marginTop: 6,
-                        marginBottom: 8,
-                      }}
+          {projects.map((p) => (
+            <article key={p.project_id} className="card" aria-label={p.name}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+                <div style={{ flex: '1 1 320px', minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <Link
+                      to={projectPath(p.project_id)}
+                      style={{ fontSize: 'var(--text-base)', fontWeight: 700, color: 'var(--ink)', textDecoration: 'none' }}
                     >
-                      {p.objective}
-                    </p>
-
-                    <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
-                      <CopyableId value={p.project_id} prefix="Project" />
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 4,
-                          fontSize: 'var(--text-xs)',
-                          color: 'var(--muted)',
-                        }}
-                      >
-                        <CalendarClock size={13} />
-                        {formatScheduleSummary(p.schedule)}
-                      </span>
-                      {p.next_fire_at && (
-                        <span className="mono tabular" style={{ fontSize: 'var(--text-xs)', color: 'var(--ink)' }}>
-                          Lượt kế: {formatIsoDateTime(p.next_fire_at)}
-                        </span>
-                      )}
-                    </div>
+                      {p.name}
+                    </Link>
+                    <StatusChip status={p.status} size="sm" />
+                    <span className="brand-badge">{p.policy.network_profile}</span>
+                    <span className="brand-badge">RoE v{p.policy_version}</span>
+                    <FireFailureNotice project={p} />
                   </div>
-
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'flex-end',
-                      gap: 8,
-                    }}
-                  >
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                      <span className="mono tabular" style={{ fontSize: 'var(--text-xs)', color: 'var(--muted)' }}>
-                        {p.campaigns_total} lượt · ${p.spend_to_date.llm_cost_usd.toFixed(4)}
-                        {p.max_cost_per_day_usd !== null ? ` / $${p.max_cost_per_day_usd}/ngày` : ''}
-                      </span>
-                      {latest && (
-                        <Link
-                          to={`/campaigns/${latest.campaign_id}`}
-                          className="btn btn-sm"
-                          title={latest.name}
-                        >
-                          Lượt #{latest.run_no}: <StatusChip status={latest.status} size="sm" />
-                        </Link>
-                      )}
-                    </div>
-
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                      {p.campaigns_total >= 2 && (
-                        <Link to={`/projects/${p.project_id}/diff`} className="btn btn-sm">
-                          <GitCompare size={13} /> So sánh lượt
-                        </Link>
-                      )}
-                      <Link to={`/projects/${p.project_id}`} className="btn btn-sm btn-primary">
-                        Chi tiết dự án <ChevronRight size={14} />
-                      </Link>
-                    </div>
-                  </div>
+                  <p style={{ fontSize: 'var(--text-sm)', color: 'var(--muted)', margin: '6px 0' }}>{p.objective}</p>
+                  <CopyableId value={p.project_id} prefix="Project" />
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+                  {p.campaigns_total >= 2 && (
+                    <Link to={projectPath(p.project_id, 'diff')} className="btn btn-sm">
+                      <GitCompare size={13} /> So sánh lượt
+                    </Link>
+                  )}
+                  <Link to={projectPath(p.project_id)} className="btn btn-sm btn-primary">
+                    Chi tiết dự án <ChevronRight size={14} />
+                  </Link>
                 </div>
               </div>
-            );
-          })}
+              <div style={{ marginTop: 12 }}>
+                <ProjectFacts project={p} />
+              </div>
+            </article>
+          ))}
 
           {nextCursor && (
             <div style={{ display: 'flex', justifyContent: 'center', marginTop: 4 }}>
