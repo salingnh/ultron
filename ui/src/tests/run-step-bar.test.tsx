@@ -40,6 +40,46 @@ describe('Run step bar', () => {
     ]);
   });
 
+  it('shows what CVE matching did when the run recorded it, though no job ran', async () => {
+    const campaign = await mockHandlers.getCampaign(CAMPAIGN);
+    const stage = campaign.progress!.stages.find((item) => item.stage === 'vuln_match')!;
+    stage.status = 'done';
+    stage.cve_matching = {
+      matching: { status: 'succeeded' },
+      findings: { status: 'succeeded' },
+      candidates: 7,
+      retractions: 0,
+      findings_created: 3,
+    };
+    renderProgressTab();
+    const steps = within(await findStepBar()).getAllByRole('listitem');
+    expect(steps[3].textContent).toBe('Đối chiếu lỗ hổngXong7 ứng viên · 3 finding');
+  });
+
+  it('shows a failed matching step with its error code', async () => {
+    const campaign = await mockHandlers.getCampaign(CAMPAIGN);
+    const stage = campaign.progress!.stages.find((item) => item.stage === 'vuln_match')!;
+    stage.status = 'failed';
+    stage.cve_matching = {
+      matching: { status: 'failed', error_code: 'OperationalError' },
+      findings: { status: 'succeeded' },
+      candidates: 0,
+      retractions: 0,
+      findings_created: 0,
+    };
+    renderProgressTab();
+    const steps = within(await findStepBar()).getAllByRole('listitem');
+    expect(steps[3]).toHaveTextContent('đối chiếu lỗi (OperationalError)');
+  });
+
+  it('says there is no record when a finished run has no matching record and no job', async () => {
+    const campaign = await mockHandlers.getCampaign(CAMPAIGN);
+    campaign.progress!.stages.find((item) => item.stage === 'vuln_match')!.status = 'skipped';
+    renderProgressTab();
+    const steps = within(await findStepBar()).getAllByRole('listitem');
+    expect(steps[3].textContent).toBe('Đối chiếu lỗ hổngBỏ quaChưa có bản ghi đối chiếu CVE');
+  });
+
   it('shows the latest activity and the run totals', async () => {
     renderProgressTab();
     const bar = await findStepBar();

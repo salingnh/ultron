@@ -277,6 +277,72 @@ def test_finalize_activity_produces_findings_from_inside_an_event_loop(
     assert len(rows) == 3
 
 
+def _cve_matching_rows(dsn: str, campaign_id: str) -> list[dict[str, Any]]:
+    with connect(dsn) as connection:
+        return connection.execute(
+            "SELECT matching_error_code, findings_error_code, candidates, findings_created"
+            "  FROM campaign_cve_matching WHERE campaign_id = %s ORDER BY record_id",
+            (campaign_id,),
+        ).fetchall()
+
+
+def test_finalize_records_the_matching_outcome_and_a_retry_keeps_the_counts(
+    database: tuple[str, list[str]],
+) -> None:
+    """Item 343: the step bar reads this record; an idempotent retry must not zero it."""
+    dsn, jobs = database
+    fixtures.seed_intel(dsn)
+    ingest(
+        dsn,
+        jobs[0],
+        assets=fixtures.service_assets(),
+        observations=fixtures.service_observations(),
+        coverage=fixtures.coverage(),
+    )
+    _succeed_job(dsn, jobs[0])
+    with connect(dsn) as connection:
+        first = finalize(connection, CAMPAIGN_ID, OBJECTIVE_MET)
+        finalize(connection, CAMPAIGN_ID, OBJECTIVE_MET)
+    rows = _cve_matching_rows(dsn, CAMPAIGN_ID)
+    assert rows == [
+        {
+            "matching_error_code": None,
+            "findings_error_code": None,
+            "candidates": first.matches,
+            "findings_created": first.findings,
+        }
+    ]
+    assert first.matches == 3
+
+
+def test_finalize_records_a_failed_engine_by_class_name_only(
+    database: tuple[str, list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from aegis.m20_vuln.findings import FindingsEngine
+
+    def boom(self: FindingsEngine, **_kwargs: Any) -> Any:
+        raise psycopg.OperationalError("finding writer lost its connection")
+
+    dsn, jobs = database
+    fixtures.seed_intel(dsn)
+    ingest(
+        dsn,
+        jobs[0],
+        assets=fixtures.service_assets(),
+        observations=fixtures.service_observations(),
+        coverage=fixtures.coverage(),
+    )
+    _succeed_job(dsn, jobs[0])
+    monkeypatch.setattr(FindingsEngine, "run", boom)
+    with connect(dsn) as connection:
+        finalize(connection, CAMPAIGN_ID, OBJECTIVE_MET)
+    rows = _cve_matching_rows(dsn, CAMPAIGN_ID)
+    assert [(r["matching_error_code"], r["findings_error_code"]) for r in rows] == [
+        (None, "OperationalError")
+    ]
+    assert rows[0]["candidates"] == 3 and rows[0]["findings_created"] == 0
+
+
 def test_a_findings_failure_is_reported_as_findings_failed(
     database: tuple[str, list[str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -347,6 +347,50 @@ def run_findings(
     return created, None
 
 
+def _error_code(error: str | None) -> str | None:
+    """The exception class name of a `run_matcher`/`run_findings` error (`Type: message`)."""
+    return None if error is None else error.split(":", 1)[0].strip()[:80] or "Error"
+
+
+def record_cve_matching(
+    connection: psycopg.Connection[Any],
+    campaign_id: str,
+    *,
+    candidates: int,
+    retractions: int,
+    findings_created: int,
+    matching_error: str | None,
+    findings_error: str | None,
+) -> None:
+    """Record what the finalize matcher and finding engines did (item 343).
+
+    This step is not a capability job, so `Campaign.progress` cannot see it in `scan_job`. The row
+    is skipped when the campaign already holds a record with neither engine failed: both engines
+    are idempotent, so a retried or Continue-As-New finalize reports zero new candidates and must
+    not replace the counts of the pass that did the work. Only the exception class name is stored;
+    the message stays in the campaign's status reason.
+    """
+    connection.execute(
+        "INSERT INTO campaign_cve_matching ("
+        "  campaign_id, matching_error_code, findings_error_code,"
+        "  candidates, retractions, findings_created)"
+        " SELECT %s::uuid, %s, %s, %s, %s, %s"
+        "  WHERE NOT EXISTS ("
+        "    SELECT 1 FROM campaign_cve_matching"
+        "     WHERE campaign_id = %s::uuid"
+        "       AND matching_error_code IS NULL AND findings_error_code IS NULL)",
+        (
+            campaign_id,
+            _error_code(matching_error),
+            _error_code(findings_error),
+            candidates,
+            retractions,
+            findings_created,
+            campaign_id,
+        ),
+    )
+
+
 def run_incremental(connection: psycopg.Connection[Any], campaign_id: str) -> IncrementalFindings:
     """Match and raise the campaign's findings mid-campaign, without assessing or finalising.
 
@@ -467,6 +511,15 @@ def finalize(
         model=model,
         provider=provider,
         model_name=model_name,
+    )
+    record_cve_matching(
+        connection,
+        campaign_id,
+        candidates=matches,
+        retractions=retractions,
+        findings_created=findings,
+        matching_error=error,
+        findings_error=findings_error,
     )
     notes = _notes(incomplete, codes, error, truncated, findings_error, gaps)
     reason = proposed

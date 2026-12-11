@@ -20,11 +20,18 @@ from tests.pg import throwaway_database
 
 pytestmark = requires_postgres
 
+CUTOVER = "0027_roe_host_cutover.sql"
+
+
+def _cutover_position() -> int:
+    """Index of the cutover in the chain; later migrations must not move the test's boundary."""
+    return next(i for i, m in enumerate(contract_migrations()) if m.path.name == CUTOVER)
+
 
 @pytest.fixture
 def before_cutover() -> Iterator[tuple[str, psycopg.Connection]]:
     with throwaway_database() as dsn, psycopg.connect(dsn, autocommit=True) as connection:
-        apply_migrations(connection, contract_migrations()[:-1])
+        apply_migrations(connection, contract_migrations()[: _cutover_position()])
         yield dsn, connection
 
 
@@ -91,7 +98,7 @@ def test_converts_each_current_policy_and_keeps_old_signed_snapshots(
 
     preflight = inspect_cutover(conn)
     assert len(preflight) == 2 and all(not row["issues"] for row in preflight)
-    migration = contract_migrations()[-1]
+    migration = contract_migrations()[_cutover_position()]
     assert apply_migrations(conn, [migration]).applied == (migration.version,)
     assert not inspect_cutover(conn)
     assert apply_migrations(conn, [migration]).skipped == (migration.version,)
@@ -177,7 +184,7 @@ def test_preflight_reports_all_blockers_and_the_migration_changes_nothing(
     assert any(issue.get("count") == 1002 for issue in issues)
     assert len(rows) == 6
     with pytest.raises(psycopg.errors.CheckViolation, match="0027 RoE host exclusion preflight"):
-        conn.execute(contract_migrations()[-1].path.read_text())
+        conn.execute(contract_migrations()[_cutover_position()].path.read_text())
     conn.execute("ROLLBACK")
     assert inspect_cutover(conn) == rows
     assert (

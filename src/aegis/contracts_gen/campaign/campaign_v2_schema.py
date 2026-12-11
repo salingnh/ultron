@@ -100,18 +100,20 @@ class Status(StrEnum):
     skipped = "skipped"
 
 
-class StageProgress(BaseModel):
+class Status3(StrEnum):
+    succeeded = "succeeded"
+    failed = "failed"
+
+
+class CveStepOutcome(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    stage: StageName
-    status: Status = Field(
-        ...,
-        description="pending: chưa có job nào bắt đầu và lần chạy còn mở. running: còn job chưa kết thúc và đã có job bắt đầu hoặc kết thúc. failed: mọi job đã kết thúc, có ít nhất một job FAILED. done: mọi job đã kết thúc, không job nào FAILED, có ít nhất một job SUCCEEDED. skipped: lần chạy đã kết thúc mà bước không có job nào, hoặc các job của bước chỉ bị hủy / không bao giờ chạy.",
+    status: Status3
+    error_code: constr(pattern=r"^[A-Za-z_][A-Za-z0-9_.]{0,79}$") | None = Field(
+        None,
+        description="Tên lớp lỗi của lần chạy lỗi (không kèm thông điệp); chỉ có khi status là failed.",
     )
-    jobs_total: conint(ge=0)
-    jobs_done: conint(ge=0) = Field(..., description="Số job SUCCEEDED.")
-    jobs_failed: conint(ge=0) = Field(..., description="Số job FAILED.")
 
 
 class CampaignStatus(StrEnum):
@@ -139,6 +141,23 @@ class StatusLimit(BaseModel):
     max_prefixes: conint(ge=1)
 
 
+class CveMatching(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    matching: CveStepOutcome
+    findings: CveStepOutcome
+    candidates: conint(ge=0) = Field(
+        ..., description="Ứng viên khớp CVE mới mà matcher ghi ở lần finalize này."
+    )
+    retractions: conint(ge=0) = Field(
+        ..., description="Ứng viên mà matcher rút lại ở lần finalize này."
+    )
+    findings_created: conint(ge=0) = Field(
+        ..., description="Finding mới mà engine finding tạo ở lần finalize này."
+    )
+
+
 class CurrentActivity(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -150,6 +169,24 @@ class CurrentActivity(BaseModel):
     at: ids_v2_schema.Timestamp
     session_id: ids_v2_schema.Id | None = Field(
         None, description="Phiên agent của mục; vắng mặt khi mục không thuộc phiên nào."
+    )
+
+
+class StageProgress(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    stage: StageName
+    status: Status = Field(
+        ...,
+        description="pending: chưa có job nào bắt đầu và lần chạy còn mở. running: còn job chưa kết thúc và đã có job bắt đầu hoặc kết thúc. failed: mọi job đã kết thúc, có ít nhất một job FAILED (bước vuln_match còn failed khi matcher hoặc engine finding lỗi ở finalize). done: mọi job đã kết thúc, không job nào FAILED, có ít nhất một job SUCCEEDED. skipped: lần chạy đã kết thúc mà bước không có job nào, hoặc các job của bước chỉ bị hủy / không bao giờ chạy. Riêng vuln_match: có `cve_matching` không lỗi thì bước là done dù không có job.",
+    )
+    jobs_total: conint(ge=0)
+    jobs_done: conint(ge=0) = Field(..., description="Số job SUCCEEDED.")
+    jobs_failed: conint(ge=0) = Field(..., description="Số job FAILED.")
+    cve_matching: CveMatching | None = Field(
+        None,
+        description="Chỉ có ở bước `vuln_match`, và chỉ khi lúc finalize đã ghi lại kết quả đối chiếu CVE của lần chạy. Vắng mặt = chưa có bản ghi (lần chạy kết thúc trước khi có bản ghi, hoặc chưa finalize); khi đó `status` chỉ phản ánh job, không suy đoán từ nơi khác.",
     )
 
 
