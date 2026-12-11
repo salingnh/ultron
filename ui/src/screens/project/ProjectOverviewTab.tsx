@@ -1,6 +1,7 @@
 import React from 'react';
 import { formatOnExpiryLabel } from '../../utils/projectFormat';
 import { ProjectFacts } from '../../components/ProjectFacts';
+import { ProjectStatsBlock } from '../../components/ProjectStatsBlock';
 import { useProjectContext } from '../../utils/outlet';
 
 export const ProjectOverviewTab: React.FC = () => {
@@ -22,10 +23,8 @@ export const ProjectOverviewTab: React.FC = () => {
       </section>
 
       <section className="card" aria-label="Thống kê rủi ro">
-        <div className="card-title" style={{ marginBottom: 6 }}>Thống kê rủi ro</div>
-        <p style={{ fontSize: 'var(--text-sm)', color: 'var(--muted)' }}>
-          API chưa cung cấp thống kê tổng hợp của dự án (tài sản, finding theo mức độ, độ phủ).
-        </p>
+        <div className="card-title" style={{ marginBottom: 12 }}>Thống kê rủi ro</div>
+        <ProjectStatsBlock stats={project.stats} />
       </section>
     </div>
   );
