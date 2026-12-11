@@ -32,6 +32,8 @@ from aegis.m26_api import (
     activity,
     assets,
     capabilities,
+    chat,
+    chat_assistant,
     events,
     findings,
     flow,
@@ -76,15 +78,17 @@ NEO4J_PASSWORD_ENV = graph.NEO4J_PASSWORD_ENV
 
 def build_registry() -> RouterRegistry:
     """Every router this service mounts: campaigns (G1.1b), jobs (G1.1c), flow/events/capabilities
-    (G1.5a), the activity timeline (G1.6), assets (G1.4b), candidate vulnerabilities (G1.6 slice C),
-    findings and their lifecycle (G2 slice A), the JSON report snapshot/delta (G2 slice C), the
-    intel status read model (item 80) and the ingestion endpoint M27 owns (G1.4a/G1.5c)."""
+    (G1.5a), the activity timeline (G1.6), the read-only campaign Q&A, assets (G1.4b), candidate
+    vulnerabilities (G1.6 slice C), findings and their lifecycle (G2 slice A), the JSON report
+    snapshot/delta (G2 slice C), the intel status read model (item 80) and the ingestion endpoint
+    M27 owns (G1.4a/G1.5c)."""
     registry = RouterRegistry()
     projects.register(registry)
     register(registry)
     jobs.register(registry)
     flow.register(registry)
     activity.register(registry)
+    chat.register(registry)
     events.register(registry)
     capabilities.register(registry)
     assets.register(registry)
@@ -129,6 +133,7 @@ def create_production_app() -> FastAPI:
             cors_origins=cors_origins_from_env() or None,
             graph_driver=driver,
             severity_client=severity_client,
+            chat_model=chat_assistant.model_from_env(),
         )
         # M05 needs its own configured objects (manifest registry, signing ring); a manifest or key
         # problem aborts start-up instead of surfacing as an "unknown capability" on the first job.
