@@ -308,6 +308,7 @@
     },
     "ProjectStats": {
       "type": "object",
+      "description": "findings_open_by_severity, kev_open, confirmed_cves, corroborated_cves and confirmed_findings apply the project's inclusive severity_min_report floor. A null or UNRATED floor includes UNRATED findings. An INFO or higher floor excludes UNRATED findings.",
       "additionalProperties": false,
       "required": [
         "as_of",
@@ -317,6 +318,7 @@
         "findings_open_by_severity",
         "confirmed_cves",
         "corroborated_cves",
+        "confirmed_findings",
         "kev_open",
         "last_run_delta",
         "coverage_last_run",
@@ -349,7 +351,7 @@
         },
         "findings_open_by_severity": {
           "$ref": "#/$defs/FindingSeverityCounts",
-          "description": "Current open findings at each severity, including UNRATED findings."
+          "description": "Current open findings at each severity within the project reporting floor."
         },
         "confirmed_cves": {
           "type": "integer",
@@ -360,6 +362,16 @@
           "type": "integer",
           "minimum": 0,
           "description": "Distinct vulnerability IDs on CORROBORATED findings."
+        },
+        "confirmed_findings": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Open findings in CONFIRMED grouped by confirmed_by on their latest CONFIRMED transition, in transition sequence order.",
+          "required": ["operator", "ai"],
+          "properties": {
+            "operator": { "type": "integer", "minimum": 0 },
+            "ai": { "type": "integer", "minimum": 0 }
+          }
         },
         "kev_open": {
           "type": "integer",
