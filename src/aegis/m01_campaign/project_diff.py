@@ -129,13 +129,14 @@ def _side_coverage(
     return cov, covered_keys
 
 
-def _campaign_assets_by_kind(
-    connection: psycopg.Connection[Any], campaign_id: str
-) -> tuple[dict[str, str], dict[str, str]]:
-    rows = connection.execute(
+def _seen_assets(
+    connection: psycopg.Connection[Any], campaign_ids: list[Any]
+) -> list[Mapping[str, Any]]:
+    """Assets that a job of one of these campaigns actually saw (membership alone is not enough)."""
+    return connection.execute(
         """
         WITH jobs AS (
-            SELECT job_id FROM aegis.scan_job WHERE campaign_id = %s
+            SELECT job_id FROM aegis.scan_job WHERE campaign_id = ANY(%s)
         ), seen AS (
             SELECT o.subject_asset_id AS asset_id
               FROM aegis.observation o
@@ -157,11 +158,16 @@ def _campaign_assets_by_kind(
           JOIN aegis.asset a USING (asset_id)
          ORDER BY a.canonical_key
         """,
-        (campaign_id,),
+        (campaign_ids,),
     ).fetchall()
+
+
+def _campaign_assets_by_kind(
+    connection: psycopg.Connection[Any], campaign_id: str
+) -> tuple[dict[str, str], dict[str, str]]:
     non_service: dict[str, str] = {}
     services: dict[str, str] = {}
-    for row in rows:
+    for row in _seen_assets(connection, [campaign_id]):
         key = str(row["canonical_key"])
         kind = str(row["kind"])
         if kind == "service":
@@ -174,20 +180,19 @@ def _campaign_assets_by_kind(
 def _prior_seen_keys(
     connection: psycopg.Connection[Any], *, project_id: str, before_campaign_id: str
 ) -> set[str]:
-    rows = connection.execute(
+    """Assets that a job of an earlier run of the project actually saw."""
+    earlier = connection.execute(
         """
-        SELECT DISTINCT a.canonical_key
-          FROM aegis.asset_campaign ac
-          JOIN aegis.asset a ON a.asset_id = ac.asset_id
-          JOIN aegis.campaign c ON c.campaign_id = ac.campaign_id
-         WHERE c.project_id = %s
-           AND c.campaign_id <> %s
-           AND (c.created_at, c.campaign_id) < (
+        SELECT campaign_id
+          FROM aegis.campaign
+         WHERE project_id = %s
+           AND (created_at, campaign_id) < (
                SELECT created_at, campaign_id FROM aegis.campaign WHERE campaign_id = %s
            )
         """,
-        (project_id, before_campaign_id, before_campaign_id),
+        (project_id, before_campaign_id),
     ).fetchall()
+    rows = _seen_assets(connection, [r["campaign_id"] for r in earlier])
     return {str(r["canonical_key"]) for r in rows}
 
 
