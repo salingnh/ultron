@@ -10,10 +10,10 @@ against the contract before it leaves the app - a producer bug is a 500, never a
 the UI would render as truth.
 
 `listFindings` is a keyset page over `(last_seen, finding_id)` descending. `campaign_id` narrows to
-the campaigns that hold the finding's asset (`asset_campaign`), never to `first_campaign_id`: an
+the campaign that holds the finding's asset (`asset_campaign`), never to `first_campaign_id`: an
 asset found by one campaign is the same finding for every campaign that acquired it (the
-candidate rule of migration 0004/0008). `changed_since` filters on `last_seen`, the public "when
-was this finding last observed" instant.
+candidate rule of migration 0004/0008). Project scope includes those campaigns in the project.
+The `changed_since` filter uses the last observation time (`last_seen`).
 
 `transitionFinding` is the operator's lifecycle action. The table `finding/transitions.v2.yaml` is
 the rule (`aegis.common.finding_transitions`), the actor is the server-verified principal (the body
@@ -117,9 +117,11 @@ LIST_QUERY = (
     "       (SELECT array_agg(DISTINCT fs.provider) FROM finding_source fs"
     "         WHERE fs.finding_id = f.finding_id) AS providers"
     "  FROM finding f JOIN asset a ON a.asset_id = f.asset_id"
-    " WHERE (%s::uuid IS NULL OR EXISTS ("
-    "         SELECT 1 FROM asset_campaign ac"
-    "          WHERE ac.asset_id = f.asset_id AND ac.campaign_id = %s::uuid))"
+    " WHERE ((%s::uuid IS NULL AND %s::uuid IS NULL) OR EXISTS ("
+    "         SELECT 1 FROM asset_campaign ac JOIN campaign c USING (campaign_id)"
+    "          WHERE ac.asset_id = f.asset_id"
+    "            AND (%s::uuid IS NULL OR ac.campaign_id = %s::uuid)"
+    "            AND (%s::uuid IS NULL OR c.project_id = %s::uuid)))"
     "   AND (%s::uuid IS NULL OR f.asset_id = %s::uuid)"
     "   AND (%s::text[] IS NULL OR f.status = ANY(%s::text[]))"
     "   AND (%s::text[] IS NULL OR f.severity = ANY(%s::text[]))"
@@ -356,6 +358,7 @@ def list_findings(
     principal: Annotated[Principal, Depends(require_principal)],
     db: ConnectionDep,
     campaign_id: Annotated[str | None, Query()] = None,
+    project_id: Annotated[str | None, Query()] = None,
     asset_id: Annotated[str | None, Query()] = None,
     status: Annotated[list[str] | None, Query()] = None,
     severity_: Annotated[list[str] | None, Query(alias="severity")] = None,
@@ -371,7 +374,11 @@ def list_findings(
     del principal  # the dependency is the check; the read needs no actor
     if format != "json":
         raise _bad_request("only format=json is published at G2", "/format")
-    for name, value in (("campaign_id", campaign_id), ("asset_id", asset_id)):
+    for name, value in (
+        ("campaign_id", campaign_id),
+        ("project_id", project_id),
+        ("asset_id", asset_id),
+    ):
         if value is not None and not _is_id(value):
             raise _bad_request(f"{name} is not a valid id", f"/{name}")
     statuses = _split(status)
@@ -399,7 +406,11 @@ def list_findings(
         LIST_QUERY,
         (
             campaign_id,
+            project_id,
             campaign_id,
+            campaign_id,
+            project_id,
+            project_id,
             asset_id,
             asset_id,
             statuses,

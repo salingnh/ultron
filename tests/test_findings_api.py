@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -28,6 +29,7 @@ from aegis.m04_model.fake import FakeModelClient
 from aegis.m20_vuln import severity
 from aegis.m20_vuln.findings import FindingsEngine
 from aegis.m20_vuln.matching import Matcher
+from aegis.m26_api import assets, reports
 from aegis.m26_api import findings as findings_module
 from aegis.m26_api.app import API_PREFIX, create_app
 from aegis.m26_api.operator import TokenAuthenticator
@@ -71,6 +73,8 @@ def database() -> Iterator[tuple[str, list[str]]]:
 def _client(dsn: str, *, severity_client: Any | None = None) -> TestClient:
     registry = RouterRegistry()
     findings_module.register(registry)
+    assets.register(registry)
+    reports.register(registry)
     app = create_app(
         registry,
         operator_authenticator=TokenAuthenticator(support.operator_tokens()),
@@ -150,6 +154,107 @@ def test_list_findings_filters_by_campaign_status_severity_cve_and_kev(
     assert "CVE-2021-41773" in {item["vulnerability_ids"][0] for item in kev}
     assert _get(client, "/findings", kev=False).json()["items"]
     assert _get(client, "/findings", changed_since="2030-01-01T00:00:00Z").json()["items"] == []
+
+
+def test_project_filters_scope_asset_finding_and_report_reads(
+    database: tuple[str, list[str]],
+) -> None:
+    dsn, _ = database
+    with connect(dsn) as db:
+        # pipeline_database seeds roe-1 directly, outside the production sequence.
+        db.execute("SELECT aegis.next_policy_version()")
+    project_client, _ = support.build_app(dsn)
+    created = support.create_campaign(
+        project_client,
+        key="project-filter",
+        body=support.campaign_body(
+            name="Second project", targets={"domains": ["second-project.test"]}
+        ),
+    )
+    assert created.status_code == 201, created.text
+    other_project = created.json()["project_id"]
+    other_campaign = created.json()["open_campaign"]["campaign_id"]
+    rows = _finding_rows(dsn)
+    shared = _by_cve(dsn)["CVE-2021-41773"]
+    with connect(dsn) as db:
+        # The first project's finding is shared through its asset, not its first campaign.
+        db.execute(
+            "INSERT INTO asset_campaign (asset_id, campaign_id, first_seen) VALUES (%s, %s, now())",
+            (shared["asset_id"], other_campaign),
+        )
+        db.execute(
+            "INSERT INTO asset_alias (alias_id, asset_id, namespace, alias_value, observed_at)"
+            " VALUES (%s, %s, 'other', %s, now())",
+            (uuid7(), shared["asset_id"], "Shared%Alias"),
+        )
+        first_project_row = db.execute(
+            "SELECT project_id FROM campaign WHERE campaign_id = %s", (CAMPAIGN_ID,)
+        ).fetchone()
+        assert first_project_row is not None
+        first_project = str(first_project_row["project_id"])
+
+    client = _client(dsn)
+    filters = {"project_id": other_project}
+    listed = _get(client, "/assets", **filters)
+    assert listed.status_code == 200, listed.text
+    assert validation.openapi_response_validator("/assets").is_valid(listed.json())
+    assets_by_key = {item["canonical_key"]: item for item in listed.json()["items"]}
+    assert set(assets_by_key) == {fixtures.SERVICE_KEY, "dns:second-project.test"}
+    assert assets_by_key[fixtures.SERVICE_KEY]["asset_id"] == str(shared["asset_id"])
+    assert _get(client, "/assets", **filters, kind="service", q="shared%").json() == {
+        "items": [assets_by_key[fixtures.SERVICE_KEY]]
+    }
+    assert _get(client, "/assets", **filters, kind="domain").json() == {
+        "items": [assets_by_key["dns:second-project.test"]]
+    }
+    assert _get(client, "/assets", **filters, q="shared_").json() == {"items": []}
+    assert client.get(f"{API_PREFIX}/assets", params=filters).status_code == 401
+    assert _get(client, "/assets", **filters, cursor="bad").status_code == 400
+    assert _get(client, "/assets", **filters, kind="bad").status_code == 400
+
+    first_page = _get(client, "/assets", project_id=first_project, limit=1).json()
+    second_page = _get(
+        client, "/assets", project_id=first_project, cursor=first_page["next_cursor"]
+    ).json()
+    expected_assets = _get(client, "/assets", campaign_id=CAMPAIGN_ID).json()["items"]
+    assert len(expected_assets) > 1
+    assert first_page["items"] + second_page["items"] == expected_assets
+    assert "next_cursor" not in second_page
+
+    matching = sorted(
+        str(row["finding_id"]) for row in rows if row["asset_id"] == shared["asset_id"]
+    )
+    assert 0 < len(matching) < len(rows)
+    findings = _get(client, "/findings", **filters)
+    assert findings.status_code == 200, findings.text
+    assert sorted(item["finding_id"] for item in findings.json()["items"]) == matching
+    assert _get(client, "/assets", **filters, campaign_id=other_campaign).json() == listed.json()
+    assert (
+        _get(client, "/findings", **filters, campaign_id=other_campaign).json() == findings.json()
+    )
+    for path in ("/assets", "/findings"):
+        assert _get(client, path, **filters, campaign_id=CAMPAIGN_ID).json() == {"items": []}
+        assert _get(client, path, project_id=str(uuid7())).json() == {"items": []}
+
+    snapshot = _get(client, "/reports/snapshot", **filters)
+    assert snapshot.status_code == 200, snapshot.text
+    assert sorted(item["finding_id"] for item in snapshot.json()["findings"]) == matching
+    assert [item["asset_id"] for item in snapshot.json()["assets"]] == [str(shared["asset_id"])]
+    now = datetime.now(UTC)
+    window = {"from": (now - timedelta(days=1)).isoformat(), "to": now.isoformat()}
+    delta = _get(client, "/reports/delta", **filters, **window)
+    assert delta.status_code == 200, delta.text
+    assert sorted(item["finding_id"] for item in delta.json()["findings_new"]) == matching
+
+    for path, params in (
+        ("/assets", {}),
+        ("/findings", {}),
+        ("/reports/snapshot", {}),
+        ("/reports/delta", window),
+    ):
+        invalid = _get(client, path, project_id="invalid", **params)
+        assert invalid.status_code == 400, invalid.text
+        assert invalid.json()["field"] == "/project_id"
 
 
 def test_list_findings_refuses_a_bad_cursor_or_filter(database: tuple[str, list[str]]) -> None:

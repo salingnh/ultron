@@ -20,6 +20,9 @@ from typing import Any
 
 import pytest
 import yaml
+from fastapi.dependencies.models import Dependant
+from fastapi.dependencies.utils import _get_flat_fields_from_params, _get_param_aliases
+from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.testclient import TestClient
 
 from aegis import validation
@@ -56,7 +59,7 @@ CONTRACT_PATHS = (
     "/campaigns/{campaign_id}/resume",
     "/campaigns/{campaign_id}/cancel",
 )
-METHODS = frozenset({"get", "post", "put", "patch", "delete"})
+METHODS = frozenset({"get", "post", "put", "patch", "delete", "head", "options", "trace"})
 
 
 def _contract() -> dict[str, Any]:
@@ -284,3 +287,73 @@ def test_production_entrypoint_builds_the_campaign_app(
     )
     assert created.status_code == 201, created.text
     sys.modules.pop("aegis.m26_api.main", None)
+
+
+def _query_parameters(
+    document: dict[str, Any], path_item: dict[str, Any], operation: dict[str, Any]
+) -> set[str]:
+    names: set[str] = set()
+    for parameter in (*path_item.get("parameters", ()), *operation.get("parameters", ())):
+        while "$ref" in parameter:
+            reference = parameter["$ref"]
+            assert reference.startswith("#/"), f"expected a local parameter reference: {reference}"
+            parameter = document
+            for key in reference.removeprefix("#/").split("/"):
+                parameter = parameter[key.replace("~1", "/").replace("~0", "~")]
+        if parameter["in"] == "query":
+            names.add(parameter["name"])
+    return names
+
+
+def _accepted_query_parameters(dependant: Dependant) -> set[str]:
+    names = {
+        name
+        for field in _get_flat_fields_from_params(dependant.query_params)
+        for _, name in _get_param_aliases(field)
+    }
+    for dependency in dependant.dependencies:
+        names.update(_accepted_query_parameters(dependency))
+    return names
+
+
+@requires_postgres
+def test_query_parameters_match_the_full_api_contract(
+    monkeypatch: pytest.MonkeyPatch, dsn: str, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("AEGIS_PG_DSN", dsn)
+    monkeypatch.setenv(OPERATOR_TOKENS_FILE, support.write_token_file(tmp_path / "operators.json"))
+    monkeypatch.setenv("AEGIS_ALLOW_DEV_SIGNING_KEY", "1")
+    contract = _contract()
+    app = _import_main().app
+
+    declared = {
+        (f"{API_PREFIX}{path}", method): _query_parameters(contract, item, operation)
+        for path, item in contract["paths"].items()
+        for method, operation in item.items()
+        if method in METHODS
+    }
+    # Read FastAPI's parameter and dependency metadata so OpenAPI overrides cannot mask drift.
+    accepted: dict[tuple[str, str], set[str]] = {}
+    for route in iter_route_contexts(app.routes):
+        path = route.path_format
+        if not isinstance(route.original_route, APIRoute) or not path:
+            continue
+        if path.startswith(f"{API_PREFIX}/"):
+            names = _accepted_query_parameters(route.dependant)
+            for method in route.methods or ():
+                accepted[path, method.lower()] = names
+    differences = []
+    for path, method in sorted(declared.keys() | accepted.keys()):
+        label = f"{method.upper()} {path}"
+        expected = declared.get((path, method))
+        actual = accepted.get((path, method))
+        if expected is None:
+            differences.append(f"{label}: absent from OpenAPI contract")
+        elif actual is None:
+            differences.append(f"{label}: no FastAPI route (declares {sorted(expected)})")
+        elif expected != actual:
+            differences.append(
+                f"{label}: missing from route {sorted(expected - actual)}, "
+                f"missing from contract {sorted(actual - expected)}"
+            )
+    assert not differences, "\n".join(differences)
