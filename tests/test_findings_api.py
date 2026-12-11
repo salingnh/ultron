@@ -18,11 +18,13 @@ from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import psycopg
 import pytest
 import yaml
 from fastapi.testclient import TestClient
 
 from aegis import validation
+from aegis.common.finding_transitions import rule_for
 from aegis.common.repo import repository_root
 from aegis.contracts_gen.agent.model_response_v2_schema import ModelResponse
 from aegis.m04_model.fake import FakeModelClient
@@ -33,12 +35,14 @@ from aegis.m26_api import assets, reports
 from aegis.m26_api import findings as findings_module
 from aegis.m26_api.app import API_PREFIX, create_app
 from aegis.m26_api.operator import TokenAuthenticator
+from aegis.m26_api.projects import register as register_projects
 from aegis.m26_api.registry import RouterRegistry
 from aegis.m27_ingestion.ids import uuid7
 from tests import campaign_support as support
 from tests import g16c_support as fixtures
 from tests.db_support import requires_postgres
 from tests.m23_support import CAMPAIGN_ID, connect, ingest, pipeline_database
+from tests.support_ingestion import seed_evidence
 
 pytestmark = requires_postgres
 
@@ -54,7 +58,7 @@ CONTRACT_PATHS = (
 
 @pytest.fixture()
 def database() -> Iterator[tuple[str, list[str]]]:
-    with pipeline_database(jobs=1) as (dsn, jobs):
+    with pipeline_database(jobs=2) as (dsn, jobs):
         receipt = ingest(
             dsn,
             jobs[0],
@@ -75,6 +79,7 @@ def _client(dsn: str, *, severity_client: Any | None = None) -> TestClient:
     findings_module.register(registry)
     assets.register(registry)
     reports.register(registry)
+    register_projects(registry)
     app = create_app(
         registry,
         operator_authenticator=TokenAuthenticator(support.operator_tokens()),
@@ -646,7 +651,7 @@ def test_assessment_without_a_model_stores_unrated_with_the_reason(
 
 
 def _scripted_response(
-    finding_id: str, evidence_id: str, *, ref: str | None = None
+    finding_id: str, evidence_id: str, *, ref: str | None = None, confidence: float | None = None
 ) -> ModelResponse:
     template = json.loads(
         (
@@ -657,6 +662,8 @@ def _scripted_response(
     template["parsed"]["reasons"] = [
         f"CVE on {finding_id} với bằng chứng {evidence_id} và chưa có đối chứng âm"
     ]
+    if confidence is not None:
+        template["parsed"]["confidence"] = confidence
     template["message"]["content"][0]["text"] = json.dumps(template["parsed"])
     return ModelResponse.model_validate(template)
 
@@ -768,6 +775,158 @@ def test_an_exhausted_campaign_budget_keeps_the_finding_unrated(
     assert record["failure"]["code"] == "POLICY_DENIED"
     assert "budget" in record["failure"]["message"]
     assert fake.calls == []
+
+
+def _project_id(dsn: str) -> str:
+    with connect(dsn) as db:
+        row = db.execute(
+            "SELECT project_id FROM campaign WHERE campaign_id = %s", (CAMPAIGN_ID,)
+        ).fetchone()
+        assert row is not None
+        return str(row["project_id"])
+
+
+@pytest.mark.parametrize("source", ("CANDIDATE", "CORROBORATED", "REGRESSED"))
+def test_confirmation_transition_table(source: str) -> None:
+    for actor in ("operator", "M24"):
+        rule = rule_for(source, "CONFIRMED", actor)
+        assert rule is not None
+        assert rule.requires == ("reason", "linked_evidence")
+    assert rule_for(source, "CONFIRMED", "M20") is None
+
+
+def test_confirmed_exit_transition_table() -> None:
+    for target, actor, requirement in (
+        ("VERIFIED", "M21", "evidence"),
+        ("FIXED", "M20", "evidence"),
+        ("FIXED", "M21", "evidence"),
+        ("FALSE_POSITIVE", "operator", "reason"),
+        ("ACCEPTED_RISK", "operator", "reason"),
+    ):
+        rule = rule_for("CONFIRMED", target, actor)
+        assert rule is not None
+        assert rule.requires == (requirement,)
+    assert rule_for("CONFIRMED", "VERIFIED", "operator") is None
+    assert rule_for("VERIFIED", "CONFIRMED", "operator") is None
+    assert rule_for("CONFIRMED", "FALSE_POSITIVE", "M24") is None
+
+
+def test_operator_confirmation_uses_only_linked_evidence(database: tuple[str, list[str]]) -> None:
+    dsn, jobs = database
+    rows = _by_cve(dsn)
+    finding = rows["CVE-2021-41773"]
+    other_finding_id = str(rows["CVE-2021-23017"]["finding_id"])
+    finding_id = str(finding["finding_id"])
+    client = _client(dsn)
+    path = f"{API_PREFIX}/findings/{finding_id}"
+    own_id = _get(client, f"/findings/{finding_id}/history").json()["runs"][0]["evidence_id"]
+    with psycopg.connect(dsn) as db:
+        db.execute("SET search_path = aegis, public")
+        other_id = seed_evidence(db, jobs[1], sha256="a" * 64, size_bytes=10)
+        own_id_2 = seed_evidence(db, jobs[1], sha256="b" * 64, size_bytes=10)
+        for identifier, evidence_id in ((other_finding_id, other_id), (finding_id, own_id_2)):
+            db.execute(
+                "INSERT INTO finding_run"
+                " (finding_id, scan_id, seen, status, severity, evidence_id, observed_at)"
+                " VALUES (%s, %s, true, 'CANDIDATE', 'UNRATED', %s, now())",
+                (identifier, jobs[1], evidence_id),
+            )
+
+    headers = {**support.auth(), "Idempotency-Key": "confirm-linked-evidence"}
+    body = {"to": "CONFIRMED", "reason": "Reviewed stored evidence", "expected_seq": 1}
+    for invalid in (
+        body,
+        {**body, "evidence_ids": [own_id, other_id]},
+        {**body, "evidence_ids": [own_id], "reason": "   "},
+    ):
+        response = client.post(f"{path}/transitions", headers=headers, json=invalid)
+        assert response.status_code == 400, response.text
+    response = client.post(
+        f"{path}/transitions", headers=headers, json={**body, "evidence_ids": [own_id, own_id_2]}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "CONFIRMED"
+    history = _get(client, f"/findings/{finding_id}/history").json()["transitions"][-1]
+    assert history["confirmed_by"] == "operator"
+    assert history["actor"]["kind"] == "operator"
+    assert history["reason"] == body["reason"]
+    assert history["evidence_ids"] == [own_id, own_id_2]
+
+
+@pytest.mark.parametrize(
+    ("cve", "threshold", "confidence", "confirmed"),
+    (
+        ("CVE-2021-23017", None, 1.0, False),
+        ("CVE-2021-23017", 0.8, 0.79, False),
+        ("CVE-2021-23017", 0.8, 0.8, True),
+        ("CVE-2021-41773", 0.0, 1.0, False),
+    ),
+)
+def test_ai_confirmation_applies_current_project_threshold_and_kev(
+    database: tuple[str, list[str]],
+    cve: str,
+    threshold: float | None,
+    confidence: float,
+    confirmed: bool,
+) -> None:
+    dsn, _ = database
+    finding_id = str(_by_cve(dsn)[cve]["finding_id"])
+    client = _client(dsn)
+    project_id = _project_id(dsn)
+    patch = client.patch(
+        f"{API_PREFIX}/projects/{project_id}",
+        headers=support.auth(),
+        json={"ai_confirm_min_confidence": threshold},
+    )
+    assert patch.status_code == 200, patch.text
+    history_url = f"/findings/{finding_id}/history"
+    evidence_id = _get(client, history_url).json()["runs"][0]["evidence_id"]
+    fake = FakeModelClient([_scripted_response(finding_id, evidence_id, confidence=confidence)])
+    client = _client(dsn, severity_client=(fake, "anthropic", "configured-model"))
+    for _ in range(2):
+        assessment = client.post(
+            f"{API_PREFIX}/findings/{finding_id}/assessment", headers=support.auth()
+        )
+        assert assessment.status_code == 200, assessment.text
+        assert assessment.json()["confidence"] == confidence
+    finding = _get(client, f"/findings/{finding_id}").json()
+    assert finding["status"] == ("CONFIRMED" if confirmed else "CANDIDATE")
+    assert len(fake.calls) == 1
+    history = _get(client, history_url).json()["transitions"]
+    assert len(history) == (2 if confirmed else 1)
+    if confirmed:
+        assert history[-1]["confirmed_by"] == "ai"
+        assert history[-1]["actor"] == {
+            "kind": "agent",
+            "id": assessment.json()["assessed_by"]["session_id"],
+        }
+        assert history[-1]["evidence_ids"] == [evidence_id]
+
+
+def test_project_triage_floor_is_inclusive_and_explicit_severity_overrides(
+    database: tuple[str, list[str]],
+) -> None:
+    dsn, _ = database
+    project_id = _project_id(dsn)
+    client = _client(dsn)
+    url = f"{API_PREFIX}/projects/{project_id}"
+    for invalid in ({"severity_min_report": "UNKNOWN"}, {"ai_confirm_min_confidence": 1.1}):
+        patch = client.patch(url, headers=support.auth(), json=invalid)
+        assert patch.status_code == 400, patch.text
+    patch = client.patch(url, headers=support.auth(), json={"severity_min_report": "MEDIUM"})
+    assert patch.status_code == 200, patch.text
+    assert patch.json()["severity_min_report"] == "MEDIUM"
+    finding_id = str(_by_cve(dsn)["CVE-2021-23017"]["finding_id"])
+    with connect(dsn) as db:
+        db.execute("UPDATE finding SET severity = 'MEDIUM' WHERE finding_id = %s", (finding_id,))
+    for scope in ({"project_id": project_id}, {"campaign_id": CAMPAIGN_ID}):
+        page = _get(client, "/findings", **scope)
+        assert page.status_code == 200, page.text
+        assert [item["finding_id"] for item in page.json()["items"]] == [finding_id]
+        assert len(_get(client, "/findings", severity="UNRATED", **scope).json()["items"]) == 2
+    patch = client.patch(url, headers=support.auth(), json={"severity_min_report": None})
+    assert patch.status_code == 200, patch.text
+    assert len(_get(client, "/findings", project_id=project_id).json()["items"]) == 3
 
 
 def test_served_openapi_matches_the_contract_for_the_findings_operations() -> None:

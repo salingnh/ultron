@@ -3,7 +3,9 @@
 
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, confloat, constr
+from pydantic import BaseModel, ConfigDict, Field, confloat, constr
+
+from ..finding import severity_assessment_v2_schema
 
 
 class OnExpiry(StrEnum):
@@ -19,3 +21,11 @@ class ProjectUpdate(BaseModel):
     on_expiry: OnExpiry | None = None
     chat_max_cost_usd_per_day: confloat(ge=0.0, le=1000.0) | None = None
     labels: dict[str, constr(max_length=200)] | None = None
+    severity_min_report: severity_assessment_v2_schema.Severity | None = Field(
+        None,
+        description="Minimum severity for the default project triage list. Null shows all severities.",
+    )
+    ai_confirm_min_confidence: confloat(ge=0.0, le=1.0) | None = Field(
+        None,
+        description="Minimum confidence for AI confirmation. Null disables AI confirmation.",
+    )

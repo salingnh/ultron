@@ -21,7 +21,7 @@ the caller read; a row that already moved raises `TransitionRefused`.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
@@ -47,6 +47,14 @@ EVENT_SCHEMA = "events/finding.changed.v2.schema.json"
 
 class TransitionRefused(ValueError):
     """The change is not allowed by the table, or the finding is no longer at `seq - 1`."""
+
+
+class AiConfirmationForbidden(TransitionRefused):
+    """The requesting project cannot confirm this finding automatically."""
+
+
+class TransitionEvidenceInvalid(TransitionRefused):
+    """Confirmation evidence is missing or unrelated to the finding."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +101,49 @@ def _asset_of(connection: psycopg.Connection[Any], finding_id: str) -> str:
     return str(row["asset_id"])
 
 
+def _ai_confirmation_allowed(
+    connection: psycopg.Connection[Any],
+    *,
+    finding_id: str,
+    campaign_id: str,
+    confidence: float,
+) -> bool:
+    """Read the requesting project's threshold and check the current KEV catalog."""
+    row = connection.execute(
+        "SELECT p.ai_confirm_min_confidence AS threshold, EXISTS ("
+        " SELECT 1 FROM vulnerability_current vc WHERE vc.source = 'kev'"
+        " AND NOT vc.withdrawn AND vc.vulnerability_id = ANY(f.vulnerability_ids)"
+        ") AS kev FROM finding f CROSS JOIN campaign c"
+        " JOIN project p ON p.project_id = c.project_id"
+        " WHERE f.finding_id = %s AND c.campaign_id = %s FOR SHARE OF p",
+        (finding_id, campaign_id),
+    ).fetchone()
+    return (
+        row is not None
+        and not row["kev"]
+        and row["threshold"] is not None
+        and float(row["threshold"]) <= confidence <= 1
+    )
+
+
+def _require_linked_evidence(
+    connection: psycopg.Connection[Any], finding_id: str, evidence_ids: Sequence[str]
+) -> None:
+    if not evidence_ids:
+        raise TransitionEvidenceInvalid("confirmation requires linked evidence")
+    rows = connection.execute(
+        "SELECT e.evidence_id FROM evidence e"
+        " WHERE e.evidence_id = ANY(%s::uuid[]) AND (EXISTS ("
+        " SELECT 1 FROM finding_run fr WHERE fr.finding_id = %s"
+        " AND fr.evidence_id = e.evidence_id"
+        " ) OR EXISTS (SELECT 1 FROM finding_source fs WHERE fs.finding_id = %s"
+        " AND e.evidence_id = ANY(fs.evidence_ids)))",
+        (list(evidence_ids), finding_id, finding_id),
+    ).fetchall()
+    if len(rows) != len(evidence_ids):
+        raise TransitionEvidenceInvalid("each evidence ID must already be linked to this finding")
+
+
 def write_transition(
     connection: psycopg.Connection[Any],
     *,
@@ -109,6 +160,8 @@ def write_transition(
     producer: str,
     campaign_id: str | None = None,
     trace: Mapping[str, Any] | None = None,
+    evidence_ids: Sequence[str] = (),
+    assessment_confidence: float | None = None,
 ) -> TransitionWrite:
     """Apply one allowed status change and publish it; raises `TransitionRefused` otherwise.
 
@@ -118,16 +171,35 @@ def write_transition(
     """
     if seq < 1:
         raise TransitionRefused(f"transition seq {seq} is not a positive sequence")
-    rule = rule_for(from_status, to_status, _actor_token(actor))
+    token = _actor_token(actor)
+    if to_status == "CONFIRMED" and actor.get("kind") == "agent" and producer == "M24":
+        token = "M24"
+    rule = rule_for(from_status, to_status, token)
     if rule is None:
         raise TransitionRefused(
             f"transitions.v2.yaml refuses {from_status} -> {to_status} by {_actor_token(actor)}"
         )
-    if "reason" in rule.requires and not reason:
+    if "reason" in rule.requires and not reason.strip():
         raise TransitionRefused("transitions.v2.yaml requires a reason for this change")
     if "evidence" in rule.requires and not evidence_id:
         raise TransitionRefused("transitions.v2.yaml requires evidence for this change")
     campaign = campaign_id if campaign_id is not None else _campaign_of(connection, finding_id)
+    confirmed_by = None
+    if "linked_evidence" in rule.requires:
+        evidence_ids = list(evidence_ids) or ([evidence_id] if evidence_id is not None else [])
+        _require_linked_evidence(connection, finding_id, evidence_ids)
+        evidence_id = evidence_ids[0]
+        confirmed_by = "operator" if token == "operator" else "ai"
+        if confirmed_by == "ai" and (
+            assessment_confidence is None
+            or not _ai_confirmation_allowed(
+                connection,
+                finding_id=finding_id,
+                campaign_id=campaign,
+                confidence=assessment_confidence,
+            )
+        ):
+            raise AiConfirmationForbidden("project triage policy forbids AI confirmation")
     asset_id = _asset_of(connection, finding_id)
     changed_at = now(connection)
     if from_status is None:
@@ -148,8 +220,8 @@ def write_transition(
             )
     connection.execute(
         "INSERT INTO finding_transition (finding_id, seq, from_status, to_status, reason,"
-        " evidence_id, actor, cause, created_at)"
-        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        " evidence_id, actor, cause, created_at, confirmed_by, evidence_ids)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
         (
             finding_id,
             seq,
@@ -160,6 +232,8 @@ def write_transition(
             Jsonb(dict(actor)),
             cause,
             changed_at,
+            confirmed_by,
+            list(evidence_ids) if confirmed_by is not None else None,
         ),
     )
     payload: dict[str, Any] = {

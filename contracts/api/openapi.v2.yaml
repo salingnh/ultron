@@ -1209,7 +1209,7 @@ paths:
         in: query
         schema:
           type: array
-          maxItems: 7
+          maxItems: 8
           items:
             $ref: ../finding/finding-status.v2.schema.json
       - name: group_by
@@ -1624,6 +1624,7 @@ paths:
         explode: false
       - name: severity
         in: query
+        description: An explicit severity filter overrides the project reporting floor.
         schema:
           type: array
           items:
@@ -1996,6 +1997,15 @@ paths:
                           type: string
                         evidence_id:
                           $ref: ../common/ids.v2.schema.json#/$defs/Id
+                        evidence_ids:
+                          type: array
+                          minItems: 1
+                          uniqueItems: true
+                          items:
+                            $ref: ../common/ids.v2.schema.json#/$defs/Id
+                        confirmed_by:
+                          type: string
+                          enum: [operator, ai]
                         actor:
                           $ref: ../common/ids.v2.schema.json#/$defs/Actor
                         cause:

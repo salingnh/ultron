@@ -6,6 +6,7 @@
   "enum": [
     "CANDIDATE",
     "CORROBORATED",
+    "CONFIRMED",
     "VERIFIED",
     "FALSE_POSITIVE",
     "ACCEPTED_RISK",

@@ -205,6 +205,8 @@ def _project_row_to_wire(
         ),
         "schedule": schedule,
         "on_expiry": row["on_expiry"],
+        "severity_min_report": row["severity_min_report"],
+        "ai_confirm_min_confidence": row["ai_confirm_min_confidence"],
         "next_fire_at": timestamp(next_fires[0]) if next_fires else None,
         "open_campaign": _campaign_summary_to_wire(open_campaign),
         "latest_campaign": _campaign_summary_to_wire(latest_campaign),
@@ -595,7 +597,7 @@ def update_project(
     actor: Mapping[str, Any],
     trace_id: str,
 ) -> dict[str, Any]:
-    """PATCH /projects/{id}: update name, on_expiry, labels or the daily chat cost cap."""
+    """PATCH /projects/{id}: update editable project settings."""
     row = _lock_project(connection, project_id)
     if row["status"] == "CLOSED":
         raise ProjectRuleConflict(project_id, "project_closed", "Dự án đã đóng vĩnh viễn.")
@@ -604,6 +606,10 @@ def update_project(
     new_on_expiry = body["on_expiry"] if "on_expiry" in body else row["on_expiry"]
     new_labels = body["labels"] if "labels" in body else row["labels"]
     new_chat_cap = body.get("chat_max_cost_usd_per_day")
+    severity_min_report = body.get("severity_min_report", row["severity_min_report"])
+    ai_confirm_min_confidence = body.get(
+        "ai_confirm_min_confidence", row["ai_confirm_min_confidence"]
+    )
 
     connection.execute(
         """
@@ -611,10 +617,20 @@ def update_project(
            SET name = %s,
                on_expiry = %s,
                labels = %s,
+               severity_min_report = %s,
+               ai_confirm_min_confidence = %s,
                chat_max_cost_usd_per_day = coalesce(%s, chat_max_cost_usd_per_day)
          WHERE project_id = %s
         """,
-        (new_name, new_on_expiry, Jsonb(dict(new_labels or {})), new_chat_cap, project_id),
+        (
+            new_name,
+            new_on_expiry,
+            Jsonb(dict(new_labels or {})),
+            severity_min_report,
+            ai_confirm_min_confidence,
+            new_chat_cap,
+            project_id,
+        ),
     )
     record_audit(
         connection,
