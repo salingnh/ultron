@@ -24,6 +24,7 @@ import pytest
 
 from aegis.common import dns_cname
 from aegis.common import platform as platform_set
+from aegis.common.scope_exclusions import ScopeExclusions
 from aegis.m05_registry import egress as m05_egress
 from aegis.m05_registry.errors import M05Error
 from aegis.m05_registry.service import PostgresJobService
@@ -153,14 +154,18 @@ def test_build_policy_refuses_a_signed_target_inside_the_platform_deny_set() -> 
     assert caught.value.code == "POLICY_DENIED"
 
 
-def test_build_policy_refuses_a_signed_target_inside_the_campaign_denylist() -> None:
+@pytest.mark.parametrize("legacy", [False, True])
+def test_build_policy_refuses_a_signed_target_inside_the_campaign_denylist(legacy: bool) -> None:
     task, manifest, raw = _bound_task(["203.0.113.10"], [80])
-    with pytest.raises(SpecError, match="target_denylist"):
+    with pytest.raises(SpecError, match="campaign host exclusion"):
         m06_support.build_policy_for(
             task,
             manifest,
             raw,
-            target_denylist=("203.0.113.0/24",),
+            scope_exclusions=ScopeExclusions()
+            if legacy
+            else ScopeExclusions.from_policy({"scope_exclusions": {"hosts": ["203.0.113.0/24"]}}),
+            legacy_denylist=("203.0.113.0/24",) if legacy else (),
             input_values=_input(["203.0.113.10"], [80]),
         )
 

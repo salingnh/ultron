@@ -585,26 +585,6 @@ export const RoEPolicyFields: React.FC<RoEPolicyFieldsProps> = ({
         />
       </div>
 
-      <div className="form-field" style={{ marginBottom: 0 }}>
-        <label className="form-label" htmlFor={`${idPrefix}-target-denylist`}>
-          Loại trừ Mục tiêu (target_denylist — mỗi dòng một mục tiêu)
-        </label>
-        <textarea
-          id={`${idPrefix}-target-denylist`}
-          className="form-textarea"
-          style={{ minHeight: 58 }}
-          placeholder="Ví dụ: vault.internal.example"
-          value={values.targetDenylistText}
-          disabled={disabled}
-          aria-invalid={Boolean(clientErrors.targetDenylistText || serverErrors.targetDenylistText)}
-          onChange={(e) => onChange({ targetDenylistText: e.target.value })}
-        />
-        <InlineFieldError
-          clientError={clientErrors.targetDenylistText}
-          serverError={serverErrors.targetDenylistText}
-        />
-      </div>
-
       <div className="form-field" style={{ marginTop: 12 }}>
         <label className="form-label" htmlFor={`${idPrefix}-excluded-hosts`}>
           Host ngoài phạm vi (scope_exclusions.hosts — mỗi dòng một host, *.tên-miền, IP hoặc CIDR)

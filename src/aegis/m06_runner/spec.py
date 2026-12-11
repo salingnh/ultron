@@ -45,6 +45,7 @@ from aegis import validation
 from aegis.common.networks import PRIVATE_NETWORKS, is_private, subnet_inside
 from aegis.common.ports import ContainerSpec
 from aegis.common.repo import repository_root
+from aegis.common.scope_exclusions import ScopeExclusions
 from aegis.contracts_gen.capability.approved_task_v2_schema import ApprovedTask
 from aegis.contracts_gen.capability.provider_manifest_v2_schema import ProviderManifest
 from aegis.m05_registry.signing import DEV_KEY_ID, KeyRing, SignatureError
@@ -674,7 +675,7 @@ def _declared_sources(manifest: ProviderManifest) -> tuple[netpolicy.SourceAllow
     return tuple(sources)
 
 
-def _denylist_networks(denylist: Sequence[str]) -> tuple[Any, ...]:
+def _legacy_denylist_networks(denylist: Sequence[str]) -> tuple[Any, ...]:
     networks: list[Any] = []
     for entry in denylist:
         try:
@@ -741,7 +742,8 @@ def build_policy(
     task_body: Mapping[str, Any],
     key_ring: KeyRing,
     platform_cidrs: Sequence[str] = (),
-    target_denylist: Sequence[str] = (),
+    scope_exclusions: ScopeExclusions = ScopeExclusions(),
+    legacy_denylist: Sequence[str] = (),
     resolver: netpolicy.Resolver | None = None,
     schema: Mapping[str, Any] | None = None,
     authorization: Authorization | None = None,
@@ -853,6 +855,10 @@ def build_policy(
                 f"signed binding entry {host}:{port} is in the always-deny set ({denied.value})",
             )
     for dns_name in dns_entries:
+        if scope_exclusions.excludes_host(dns_name):
+            raise SpecError(
+                "POLICY_DENIED", f"signed DNS target {dns_name} matches a campaign host exclusion"
+            )
         denied = denyset.denied_host(dns_name)
         if denied is not None:
             raise SpecError(
@@ -865,7 +871,8 @@ def build_policy(
     #     range the RoE did not list. The broker would re-check them per connection, but the L3
     #     gateway installs one nft rule per signed pair, and its allow set must not contain them.
     platform_networks = tuple(ipaddress.ip_network(entry, strict=False) for entry in platform_cidrs)
-    denylist_networks = _denylist_networks(target_denylist)
+    legacy_networks = _legacy_denylist_networks(legacy_denylist)
+    denylist_networks = (*scope_exclusions.networks, *legacy_networks)
     authorized_private = _signed_private_cidrs(binding)
     for address in target_addresses:
         parsed, embedded = denyset.checked_address(address)
@@ -885,10 +892,12 @@ def build_policy(
                 "POLICY_DENIED",
                 f"signed target address {address} is inside the platform deny set",
             )
-        if any(parsed.version == net.version and parsed in net for net in denylist_networks):
+        if scope_exclusions.excludes_host(str(parsed)) or any(
+            parsed.version == net.version and parsed in net for net in legacy_networks
+        ):
             raise SpecError(
                 "POLICY_DENIED",
-                f"signed target address {address} is inside the campaign target_denylist",
+                f"signed target address {address} matches a campaign host exclusion",
             )
         if (
             profile == "internet"
@@ -1127,7 +1136,8 @@ def build_spec(
     key_ring: KeyRing,
     broker_proxy: str | None = None,
     platform_cidrs: Sequence[str] = (),
-    target_denylist: Sequence[str] = (),
+    scope_exclusions: ScopeExclusions = ScopeExclusions(),
+    legacy_denylist: Sequence[str] = (),
     manifest_bytes: bytes | None = None,
     resolver: netpolicy.Resolver | None = None,
     authorization: Authorization | None = None,
@@ -1188,7 +1198,8 @@ def build_spec(
         task_body=task_body,
         key_ring=key_ring,
         platform_cidrs=platform_cidrs,
-        target_denylist=target_denylist,
+        scope_exclusions=scope_exclusions,
+        legacy_denylist=legacy_denylist,
         resolver=resolver,
         schema=schema,
         authorization=authorization,

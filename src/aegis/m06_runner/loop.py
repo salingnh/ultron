@@ -40,6 +40,7 @@ import psycopg
 
 from aegis.common import platform as platform_set
 from aegis.common.repo import repository_root
+from aegis.common.scope_exclusions import ScopeExclusions
 from aegis.contracts_gen.capability.approved_task_v2_schema import ApprovedTask
 from aegis.contracts_gen.capability.provider_manifest_v2_schema import ProviderManifest
 from aegis.contracts_gen.common.ids_v2_schema import Classification
@@ -254,7 +255,7 @@ def plan_for(
         raise JobPlanError(
             "DEPENDENCY_MISSING", f"job {job_id}'s pinned manifest {pin} is not registered"
         ) from error
-    limits, denylist = _signed_policy(conn, str(text(task.policy_version)))
+    limits, exclusions, legacy = _signed_policy(conn, str(text(task.policy_version)))
     # R6: the authorization is a structured object, never a rendered string. A mapping with missing
     # fields used to render as " |  |  | " and pass a non-empty check.
     authorization, problem = authorization_of(_authorization(conn, str(text(task.policy_version))))
@@ -270,7 +271,8 @@ def plan_for(
         input=dict(input_values or {}),
         manifest_bytes=record.raw,
         task_body=dict(approved),
-        target_denylist=denylist,
+        scope_exclusions=exclusions,
+        legacy_denylist=legacy,
         per_host_rps=limits[0],
         per_host_max_connections=limits[1],
         authorization=authorization,
@@ -289,7 +291,7 @@ def _classification(document: Mapping[str, Any]) -> Classification:
 
 def _signed_policy(
     conn: psycopg.Connection[Any], policy_version: str
-) -> tuple[tuple[float | None, int | None], tuple[str, ...]]:
+) -> tuple[tuple[float | None, int | None], ScopeExclusions, tuple[str, ...]]:
     """Caps and target denylist of the snapshot the task was **signed** against.
 
     A job runs under the policy version in its signed task (interfaces §2), so both the broker's
@@ -300,7 +302,8 @@ def _signed_policy(
     row = conn.execute(
         """
         SELECT policy -> 'rate_limits' AS rate_limits,
-               policy -> 'target_denylist' AS denylist
+               policy -> 'scope_exclusions' AS exclusions,
+               policy -> 'target_denylist' AS legacy_denylist
           FROM policy_snapshot
          WHERE policy_version = %s
         """,
@@ -314,13 +317,19 @@ def _signed_policy(
     limits = _field(row, "rate_limits", 0) or {}
     rps = limits.get("requests_per_second_per_host")
     max_connections = limits.get("max_concurrent_connections_per_host")
-    values = _field(row, "denylist", 1) or []
+    legacy = _field(row, "legacy_denylist", 2)
+    # A pinned legacy policy keeps the original runtime behavior even if it had both fields.
+    rules = (_field(row, "exclusions", 1) or {}) if legacy is None else {}
+    exclusions = ScopeExclusions.from_policy(
+        {"scope_exclusions": {"hosts": rules.get("hosts", ())}}
+    )
     return (
         (
             None if rps is None else float(rps),
             None if max_connections is None else int(max_connections),
         ),
-        tuple(str(item) for item in values),
+        exclusions,
+        tuple(str(item) for item in legacy or ()),
     )
 
 

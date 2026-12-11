@@ -5,7 +5,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field, constr
 
-from ..campaign import campaign_create_v2_schema, roe_policy_v2_schema
+from ..campaign import campaign_create_v2_schema, roe_policy_write_v2_schema
 from . import project_schedule_v2_schema
 
 
@@ -21,7 +21,7 @@ class ProjectCreate(BaseModel):
     name: constr(min_length=1, max_length=180)
     objective: constr(min_length=1, max_length=4000)
     targets: campaign_create_v2_schema.Targets
-    policy: roe_policy_v2_schema.RoePolicy
+    policy: roe_policy_write_v2_schema.RoePolicyWrite
     schedule: project_schedule_v2_schema.ProjectSchedule | None = None
     on_expiry: OnExpiry | None = Field(
         "skip_new_runs",

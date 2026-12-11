@@ -60,7 +60,6 @@ def test_concurrency_above_the_campaign_connection_cap_is_refused() -> None:
             policy=_policy(max_concurrent_connections_per_host=2),
             record=record,
             merged_input=_input(concurrency=4, packets_per_second=100),
-            raw_targets=["104.21.92.182"],
         )
     assert str(caught.value.refusal.code) == "POLICY_DENIED"
     assert caught.value.refusal.field == "/input/concurrency"
@@ -74,7 +73,6 @@ def test_the_cap_is_a_maximum_not_a_clamp() -> None:
         policy=_policy(max_concurrent_connections_per_host=2),
         record=record,
         merged_input=_input(concurrency=2, packets_per_second=100),
-        raw_targets=["104.21.92.182"],
     )
 
 
@@ -86,7 +84,6 @@ def test_packets_per_second_above_the_campaign_packet_cap_is_refused() -> None:
             policy=_policy(max_concurrent_connections_per_host=2, packets_per_second=50),
             record=record,
             merged_input=_input(concurrency=2, packets_per_second=100),
-            raw_targets=["104.21.92.182"],
         )
     assert caught.value.refusal.field == "/input/packets_per_second"
 

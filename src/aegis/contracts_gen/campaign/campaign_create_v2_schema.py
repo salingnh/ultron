@@ -4,7 +4,7 @@
 from pydantic import AnyUrl, BaseModel, ConfigDict, EmailStr, Field, RootModel, constr
 
 from ..common import ids_v2_schema
-from . import roe_policy_v2_schema
+from . import roe_policy_write_v2_schema
 
 
 class Domain(RootModel[constr(min_length=1, max_length=253)]):
@@ -148,5 +148,5 @@ class CampaignCreate(BaseModel):
     name: constr(min_length=1, max_length=200)
     objective: constr(min_length=1, max_length=4000)
     targets: Targets
-    policy: roe_policy_v2_schema.RoePolicy
+    policy: roe_policy_write_v2_schema.RoePolicyWrite
     labels: dict[str, constr(max_length=200)] | None = None

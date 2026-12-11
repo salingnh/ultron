@@ -146,7 +146,7 @@ def campaign_for(
             **POLICY,
             # Both spellings: the cap check compares raw target strings, which may carry the
             # `ip:` canonical prefix or not (`m05_registry.caps._denied_target`).
-            "target_denylist": [DENIED_ADDRESS, f"ip:{DENIED_ADDRESS}"],
+            "scope_exclusions": {"hosts": [DENIED_ADDRESS]},
         }
     else:
         body["targets"] = {"domains": [ZONE]}

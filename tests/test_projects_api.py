@@ -334,3 +334,36 @@ def test_project_exclusions_are_versioned_and_a_job_refusal_is_visible(
             ).fetchone()
             is None
         )
+
+
+@requires_postgres
+def test_legacy_host_field_is_rejected_on_create_and_both_policy_writes(client: TestClient) -> None:
+    legacy = support.policy(network_profile="lab", target_denylist=["old.example"])
+    auth = support.auth()
+    invalid = client.post(
+        f"{support.API}/projects",
+        json=_project_body(name="Legacy write", policy=legacy),
+        headers={**auth, "Idempotency-Key": "legacy-roE-create"},
+    )
+    assert invalid.status_code == 400, invalid.text
+    created = client.post(
+        f"{support.API}/projects",
+        json=_project_body(name="Writable scope", policy=support.policy(network_profile="lab")),
+        headers={**auth, "Idempotency-Key": "scope-roE-create"},
+    )
+    assert created.status_code == 201, created.text
+    project = created.json()
+    for resource, entity, body in (
+        ("projects", project["project_id"], {"policy": legacy}),
+        (
+            "campaigns",
+            project["open_campaign"]["campaign_id"],
+            {"policy": legacy, "reason": "check the retired field"},
+        ),
+    ):
+        result = client.post(
+            f"{support.API}/{resource}/{entity}/policy",
+            json=body,
+            headers={**auth, "Idempotency-Key": f"legacy-roE-{resource}"},
+        )
+        assert result.status_code == 400, result.text
