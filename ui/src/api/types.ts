@@ -122,6 +122,15 @@ export type CapabilityItem = CapabilitiesResponse['items'][number];
 export type CapabilityProvider = CapabilityItem['providers'][number];
 export type ProviderHealth = CapabilityProvider['health'];
 
+// Campaign Q&A (GET/POST /campaigns/{id}/chat)
+export type CampaignChatTranscript = operations['getCampaignChat']['responses'][200]['content']['application/json'];
+export type CampaignChatExchange = Omit<
+  operations['askCampaignChat']['responses'][200]['content']['application/json'],
+  '$defs'
+>;
+export type CampaignChatEntry = CampaignChatExchange['entry'];
+export type CampaignChatCitation = CampaignChatExchange['citations'][number];
+
 // Agent Activity types (PR #85: GET /campaigns/{id}/activity)
 export type CampaignActivityResponse = Omit<
   operations['getCampaignActivity']['responses'][200]['content']['application/json'],

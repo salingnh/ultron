@@ -26,6 +26,8 @@ import type {
   CampaignEventsResponse,
   CapabilitiesResponse,
   CampaignActivityResponse,
+  CampaignChatExchange,
+  CampaignChatTranscript,
   PlatformLimits,
   ProvenanceDetail,
   CampaignStatus,
@@ -294,6 +296,7 @@ export const mockHandlers = {
       name: payload.name ?? found.name,
       on_expiry: payload.on_expiry ?? found.on_expiry,
       labels: payload.labels ?? found.labels,
+      chat_max_cost_usd_per_day: payload.chat_max_cost_usd_per_day ?? found.chat_max_cost_usd_per_day,
     };
     mockProjects = mockProjects.map((p) => (p.project_id === id ? updated : p));
     return updated;
@@ -661,6 +664,37 @@ export const mockHandlers = {
 
   async listCapabilities(_campaignId?: string): Promise<CapabilitiesResponse> {
     return mockCapabilities;
+  },
+
+  // The mock has no model: it keeps no transcript and says the records do not answer.
+  async getCampaignChat(campaignId: string): Promise<CampaignChatTranscript> {
+    if (!campaigns.some((c) => c.campaign_id === campaignId)) {
+      throw makeError(404, 'INPUT_INVALID', `campaign ${campaignId} does not exist`, 'FIX_INPUT');
+    }
+    return { items: [], truncated: false, budget: { max_cost_usd_per_day: 1, spent_today_usd: 0 } };
+  },
+
+  async askCampaignChat(campaignId: string, question: string): Promise<CampaignChatExchange> {
+    const { budget } = await this.getCampaignChat(campaignId);
+    const answer = 'Dữ liệu đã ghi của chiến dịch không trả lời được câu hỏi này.';
+    return {
+      answer,
+      citations: [],
+      budget,
+      entry: {
+        chat_id: crypto.randomUUID(),
+        status: 'no_data',
+        question,
+        answer,
+        citations: [],
+        model: 'mock',
+        input_tokens: 0,
+        output_tokens: 0,
+        cost_usd: 0,
+        actor: { kind: 'operator', id: 'op-mock' },
+        created_at: new Date().toISOString(),
+      },
+    };
   },
 
   async getCampaignActivity(

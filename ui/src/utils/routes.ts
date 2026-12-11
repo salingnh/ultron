@@ -13,6 +13,7 @@ export const CAMPAIGN_TABS = [
   ['flow', 'Luồng agent'],
   ['jobs', 'Jobs'],
   ['results', 'Kết quả & xác nhận'],
+  ['chat', 'Hỏi agent'],
   ['policy', 'Chính sách & ngân sách'],
 ] as const;
 

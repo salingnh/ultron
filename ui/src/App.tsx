@@ -16,6 +16,7 @@ import { ProjectRunsTab } from './screens/project/ProjectRunsTab';
 import { ProjectSettingsTab } from './screens/project/ProjectSettingsTab';
 import { CampaignLayout } from './screens/campaign/CampaignLayout';
 import { CampaignPolicyTab } from './screens/campaign/CampaignPolicyTab';
+import { CampaignChatTab } from './screens/campaign/CampaignChatTab';
 
 const GraphExplorer = lazy(() => import('./screens/GraphExplorer'));
 
@@ -46,6 +47,7 @@ export const App: React.FC = () => {
           <Route path="flow" element={<JobTableFlowScreen key="flow" view="flow" />} />
           <Route path="jobs" element={<JobTableFlowScreen key="table" view="table" />} />
           <Route path="results" element={<FindingsScreen key="campaign" scope="campaign" />} />
+          <Route path="chat" element={<CampaignChatTab />} />
           <Route path="policy" element={<CampaignPolicyTab />} />
         </Route>
         <Route path="triage" element={<FindingsScreen key="triage" scope="triage" />} />

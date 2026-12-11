@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   Activity,
   AlertTriangle,
@@ -153,6 +153,18 @@ export const ActivityScreen: React.FC = () => {
   useEffect(() => {
     loadActivity(true);
   }, [loadActivity]);
+
+  // A link to one entry (`#<entry_id>`, from a chat citation) scrolls to it once it is rendered.
+  const { hash } = useLocation();
+  const scrolledTo = useRef('');
+  useEffect(() => {
+    if (!hash || scrolledTo.current === hash) return;
+    const target = document.getElementById(decodeURIComponent(hash.slice(1)));
+    if (!target) return;
+    scrolledTo.current = hash;
+    target.classList.add('activity-cited');
+    target.scrollIntoView?.({ block: 'center' });
+  });
 
   // Listen to campaign SSE events to trigger debounced/coalesced refresh of activity timeline
   // (openapi.v2: GET /campaigns/{id}/activity has no dedicated outbox stream, so SSE + polling keeps it fresh)
@@ -459,6 +471,7 @@ export const ActivityScreen: React.FC = () => {
               return (
                 <article
                   key={entry.entry_id}
+                  id={entry.entry_id}
                   className="card"
                   style={{
                     marginBottom: 0,
@@ -572,6 +585,7 @@ export const ActivityScreen: React.FC = () => {
               return (
                 <article
                   key={entry.entry_id}
+                  id={entry.entry_id}
                   className="card"
                   style={{ marginBottom: 0, borderLeft: '3px solid var(--accent)' }}
                 >
@@ -608,6 +622,7 @@ export const ActivityScreen: React.FC = () => {
               return (
                 <article
                   key={entry.entry_id}
+                  id={entry.entry_id}
                   className="card"
                   style={{
                     marginBottom: 0,
@@ -694,6 +709,7 @@ export const ActivityScreen: React.FC = () => {
               return (
                 <article
                   key={entry.entry_id}
+                  id={entry.entry_id}
                   className="card"
                   style={{ marginBottom: 0, borderLeft: '3px solid var(--muted)' }}
                 >
@@ -744,6 +760,7 @@ export const ActivityScreen: React.FC = () => {
               return (
                 <article
                   key={entry.entry_id}
+                  id={entry.entry_id}
                   className="card"
                   style={{ marginBottom: 0, borderLeft: '3px solid var(--warning)' }}
                 >
@@ -830,6 +847,7 @@ export const ActivityScreen: React.FC = () => {
             return (
               <article
                 key={entry.entry_id}
+                id={entry.entry_id}
                 className="card"
                 style={{ marginBottom: 0, borderLeft: '3px solid var(--line)' }}
               >

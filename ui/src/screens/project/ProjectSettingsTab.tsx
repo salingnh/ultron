@@ -48,6 +48,7 @@ export const ProjectSettingsTab: React.FC = () => {
   const [editingMeta, setEditingMeta] = useState(false);
   const [metaName, setMetaName] = useState('');
   const [metaOnExpiry, setMetaOnExpiry] = useState<'skip_new_runs' | 'cancel_active'>('skip_new_runs');
+  const [metaChatCap, setMetaChatCap] = useState('');
 
   // Targets editor
   const [editingTargets, setEditingTargets] = useState(false);
@@ -115,12 +116,18 @@ export const ProjectSettingsTab: React.FC = () => {
       setActionError({ code: 'INPUT_INVALID', message: 'Tên dự án không được để trống.' });
       return;
     }
+    const chatCap = Number(metaChatCap);
+    if (metaChatCap.trim() === '' || !(chatCap >= 0 && chatCap <= 1000)) {
+      setActionError({ code: 'INPUT_INVALID', message: 'Trần chi phí chat phải là số từ 0 đến 1000 USD.' });
+      return;
+    }
     try {
       setActionLoading(true);
       setActionError(null);
       const updated = await apiClient.updateProject(project.project_id, {
         name: trimmed,
         on_expiry: metaOnExpiry,
+        chat_max_cost_usd_per_day: chatCap,
       });
       setProject(updated);
       setEditingMeta(false);
@@ -581,6 +588,7 @@ export const ProjectSettingsTab: React.FC = () => {
                   onClick={() => {
                     setMetaName(project.name);
                     setMetaOnExpiry(project.on_expiry);
+                    setMetaChatCap(String(project.chat_max_cost_usd_per_day));
                     setEditingMeta(true);
                   }}
                 >
@@ -619,6 +627,21 @@ export const ProjectSettingsTab: React.FC = () => {
                     <option value="cancel_active">Hủy chiến dịch đang mở (cancel_active)</option>
                   </select>
                 </div>
+                <div className="form-field">
+                  <label className="form-label" htmlFor="edit-meta-chat-cap">
+                    Trần chi phí chat mỗi ngày (USD, 0 = tắt)
+                  </label>
+                  <input
+                    id="edit-meta-chat-cap"
+                    type="number"
+                    min={0}
+                    max={1000}
+                    step="any"
+                    className="form-input"
+                    value={metaChatCap}
+                    onChange={(e) => setMetaChatCap(e.target.value)}
+                  />
+                </div>
                 <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
                   <button
                     type="button"
@@ -640,6 +663,12 @@ export const ProjectSettingsTab: React.FC = () => {
                 </div>
                 <div>
                   <strong>Hết hạn ủy quyền:</strong> {formatOnExpiryLabel(project.on_expiry)}
+                </div>
+                <div>
+                  <strong>Trần chi phí chat mỗi ngày:</strong>{' '}
+                  {project.chat_max_cost_usd_per_day > 0
+                    ? <span className="tabular">{`$${project.chat_max_cost_usd_per_day.toFixed(2)}`}</span>
+                    : 'Đang tắt chat'}
                 </div>
                 {project.policy.authorization?.valid_until && (
                   <div>
