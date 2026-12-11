@@ -12,6 +12,9 @@ from fastapi.testclient import TestClient
 from psycopg.types.json import Jsonb
 
 from aegis import validation
+from aegis.contracts_gen.finding.finding_status_v2_schema import FindingStatus
+from aegis.m20_vuln.findings import OPERATOR_FINAL
+from aegis.m20_vuln.severity import ASSESSABLE_STATUSES
 from aegis.m27_ingestion.ids import uuid7
 from tests import campaign_support as support
 
@@ -202,13 +205,14 @@ def _seed_finding_run(
     *,
     seen: bool,
     minute: int,
+    status: str = "CANDIDATE",
 ) -> None:
     job_id, evidence_id = job
     conn.execute(
         "INSERT INTO aegis.finding_run (finding_id, scan_id, seen, status, severity,"
         " evidence_id, observed_at)"
-        " VALUES (%s, %s, %s, 'CANDIDATE', 'UNRATED', %s, now() + make_interval(mins => %s))",
-        (finding_id, job_id, seen, evidence_id if seen else None, minute),
+        " VALUES (%s, %s, %s, %s, 'UNRATED', %s, now() + make_interval(mins => %s))",
+        (finding_id, job_id, seen, status, evidence_id if seen else None, minute),
     )
 
 
@@ -235,6 +239,12 @@ def test_project_diff_reads_finding_runs_through_the_campaign_jobs(
         not_rechecked = _seed_finding(conn, "rule.not-rechecked", c1, base_job[0])
         _seed_finding_run(conn, gone, base_job, seen=True, minute=0)
         _seed_finding_run(conn, not_rechecked, base_job, seen=True, minute=0)
+        persisting = {
+            str(status): _seed_finding(conn, f"rule.{status}", c1, base_job[0])
+            for status in FindingStatus
+        }
+        for finding_id in persisting.values():
+            _seed_finding_run(conn, finding_id, base_job, seen=True, minute=0)
     cancelled = client.post(
         f"{support.API}/campaigns/{c1}/cancel", json={"reason": "done"}, headers=support.auth()
     )
@@ -253,18 +263,37 @@ def test_project_diff_reads_finding_runs_through_the_campaign_jobs(
         # Two jobs of one campaign checked the same finding: the later observation decides.
         _seed_finding_run(conn, gone, first_job, seen=True, minute=1)
         _seed_finding_run(conn, gone, last_job, seen=False, minute=2)
+        for status, finding_id in persisting.items():
+            _seed_finding_run(conn, finding_id, first_job, seen=True, minute=1, status=status)
 
     response = client.get(f"{support.API}/projects/{pid}/diff", headers=support.auth())
     assert response.status_code == 200, response.text
     findings = response.json()["findings"]
     assert [item["finding_id"] for item in findings["new"]] == [new]
-    assert [item["finding_id"] for item in findings["fixed"]] == [gone]
-    assert [item["finding_id"] for item in findings["unverified"]] == [not_rechecked]
+
+    def ids(bucket: str) -> set[str]:
+        return {item["finding_id"] for item in findings[bucket]}
+
+    assert ids("open") == {
+        persisting[status] for status in ("CANDIDATE", "CORROBORATED", "VERIFIED", "REGRESSED")
+    }
+    assert ids("fixed") == {gone, persisting["FIXED"]}
+    assert ids("unverified") == {
+        not_rechecked,
+        persisting["FALSE_POSITIVE"],
+        persisting["ACCEPTED_RISK"],
+    }
     assert findings["counts"] == {
         "new": 1,
         "base_uncovered": 0,
-        "open": 0,
-        "fixed": 1,
+        "open": 4,
+        "fixed": 2,
         "regressed": 0,
-        "unverified": 1,
+        "unverified": 3,
     }
+
+
+def test_every_contract_finding_status_is_open_fixed_or_operator_closed() -> None:
+    # The diff reads "open" from ASSESSABLE_STATUSES: a new contract status must be placed.
+    classified = [*ASSESSABLE_STATUSES, *OPERATOR_FINAL, "FIXED"]
+    assert sorted(classified) == sorted(str(status) for status in FindingStatus)
