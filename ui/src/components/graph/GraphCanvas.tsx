@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import cytoscape, { type Core, type Position } from 'cytoscape';
+import { placeGroupedOverview } from './groupedOverview';
 import type { GraphElement, GraphView, LayoutMode } from './graphModel';
 
 function placeClusterNeighbors(cy: Core, added: string[], center: Position) {
@@ -97,6 +98,17 @@ export function GraphCanvas({ elements, focus, onSelect, onExpand, anchor, expan
         { selector: 'node.cluster-expanded', style: {
           'font-size': compact ? 11 : 15, 'min-zoomed-font-size': compact ? 7 : 6,
         } },
+        { selector: 'node.grouped-overview', style: {
+          width: compact ? 21 : 29, height: compact ? 21 : 29,
+          'font-size': 14, 'text-max-width': compact ? '102px' : '145px', 'min-zoomed-font-size': 7,
+          'text-outline-color': color('--surface'), 'text-outline-width': 1.5,
+        } },
+        { selector: 'node.grouped-overview:child', style: {
+          width: compact ? 12 : 18, height: compact ? 12 : 18,
+          'font-size': compact ? 9 : 11, 'text-halign': 'right',
+          'text-valign': 'center', 'text-margin-x': 4, 'text-margin-y': 0,
+          'text-max-width': compact ? '32px' : '64px', 'text-outline-width': 0,
+        } },
         { selector: 'node[kind = "domain"]', style: { shape: 'round-rectangle', 'background-color': color('--accent') } },
         { selector: 'node[kind = "ip"]', style: { shape: 'ellipse', 'background-color': color('--accent') } },
         { selector: 'node[kind = "service"], node[kind = "application"]', style: { shape: 'rectangle', 'background-color': color('--success') } },
@@ -109,12 +121,16 @@ export function GraphCanvas({ elements, focus, onSelect, onExpand, anchor, expan
           'line-color': color('--muted'), 'target-arrow-color': color('--muted'),
           'target-arrow-shape': 'triangle', 'curve-style': 'bezier', width: 1.2, opacity: .8,
         } },
+        { selector: 'edge.grouped-overview', style: { opacity: compact ? .28 : .5 } },
         { selector: 'node:selected', style: { 'border-width': 3, 'border-color': color('--accent') } },
-        { selector: 'edge:selected', style: { width: 3, 'line-color': color('--accent') } },
+        { selector: 'edge:selected', style: { width: 3, 'line-color': color('--accent'), opacity: .8 } },
         { selector: 'node[kind = "host"]', style: {
           shape: 'round-rectangle', 'background-color': color('--accent-bg'),
           'border-color': color('--accent'), 'border-width': 1, 'border-style': 'dashed',
           'text-valign': 'top', 'text-margin-y': -9, padding: '22px',
+        } },
+        { selector: 'node.grouped-overview:parent', style: {
+          padding: '10px', 'text-margin-y': -3, 'compound-sizing-wrt-labels': 'include',
         } },
         { selector: 'node[kind = "vulnerability"]', style: { shape: 'ellipse', 'background-color': color('--warning') } },
         { selector: '.dim, .path-dim', style: { opacity: .19 } },
@@ -195,6 +211,7 @@ export function GraphCanvas({ elements, focus, onSelect, onExpand, anchor, expan
     if (expandedClusterPage?.length) cy.nodes().addClass('cluster-expanded');
     else if (cy.nodes('.cluster-expanded').length) cy.nodes().removeClass('cluster-expanded');
     if (!initial && appliedLayout.current === layout) {
+      if (cy.nodes('.grouped-overview').nonempty()) cy.elements().addClass('grouped-overview');
       const selected = cy.getElementById(anchor);
       const center = selected.isNode() ? selected.position() : { x: 0, y: 0 };
       if (refitCluster) {
@@ -221,15 +238,21 @@ export function GraphCanvas({ elements, focus, onSelect, onExpand, anchor, expan
     worker.current?.terminate();
     worker.current = undefined;
     const dense = elements.length >= 500;
-    cy.layout({
-      name: layout === 'concentric' ? 'concentric' : dense ? 'grid' : 'breadthfirst',
-      animate: false,
-      padding: 42,
-      directed: true,
-      spacingFactor: 1.6,
-      nodeDimensionsIncludeLabels: !dense,
-      avoidOverlap: true,
-    }).run();
+    const groupedOverview = layout === 'hierarchy' && !dense && cy.nodes(':parent').nonempty();
+    cy.elements().toggleClass('grouped-overview', groupedOverview);
+    if (groupedOverview) {
+      placeGroupedOverview(cy, 42);
+    } else {
+      cy.layout({
+        name: layout === 'concentric' ? 'concentric' : dense ? 'grid' : 'breadthfirst',
+        animate: false,
+        padding: 42,
+        directed: true,
+        spacingFactor: 1.6,
+        nodeDimensionsIncludeLabels: !dense,
+        avoidOverlap: true,
+      }).run();
+    }
 
     setForceState(layout === 'force' ? 'loading' : 'idle');
     if (layout === 'force') {
