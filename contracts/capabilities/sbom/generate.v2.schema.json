@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://aegis.io/contracts/capabilities/sbom/generate.v2.schema.json",
   "title": "sbom.generate v2",
+  "x-aegis-capability": {"id": "sbom.generate", "stage": "fingerprint"},
   "description": "Sinh SBOM cho một image theo digest: package, license và vị trí trong image, cùng bằng chứng raw của lần chạy. Image không được chạy và công cụ không ra mạng. Digest do người vận hành cấp làm seed của campaign; M06 chỉ lấy image đã có trong local store. Đây là capability SBOM thuần (không sinh finding).",
   "type": "object",
   "required": [

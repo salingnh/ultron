@@ -1205,6 +1205,7 @@ describe('Ultron UI Reusable Components', () => {
       </MemoryRouter>
     );
 
+    fireEvent.change(screen.getByLabelText('Trạng thái đích (to)'), { target: { value: 'FALSE_POSITIVE' } });
     // Validation error on short reason
     const reasonInput = screen.getByLabelText(/Lý do chuyển trạng thái/);
     fireEvent.change(reasonInput, { target: { value: 'ab' } });
@@ -1260,6 +1261,7 @@ describe('Ultron UI Reusable Components', () => {
         </MemoryRouter>
       );
 
+      fireEvent.change(screen.getByLabelText('Trạng thái đích (to)'), { target: { value: 'FALSE_POSITIVE' } });
       fireEvent.change(screen.getByLabelText(/Lý do chuyển trạng thái/), {
         target: { value: 'Kiem tra xung dot seq tu backend that' },
       });

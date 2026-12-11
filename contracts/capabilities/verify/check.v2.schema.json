@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://aegis.io/contracts/capabilities/verify/check.v2.schema.json",
   "title": "verify.check v2",
+  "x-aegis-capability": {"id": "verify.check", "stage": "verification"},
   "description": "Input của một lần kiểm chứng động (G2-B, M21). KHÔNG có trường tự do: người vận hành chỉ gửi `check_id` (enum của pack đã duyệt) và `expected_seq`; mọi trường dưới đây do M26 dựng phía server từ finding, pack và bản đồ đối chứng của deployment, và M05 dựng lại rồi từ chối nếu lệch. `targets` là asset của finding đứng đầu, sau đó là các endpoint đối chứng đã ký (patched twin); target đi vào `/in/targets.txt`, không có URL, payload hay tham số brute-force nào. `benign_path` là đường dẫn của đối chứng âm trên chính host positive (template gửi cả hai path tới mọi target, nên adapter cần biết path nào là đối chứng); nó chỉ được so với bản đồ deployment, không bao giờ đi vào argv. `check_pack_sha256` và `request_cap` ghim pack và trần request mà job chạy; M06 so lại với pack đã mount trước khi tạo container, M21 từ chối lần chạy vượt trần.",
   "type": "object",
   "required": [

@@ -14,6 +14,7 @@ import { ErrorDisplay, InlineFieldError } from '../../components/ErrorDisplay';
 import { InternetConfirmModal } from '../../components/InternetConfirmModal';
 import { RoEPolicyFields } from '../../components/RoEPolicyFields';
 import { ScheduleFields } from '../../components/ScheduleFields';
+import { TriageSettingsCard } from '../../components/TriageSettingsCard';
 import {
   findDuplicates,
   isValidDomainSeed,
@@ -568,6 +569,14 @@ export const ProjectSettingsTab: React.FC = () => {
             )}
           </div>
 
+          <TriageSettingsCard
+            project={project}
+            onSaved={(updated) => {
+              setProject(updated);
+              setActionSuccess('Đã cập nhật ngưỡng phân loại finding.');
+            }}
+          />
+
           {/* Metadata / on_expiry */}
           <div className="card">
             <div
@@ -777,6 +786,22 @@ export const ProjectSettingsTab: React.FC = () => {
                   idle {project.policy.budget.idle_cycles_before_pause}
                 </div>
               )}
+              {project.policy.scope_exclusions?.hosts?.length ? (
+                <div>
+                  <strong>Host loại trừ:</strong>{' '}
+                  <span className="mono">{project.policy.scope_exclusions.hosts.join(', ')}</span>
+                </div>
+              ) : null}
+              {project.policy.scope_exclusions?.url_paths?.length ? (
+                <div>
+                  <strong>Đường dẫn loại trừ:</strong>{' '}
+                  <span className="mono">
+                    {project.policy.scope_exclusions.url_paths
+                      .map((rule) => (rule.host ? `${rule.host} ${rule.prefix}` : rule.prefix))
+                      .join(', ')}
+                  </span>
+                </div>
+              ) : null}
               {project.policy.authorization && (
                 <div>
                   <strong>Ủy quyền:</strong> {project.policy.authorization.owner} ({project.policy.authorization.reference},{' '}

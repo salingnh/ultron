@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://aegis.io/contracts/capabilities/dns/resolve.v2.schema.json",
   "title": "dns.resolve v2",
+  "x-aegis-capability": {"id": "dns.resolve", "stage": "recon"},
   "description": "Input của DNSx. targets là giá trị thô của seed/asset; M05 phân giải thành TargetRef cho task/job và giữ nguyên seed gốc. Trần tham số lấy từ manifest đã pin: concurrency vượt budget.maxConcurrency trả POLICY_DENIED, không tự hạ giá trị. Bản pin DNSx v1.2.2 không có cờ giới hạn số kết quả; trần output do budget.maxOutputMb và collector quyết định.",
   "type": "object",
   "required": [

@@ -243,9 +243,136 @@
           "type": "integer"
         }
       }
+    },
+    "progress": {
+      "description": "Tiến độ của lần chạy cho thanh các bước. Có ở GET /api/v2/campaigns/{id} và ở mục campaign của GET /api/v2/projects/{project_id}/campaigns.",
+      "$ref": "#/$defs/Progress"
     }
   },
   "$defs": {
+    "StageName": {
+      "description": "Bước của lần chạy, theo đúng thứ tự hiển thị. Mỗi capability khai báo bước của mình ở `x-aegis-capability.stage` của schema input.",
+      "type": "string",
+      "enum": [
+        "recon",
+        "port_service",
+        "fingerprint",
+        "vuln_match",
+        "verification",
+        "other"
+      ]
+    },
+    "StageProgress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stage",
+        "status",
+        "jobs_total",
+        "jobs_done",
+        "jobs_failed"
+      ],
+      "properties": {
+        "stage": {
+          "$ref": "#/$defs/StageName"
+        },
+        "status": {
+          "description": "pending: chưa có job nào bắt đầu và lần chạy còn mở. running: còn job chưa kết thúc và đã có job bắt đầu hoặc kết thúc. failed: mọi job đã kết thúc, có ít nhất một job FAILED. done: mọi job đã kết thúc, không job nào FAILED, có ít nhất một job SUCCEEDED. skipped: lần chạy đã kết thúc mà bước không có job nào, hoặc các job của bước chỉ bị hủy / không bao giờ chạy.",
+          "type": "string",
+          "enum": [
+            "pending",
+            "running",
+            "done",
+            "failed",
+            "skipped"
+          ]
+        },
+        "jobs_total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "jobs_done": {
+          "description": "Số job SUCCEEDED.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "jobs_failed": {
+          "description": "Số job FAILED.",
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "CurrentActivity": {
+      "description": "Mục mới nhất của dòng hoạt động agent (cùng nguồn với GET /campaigns/{id}/activity).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "summary",
+        "at"
+      ],
+      "properties": {
+        "summary": {
+          "description": "Chuỗi dựng cố định từ các trường có cấu trúc của mục đó, vd `decision dns.resolve approved`, `blocker STEP_LIMIT_REACHED`. Không chứa văn bản do model sinh.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "at": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Timestamp"
+        },
+        "session_id": {
+          "description": "Phiên agent của mục; vắng mặt khi mục không thuộc phiên nào.",
+          "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+        }
+      }
+    },
+    "Progress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stages",
+        "blockers_total",
+        "policy_denied",
+        "new_assets",
+        "new_findings"
+      ],
+      "properties": {
+        "stages": {
+          "description": "Đủ sáu bước, thứ tự cố định theo StageName.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StageProgress"
+          },
+          "minItems": 6,
+          "maxItems": 6
+        },
+        "current_activity": {
+          "description": "Vắng mặt khi lần chạy chưa có hoạt động nào.",
+          "$ref": "#/$defs/CurrentActivity"
+        },
+        "blockers_total": {
+          "description": "Đếm mọi blocker mà lần chạy đã ghi (sổ chiến dịch chỉ ghi thêm, blocker không có trạng thái đã xử lý).",
+          "type": "integer",
+          "minimum": 0
+        },
+        "policy_denied": {
+          "description": "Số quyết định policy bị từ chối của lần chạy.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "new_assets": {
+          "description": "Số tài sản được phát hiện lần đầu bởi một job của lần chạy này.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "new_findings": {
+          "description": "Số finding xuất hiện lần đầu ở lần chạy này.",
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
     "CampaignStatus": {
       "description": "Trạng thái M02.",
       "type": "string",

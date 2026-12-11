@@ -3,7 +3,7 @@ import type { ProjectStats } from '../api/types';
 import { formatIsoDateTime } from '../utils/projectFormat';
 import { Absent, Fact } from './ProjectFacts';
 
-const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const;
+const SEVERITIES = ['critical', 'high', 'medium', 'low', 'info', 'unrated'] as const;
 
 const NoData: React.FC<{ reason: string }> = ({ reason }) => <Absent>chưa có dữ liệu — {reason}</Absent>;
 
@@ -46,7 +46,6 @@ export const ProjectStatsBlock: React.FC<{ stats?: ProjectStats | null }> = ({ s
           <span className="tabular">
             {SEVERITIES.map((s) => `${s.toUpperCase()} ${stats.findings_open_by_severity[s]}`).join(' · ')}
           </span>
-          <div style={{ fontSize: 'var(--text-xs)', color: 'var(--muted)' }}>Không gồm finding chưa xếp hạng</div>
         </Fact>
         <Fact label="CVE đã xác minh (VERIFIED)">
           <Count value={stats.confirmed_cves} />

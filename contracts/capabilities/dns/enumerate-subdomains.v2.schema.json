@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://aegis.io/contracts/capabilities/dns/enumerate-subdomains.v2.schema.json",
   "title": "dns.enumerate_subdomains v2",
+  "x-aegis-capability": {"id": "dns.enumerate_subdomains", "stage": "recon"},
   "description": "Input của Subfinder. targets là giá trị thô của seed/asset; M05 phân giải thành TargetRef cho task/job và giữ nguyên seed gốc. Trần tham số lấy từ manifest đã pin (budget.maxConcurrency cho concurrency) và snapshot campaign (rate_limits.requests_per_second_per_host cho rate_limit): vượt trần trả POLICY_DENIED, không tự hạ giá trị. Không có manifest/credential khai báo thì không dispatch (xem capabilities/README.md).",
   "type": "object",
   "required": [
