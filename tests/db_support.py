@@ -98,12 +98,33 @@ def seed_campaign(
     policy: dict[str, Any] | None = None,
 ) -> SeededCampaign:
     """Insert a v2 campaign with one domain seed, one IP seed and one known asset (P3a)."""
-    campaign_id, scope_id = _uuid7(), _uuid7()
+    campaign_id, scope_id, project_id = _uuid7(), _uuid7(), _uuid7()
     policy_version = f"roe-{next(_POLICY_VERSIONS)}"
     document = policy if policy is not None else policy_document()
     seed_domain, seed_ip = "internal.example", "10.114.53.53"
     known_asset = f"dns:www.{campaign_id[-12:]}.internal.example"
     with connect(dsn) as conn, conn.transaction():
+        conn.execute(
+            "INSERT INTO project (project_id, name, objective, status, current_target_version,"
+            " current_policy_version, on_expiry, created_by)"
+            " VALUES (%s, %s, %s, 'ACTIVE', 1, 1, 'skip_new_runs', %s)",
+            (project_id, "G1.1c test project", "prove M05 acceptance", Jsonb(OPERATOR)),
+        )
+        conn.execute(
+            "INSERT INTO project_target_version (project_id, version, targets, targets_hash,"
+            " created_by) VALUES (%s, 1, %s, %s, %s)",
+            (
+                project_id,
+                Jsonb({"domains": [seed_domain]}),
+                sha256_hex({"domains": [seed_domain]}),
+                Jsonb(OPERATOR),
+            ),
+        )
+        conn.execute(
+            "INSERT INTO project_policy (project_id, version, policy, policy_hash, created_by)"
+            " VALUES (%s, 1, %s, %s, %s)",
+            (project_id, Jsonb(document), sha256_hex(document), Jsonb(OPERATOR)),
+        )
         conn.execute(
             "INSERT INTO scope_snapshot (scope_id, campaign_id, targets) VALUES (%s, %s, %s)",
             (scope_id, campaign_id, Jsonb({"domains": [seed_domain]})),
@@ -121,7 +142,8 @@ def seed_campaign(
         )
         conn.execute(
             "INSERT INTO campaign (campaign_id, name, objective, status, current_policy_version, "
-            "scope_id, created_by) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+            "scope_id, created_by, project_id, project_target_version, trigger) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 1, 'manual')",
             (
                 campaign_id,
                 "G1.1c test campaign",
@@ -130,6 +152,7 @@ def seed_campaign(
                 policy_version,
                 scope_id,
                 Jsonb(OPERATOR),
+                project_id,
             ),
         )
         for kind, raw_value, canonical in (

@@ -45,19 +45,22 @@ def test_same_key_same_body_replays_the_stored_response(dsn: str, client: TestCl
     first = _post(client, "idem-same-1", body)
     second = _post(client, "idem-same-1", body)
 
-    assert first.status_code == second.status_code == 202
+    assert first.status_code == second.status_code == 201
     assert second.json() == first.json()
     assert "Idempotent-Replayed" not in first.headers
     assert second.headers["Idempotent-Replayed"] == "true"
     assert support.count(dsn, "campaign") == campaigns_before + 1
-    assert support.count(dsn, "audit_log") == audit_before + 1
+    assert support.count(dsn, "audit_log") == audit_before + 3
     stored = support.fetch_one(
         dsn,
         "SELECT status_code, request_hash, response FROM aegis.idempotency_record"
-        " WHERE scope = 'POST /campaigns' AND key = 'idem-same-1'",
+        " WHERE scope = 'POST /projects' AND key = 'idem-same-1'",
     )
-    assert stored["status_code"] == 202
-    assert stored["response"] == first.json()
+    assert stored["status_code"] == 201
+    assert (
+        stored["response"]["open_campaign"]["campaign_id"]
+        == first.json()["open_campaign"]["campaign_id"]
+    )
     assert len(stored["request_hash"]) == 64
 
 
@@ -82,8 +85,8 @@ def test_one_hundred_calls_with_one_key_create_one_campaign(dsn: str, client: Te
     records_before = support.count(dsn, "idempotency_record")
     responses = [_post(client, "idem-storm-1", body) for _ in range(100)]
 
-    assert {response.status_code for response in responses} == {202}
-    ids = {response.json()["campaign_id"] for response in responses}
+    assert {response.status_code for response in responses} == {201}
+    ids = {response.json()["open_campaign"]["campaign_id"] for response in responses}
     assert len(ids) == 1
     replayed = [response for response in responses if response.headers.get("Idempotent-Replayed")]
     assert len(replayed) == 99
@@ -104,8 +107,8 @@ def test_concurrent_calls_with_one_key_create_one_campaign(app: Any, dsn: str) -
     with ThreadPoolExecutor(max_workers=len(clients)) as pool:
         responses = list(pool.map(call, clients))
 
-    assert {response.status_code for response in responses} == {202}, [r.text for r in responses]
-    ids = {response.json()["campaign_id"] for response in responses}
+    assert {response.status_code for response in responses} == {201}, [r.text for r in responses]
+    ids = {response.json()["open_campaign"]["campaign_id"] for response in responses}
     assert len(ids) == 1
     assert support.count(dsn, "campaign") == campaigns_before + 1
     assert support.count(dsn, "idempotency_record") == records_before + 1
@@ -113,7 +116,7 @@ def test_concurrent_calls_with_one_key_create_one_campaign(app: Any, dsn: str) -
 
 @requires_postgres
 def test_policy_adopt_is_idempotent_per_key(dsn: str, client: TestClient) -> None:
-    created = _post(client, "idem-policy-create", support.campaign_body()).json()
+    created = _post(client, "idem-policy-create", support.campaign_body()).json()["open_campaign"]
     path = f"{support.API}/campaigns/{created['campaign_id']}/policy"
     request = {"policy": support.policy(max_parallel_jobs=9), "reason": "adopt once"}
     headers = {**support.auth(), "Idempotency-Key": "idem-policy-1"}
@@ -154,9 +157,9 @@ def test_policy_adopt_is_idempotent_per_key(dsn: str, client: TestClient) -> Non
 def test_keys_are_scoped_so_create_and_policy_may_share_one(client: TestClient) -> None:
     key = "shared-key-across-scopes"
     created = _post(client, key, support.campaign_body(name="scope key campaign"))
-    assert created.status_code == 202
+    assert created.status_code == 201
     response = client.post(
-        f"{support.API}/campaigns/{created.json()['campaign_id']}/policy",
+        f"{support.API}/campaigns/{created.json()['open_campaign']['campaign_id']}/policy",
         json={"policy": support.policy(max_parallel_jobs=6), "reason": "same key, other scope"},
         headers={**support.auth(), "Idempotency-Key": key},
     )

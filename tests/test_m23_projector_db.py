@@ -30,6 +30,7 @@ from aegis.m23_graph.models import ASSET_EVENT
 from aegis.m23_graph.projector import Projector, ProjectorBusy, ProjectorConfig
 from aegis.m27_ingestion.ids import uuid7
 from tests import graph_support
+from tests.db_support import seed_campaign
 from tests.m23_support import (
     CAMPAIGN_ID,
     assert_deltas_satisfy_contract,
@@ -716,54 +717,26 @@ def test_multi_campaign_edge_campaign_ids_and_rebuild(
     from aegis.m23_graph import queries
 
     dsn, jobs = database
-    second_campaign = str(uuid7())
-    second_scope = str(uuid7())
-    second_seed = str(uuid7())
-    second_policy = "roe-2"
+    # A second campaign, created under its own project like every campaign.
+    second = seed_campaign(dsn)
+    second_campaign = second.campaign_id
+    second_scope = second.scope_id
+    second_policy = second.policy_version
     second_decision = str(uuid7())
     second_job = str(uuid7())
     with graph_driver() as driver, connect(dsn) as connection:
-        row_p = connection.execute(
-            "SELECT policy, policy_hash, created_by FROM policy_snapshot LIMIT 1"
+        row_t = connection.execute(
+            "SELECT target_id FROM campaign_target WHERE scope_id = %s AND kind = 'domain'",
+            (second_scope,),
         ).fetchone()
-        row_s = connection.execute("SELECT targets FROM scope_snapshot LIMIT 1").fetchone()
         row_j = connection.execute(
             "SELECT capability, provider, provider_version, adapter_version, image_digest,"
             " manifest_sha256, input, targets, requested_by"
             " FROM scan_job WHERE job_id = %s",
             (jobs[0],),
         ).fetchone()
-        assert row_p is not None and row_s is not None and row_j is not None
-        seed_refs = [{"seed_id": second_seed}]
-        with connection.transaction():
-            connection.execute(
-                "INSERT INTO policy_snapshot"
-                " (policy_version, campaign_id, policy, policy_hash, created_by)"
-                " VALUES (%s, %s, %s, %s, %s)",
-                (
-                    second_policy,
-                    second_campaign,
-                    Jsonb(row_p["policy"]),
-                    row_p["policy_hash"],
-                    Jsonb(row_p["created_by"]),
-                ),
-            )
-            connection.execute(
-                "INSERT INTO scope_snapshot (scope_id, campaign_id, targets) VALUES (%s, %s, %s)",
-                (second_scope, second_campaign, Jsonb(row_s["targets"])),
-            )
-            connection.execute(
-                "INSERT INTO campaign"
-                " (campaign_id, name, objective, status, current_policy_version,"
-                " scope_id, created_by)"
-                " VALUES (%s, 'Rescan BE3', 'Verify edge campaign_ids', 'RUNNING', %s, %s, %s)",
-                (second_campaign, second_policy, second_scope, Jsonb(row_p["created_by"])),
-            )
-            connection.execute(
-                "INSERT INTO campaign_target (target_id, scope_id, kind, raw_value, canonical_key)"
-                " VALUES (%s, %s, 'domain', 'seed.internal.example', 'dns:seed.internal.example')",
-                (second_seed, second_scope),
-            )
+        assert row_t is not None and row_j is not None
+        seed_refs = [{"seed_id": str(row_t["target_id"])}]
         connection.execute(
             "INSERT INTO policy_decision"
             " (decision_id, campaign_id, capability, provider, targets, input, decision,"

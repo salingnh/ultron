@@ -28,8 +28,8 @@ import type {
   ProvenanceDetail,
   CampaignStatus,
   JobStatus,
-  CreateCampaignRequest,
-  CreateCampaignResponse,
+  CreateProjectRequest,
+  Project,
   UpdateCampaignPolicyRequest,
   UpdateCampaignPolicyResponse,
   AppError,
@@ -130,10 +130,10 @@ export const mockHandlers = {
     return campaign;
   },
 
-  async createCampaign(
-    payload: CreateCampaignRequest,
+  async createProject(
+    payload: CreateProjectRequest,
     idempotencyKey?: string
-  ): Promise<CreateCampaignResponse> {
+  ): Promise<Project> {
     if (!payload.name?.trim()) {
       throw makeError(400, 'INPUT_INVALID', 'body.name is required', 'FIX_INPUT', '/name');
     }
@@ -161,7 +161,7 @@ export const mockHandlers = {
     }
 
     const key = idempotencyKey || `mock-${Date.now()}`;
-    const storeKey = `POST /campaigns|${key}`;
+    const storeKey = `POST /projects|${key}`;
     const fingerprint = stableStringify(payload);
     const existing = idempotencyStore.get(storeKey);
     if (existing) {
@@ -169,43 +169,80 @@ export const mockHandlers = {
         throw makeError(
           409,
           'IDEMPOTENCY_CONFLICT',
-          'Idempotency-Key was already used with a different body (POST /campaigns)',
+          'Idempotency-Key was already used with a different body (POST /projects)',
           'NONE'
         );
       }
-      return existing.response as CreateCampaignResponse;
+      return existing.response as Project;
     }
 
     campaignSeq += 1;
     policySeq += 1;
+    const projectId = makeUuidV7(2000 + campaignSeq);
     const campaignId = makeUuidV7(campaignSeq);
     const scopeId = makeUuidV7(1000 + campaignSeq);
     const policyVersion = `roe-${policySeq}`;
-
+    const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
     const clonedPolicy = JSON.parse(JSON.stringify(payload.policy));
-    const newCampaign: Campaign = {
-      campaign_id: campaignId,
+    const clonedTargets = JSON.parse(JSON.stringify(payload.targets));
+    const startNow = payload.start_now ?? true;
+
+    let openCampaign: Project['open_campaign'] = null;
+    if (startNow) {
+      const newCampaign: Campaign = {
+        campaign_id: campaignId,
+        project_id: projectId,
+        project_target_version: 1,
+        run_no: 1,
+        trigger: 'manual',
+        name: `${payload.name.trim()} · #1`,
+        objective: payload.objective.trim(),
+        status: 'CREATED',
+        policy_version: policyVersion,
+        scope_id: scopeId,
+        created_at: nowIso,
+        policy: clonedPolicy,
+        targets: clonedTargets,
+        counters: {
+          jobs_by_status: {},
+          assets_by_kind: {},
+        },
+        budget: buildBudgetFromPolicy(clonedPolicy),
+      };
+      campaigns = [newCampaign, ...campaigns];
+      openCampaign = {
+        campaign_id: campaignId,
+        run_no: 1,
+        name: newCampaign.name,
+        status: 'CREATED',
+        trigger: 'manual',
+        project_target_version: 1,
+        created_at: nowIso,
+      };
+    }
+
+    const response: Project = {
+      project_id: projectId,
       name: payload.name.trim(),
       objective: payload.objective.trim(),
-      status: 'CREATED',
-      policy_version: policyVersion,
-      scope_id: scopeId,
-      created_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+      status: 'ACTIVE',
+      target_version: 1,
+      targets: clonedTargets,
+      policy_version: 1,
       policy: clonedPolicy,
-      targets: JSON.parse(JSON.stringify(payload.targets)),
-      counters: {
-        jobs_by_status: {},
-        assets_by_kind: {},
-      },
-      budget: buildBudgetFromPolicy(clonedPolicy),
-    };
-    campaigns = [newCampaign, ...campaigns];
-
-    const response: CreateCampaignResponse = {
-      campaign_id: campaignId,
-      status: 'CREATED',
-      policy_version: policyVersion,
-      scope_id: scopeId,
+      schedule_version: payload.schedule ? 1 : null,
+      schedule: payload.schedule ?? null,
+      on_expiry: payload.on_expiry ?? 'skip_new_runs',
+      next_fire_at: null,
+      open_campaign: openCampaign,
+      latest_campaign: openCampaign,
+      campaigns_total: startNow ? 1 : 0,
+      spend_to_date: { llm_cost_usd: 0, llm_tokens: 0, jobs: 0 },
+      max_cost_per_day_usd: null,
+      max_tokens_per_day: null,
+      labels: payload.labels ?? {},
+      created_at: nowIso,
+      closed_at: null,
     };
     idempotencyStore.set(storeKey, { fingerprint, response });
     return response;

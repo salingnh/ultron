@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 from collections.abc import Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import psycopg
@@ -27,7 +28,8 @@ from psycopg.rows import dict_row
 
 from aegis.common import dns_cname, platform
 from aegis.contracts_gen.capability.job_submit_v2_schema import JobSubmit
-from aegis.m01_campaign.campaigns import create_campaign
+from aegis.m01_campaign.campaigns import get_campaign
+from aegis.m01_campaign.projects import create_project
 from aegis.m01_campaign.status import apply_workflow_action
 from aegis.m05_registry.mcp.graph import UnavailableGraphQueries
 from aegis.m26_api import jobs as jobs_module
@@ -175,18 +177,22 @@ def internet_campaign() -> Iterator[tuple[str, str]]:
     """
     with migrated_database() as dsn:
         with psycopg.connect(dsn, row_factory=dict_row) as dict_conn, dict_conn.transaction():
-            created = create_campaign(
+            project = create_project(
                 dict_conn,
                 body={
                     "name": "internet production binder",
                     "objective": "sign a target-bound internet job",
                     "targets": {"domains": [DOMAIN]},
                     "policy": _internet_policy(),
+                    "start_now": True,
                 },
                 actor=OPERATOR,
                 trace_id="b" * 32,
                 binder=StubBinder(),
             )
+            campaign = get_campaign(dict_conn, str(project["open_campaign"]["campaign_id"]))
+            assert campaign is not None
+            created = SimpleNamespace(**campaign)
             apply_workflow_action(
                 dict_conn,
                 campaign_id=created.campaign_id,

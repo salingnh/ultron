@@ -113,10 +113,10 @@ class Campaign(BaseModel):
         extra="forbid",
     )
     campaign_id: ids_v2_schema.Id
-    project_id: ids_v2_schema.Id | None = None
-    project_target_version: conint(ge=1) | None = None
-    run_no: conint(ge=1) | None = None
-    trigger: Trigger | None = None
+    project_id: ids_v2_schema.Id
+    project_target_version: conint(ge=1)
+    run_no: conint(ge=1)
+    trigger: Trigger
     scheduled_for: ids_v2_schema.Timestamp | None = None
     name: str
     objective: str | None = None

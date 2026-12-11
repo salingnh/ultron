@@ -22,6 +22,15 @@ DECLARE
   cancel_blocked int := 0;
   out text;
 BEGIN
+  INSERT INTO project (project_id,name,objective,status,on_expiry,created_by) VALUES
+    (camp_a,'Binding A','OI-6/8/9','ACTIVE','skip_new_runs','{"kind":"operator","id":"soc-1"}'),
+    (camp_b,'Binding B','OI-6/8/9','ACTIVE','skip_new_runs','{"kind":"operator","id":"soc-1"}');
+  INSERT INTO project_target_version (project_id,version,targets,targets_hash,created_by) VALUES
+    (camp_a,1,'{"domains":["bind-a.example"]}',repeat('1',64),'{"kind":"operator","id":"soc-1"}'),
+    (camp_b,1,'{"domains":["bind-b.example"]}',repeat('2',64),'{"kind":"operator","id":"soc-1"}');
+  INSERT INTO project_policy (project_id,version,policy,policy_hash,created_by) VALUES
+    (camp_a,1,'{"network_profile":"lab","max_parallel_jobs":10,"max_duration_hours":168}',repeat('1',64),'{"kind":"operator","id":"soc-1"}'),
+    (camp_b,1,'{"network_profile":"lab","max_parallel_jobs":10,"max_duration_hours":168}',repeat('2',64),'{"kind":"operator","id":"soc-1"}');
   INSERT INTO policy_snapshot VALUES
     ('roe-18',camp_a,'{"network_profile":"lab","max_parallel_jobs":10,"max_duration_hours":168}',repeat('1',64),'{"kind":"operator","id":"soc-1"}'),
     ('roe-20',camp_a,'{"network_profile":"lab","max_parallel_jobs":5,"max_duration_hours":24}',repeat('3',64),'{"kind":"operator","id":"soc-1"}'),
@@ -30,9 +39,9 @@ BEGIN
     (scope_a,camp_a,'{"domains":["bind-a.example"]}'),
     (scope_a2,camp_a,'{"domains":["bind-a2.example"]}'),
     (scope_b,camp_b,'{"domains":["bind-b.example"]}');
-  INSERT INTO campaign (campaign_id,name,objective,current_policy_version,scope_id,created_by) VALUES
-    (camp_a,'Binding A','OI-6/8/9','roe-18',scope_a,'{"kind":"operator","id":"soc-1"}'),
-    (camp_b,'Binding B','OI-6/8/9','roe-19',scope_b,'{"kind":"operator","id":"soc-1"}');
+  INSERT INTO campaign (campaign_id,name,objective,current_policy_version,scope_id,created_by,project_id,project_target_version,trigger) VALUES
+    (camp_a,'Binding A','OI-6/8/9','roe-18',scope_a,'{"kind":"operator","id":"soc-1"}',camp_a,1,'manual'),
+    (camp_b,'Binding B','OI-6/8/9','roe-19',scope_b,'{"kind":"operator","id":"soc-1"}',camp_b,1,'manual');
   INSERT INTO campaign_target VALUES
     (seed_a,scope_a,'domain','bind-a.example','dns:bind-a.example'),
     (seed_b,scope_b,'domain','bind-b.example','dns:bind-b.example');

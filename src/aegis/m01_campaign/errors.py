@@ -7,6 +7,8 @@ __all__ = [
     "CampaignPolicyDenied",
     "CampaignStateConflict",
     "CampaignStoreError",
+    "ProjectNotFound",
+    "ProjectRuleConflict",
 ]
 
 
@@ -16,6 +18,23 @@ class CampaignStoreError(RuntimeError):
 
 class CampaignNotFound(LookupError):
     """The campaign id does not exist (404)."""
+
+
+class ProjectNotFound(LookupError):
+    """The project id does not exist (404)."""
+
+
+class ProjectRuleConflict(CampaignStoreError):
+    """Project state prevents the requested mutation (409 INPUT_INVALID with `rule`)."""
+
+    def __init__(
+        self, project_id: str, rule: str, detail: str, *, field: str | None = None
+    ) -> None:
+        self.project_id = project_id
+        self.rule = rule
+        self.detail = detail
+        self.field = field
+        super().__init__(f"project {project_id} refused ({rule}): {detail}")
 
 
 class CampaignPolicyDenied(CampaignStoreError):

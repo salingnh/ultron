@@ -185,7 +185,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Đóng vĩnh viễn dự án và hủy lần chạy đang mở (nếu có) */
+        /**
+         * Đóng vĩnh viễn dự án và hủy lần chạy đang mở (nếu có)
+         * @description Đóng vĩnh viễn dự án (CLOSED) và hủy chiến dịch đang mở với lý do `project_closed`. Gọi lặp lại trên dự án đã CLOSED trả về 200 (idempotent, không ghi dòng lịch sử mới).
+         */
         post: operations["closeProject"];
         delete?: never;
         options?: never;
@@ -245,11 +248,7 @@ export interface paths {
         /** Danh sách chiến dịch (cho màn hình quản lý chiến dịch) */
         get: operations["listCampaigns"];
         put?: never;
-        /**
-         * Tạo chiến dịch kèm ảnh chụp RoE
-         * @description Với `network_profile: internet`, mọi seed domain phải nằm trong `authorization.authorized_suffixes` của RoE và qua cùng luật F3 mà M05 áp khi ký job (chuỗi CNAME không ra ngoài suffix, zone không có wildcard); seed `ip`/`cidr` tự ủy quyền phạm vi của nó. Vi phạm → 403 `POLICY_DENIED` kèm mã luật ở `rule` (danh sách luật: GET /limits), không ghi campaign nào. Profile `lab` không bị kiểm tra.
-         */
-        post: operations["createCampaign"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1240,15 +1239,15 @@ export interface components {
         PolicyVersion: string;
         /**
          * Chiến dịch v2 (đọc)
-         * @description Response của GET /api/v2/campaigns/{id}; rút gọn (không counters/budget) là response 202 của POST.
+         * @description Response của GET /api/v2/campaigns/{id} và POST /api/v2/projects/{project_id}/campaigns.
          */
         "campaign.v2.schema": {
             campaign_id: components["schemas"]["Id"];
-            project_id?: components["schemas"]["Id"];
-            project_target_version?: number;
-            run_no?: number;
+            project_id: components["schemas"]["Id"];
+            project_target_version: number;
+            run_no: number;
             /** @enum {string} */
-            trigger?: "manual" | "schedule";
+            trigger: "manual" | "schedule";
             scheduled_for?: components["schemas"]["Timestamp"];
             name: string;
             objective?: string;
@@ -1481,44 +1480,6 @@ export interface components {
                     status: components["schemas"]["finding-status.v2.schema"];
                     /** @enum {string} */
                     tag?: "first_time" | "returned";
-                };
-            };
-        };
-        /**
-         * Yêu cầu tạo chiến dịch v2
-         * @description Body của POST /api/v2/campaigns. Bắt buộc header Idempotency-Key. Body KHÔNG mang actor: server gán created_by/requested_by từ principal đã xác minh (C05, X-8).
-         */
-        "campaign-create.v2.schema": {
-            name: string;
-            objective: string;
-            targets: components["schemas"]["Targets"];
-            policy: components["schemas"]["roe-policy.v2.schema"];
-            labels?: {
-                [key: string]: string;
-            };
-            $defs: {
-                /** @description Các loại seed hiện hỗ trợ; ít nhất một danh sách không rỗng. Loại input khác chỉ được thêm khi có contract tương ứng. `images` (G2-D) là digest do người vận hành cung cấp cho một campaign phân tích artifact: không crawl registry, không suy ra tag/repository từ digest. */
-                Targets: {
-                    domains?: string[];
-                    /** @description IP hoặc CIDR. */
-                    ips?: components["schemas"]["IPOrCIDR"][];
-                    urls?: string[];
-                    emails?: string[];
-                    keywords?: string[];
-                    /** @description Digest OCI của image được phép phân tích (operator cung cấp; M06 chỉ lấy image đã có trong local store, không pull). */
-                    images?: components["schemas"]["ImageDigest"][];
-                } | {
-                    domains: unknown;
-                } | {
-                    ips: unknown;
-                } | {
-                    urls: unknown;
-                } | {
-                    emails: unknown;
-                } | {
-                    keywords: unknown;
-                } | {
-                    images: unknown;
                 };
             };
         };
@@ -3429,6 +3390,7 @@ export interface operations {
                 cursor?: components["parameters"]["Cursor"];
                 limit?: components["parameters"]["Limit"];
                 status?: components["schemas"]["CampaignStatus"];
+                project_id?: components["schemas"]["Id"];
             };
             header?: never;
             path?: never;
@@ -3447,44 +3409,6 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             401: components["responses"]["Error"];
-        };
-    };
-    createCampaign: {
-        parameters: {
-            query?: never;
-            header: {
-                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["campaign-create.v2.schema"];
-            };
-        };
-        responses: {
-            /** @description Đã nhận; workflow khởi động bất đồng bộ. */
-            202: {
-                headers: {
-                    /** @description `true` khi cùng Idempotency-Key + cùng body trả lại kết quả đã commit. */
-                    "Idempotent-Replayed"?: "true";
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        campaign_id: components["schemas"]["Id"];
-                        /** @constant */
-                        status: "CREATED";
-                        policy_version: components["schemas"]["PolicyVersion"];
-                        scope_id: components["schemas"]["Id"];
-                    };
-                };
-            };
-            400: components["responses"]["Error"];
-            401: components["responses"]["Error"];
-            403: components["responses"]["Error"];
-            409: components["responses"]["Error"];
         };
     };
     getCampaign: {

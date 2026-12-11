@@ -17,6 +17,10 @@ import type {
 export const mockCampaigns: Campaign[] = [
   {
     campaign_id: '01934f6a-0000-7000-8000-000000000001',
+    project_id: '01934f6a-0000-7000-8000-000000001001',
+    project_target_version: 1,
+    run_no: 1,
+    trigger: 'manual',
     name: 'Chiến dịch Recon Hạ tầng Vận hành Q4',
     objective: 'Rà quét toàn bộ miền phụ và dịch vụ công khai thuộc phạm vi ủy quyền',
     status: 'RUNNING',
@@ -86,6 +90,10 @@ export const mockCampaigns: Campaign[] = [
   },
   {
     campaign_id: '01934f6a-0000-7000-8000-000000000002',
+    project_id: '01934f6a-0000-7000-8000-000000001002',
+    project_target_version: 1,
+    run_no: 1,
+    trigger: 'manual',
     name: 'Rà soát cấu hình mạng & Dịch vụ DMZ',
     objective: 'Xác định cổng dịch vụ mở và các phiên bản phần mềm lỗi thời',
     status: 'PAUSED',
@@ -138,6 +146,10 @@ export const mockCampaigns: Campaign[] = [
   },
   {
     campaign_id: '01934f6a-0000-7000-8000-000000000003',
+    project_id: '01934f6a-0000-7000-8000-000000001003',
+    project_target_version: 1,
+    run_no: 1,
+    trigger: 'manual',
     name: 'Khảo sát bề mặt tấn công Chi nhánh Hải Phòng',
     objective: 'Định kỳ đánh giá tài sản số và phát hiện bí mật rò rỉ',
     status: 'COMPLETED',

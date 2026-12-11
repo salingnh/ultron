@@ -210,12 +210,15 @@ def test_the_contract_already_refuses_an_internet_policy_without_authorization(
 
     import psycopg
 
-    from aegis.m01_campaign import CampaignPolicyDenied, create_campaign
+    from aegis.m01_campaign import CampaignPolicyDenied, create_project
 
     with psycopg.connect(dsn) as connection, pytest.raises(CampaignPolicyDenied) as caught:
-        create_campaign(
+        create_project(
             connection,
-            body=support.campaign_body(targets={"domains": ["www.example.com"]}, policy=policy),
+            body={
+                **support.campaign_body(targets={"domains": ["www.example.com"]}, policy=policy),
+                "start_now": True,
+            },
             actor={"kind": "operator", "id": "op-soc-1"},
             trace_id="c" * 32,
             binder=FakeBinder(),
@@ -232,8 +235,8 @@ def test_an_authorized_name_is_accepted(dsn: str, client: TestClient) -> None:
     response = support.create_campaign(
         client, key="authorized-name", body=_body(["www.example.com"], internet_policy())
     )
-    assert response.status_code == 202, response.text
-    assert response.json()["status"] == "CREATED"
+    assert response.status_code == 201, response.text
+    assert response.json()["open_campaign"]["status"] == "CREATED"
 
 
 @requires_postgres
@@ -242,7 +245,7 @@ def test_an_ip_seed_is_authorized_by_itself(dsn: str, client: TestClient) -> Non
     response = support.create_campaign(
         client, key="ip-seed-1", body=_body([], internet_policy(), ips=["203.0.113.7"])
     )
-    assert response.status_code == 202, response.text
+    assert response.status_code == 201, response.text
 
 
 @requires_postgres
@@ -252,7 +255,7 @@ def test_a_lab_campaign_is_untouched(dsn: str, client: TestClient) -> None:
         key="lab-foreign",
         body=_body(["evil.test"], support.policy(network_profile="lab")),
     )
-    assert response.status_code == 202, response.text
+    assert response.status_code == 201, response.text
 
 
 # --------------------------------------------------------------------------- RoE adopt
@@ -263,9 +266,9 @@ def test_adopting_a_policy_that_excludes_a_seed_is_refused(dsn: str, client: Tes
     created = support.create_campaign(
         client, key="adopt-narrow", body=_body(["www.example.com"], internet_policy())
     )
-    assert created.status_code == 202, created.text
-    campaign_id = created.json()["campaign_id"]
-    version = created.json()["policy_version"]
+    assert created.status_code == 201, created.text
+    campaign_id = created.json()["open_campaign"]["campaign_id"]
+    version = support.open_campaign_from_project(client, created)["policy_version"]
 
     narrow = internet_policy(
         authorization={
@@ -303,8 +306,8 @@ def test_adopting_the_internet_profile_checks_the_existing_seeds(
     created = support.create_campaign(
         client, key="adopt-profile", body=_body(["www.example.com"], support.policy())
     )
-    assert created.status_code == 202, created.text
-    campaign_id = created.json()["campaign_id"]
+    assert created.status_code == 201, created.text
+    campaign_id = created.json()["open_campaign"]["campaign_id"]
 
     response = client.post(
         f"{support.API}/campaigns/{campaign_id}/policy",
@@ -322,9 +325,9 @@ def test_adopting_the_internet_profile_with_an_unauthorized_seed_is_refused(
     created = support.create_campaign(
         client, key="adopt-profile-forbidden", body=_body(["internal.example"], support.policy())
     )
-    assert created.status_code == 202, created.text
-    campaign_id = created.json()["campaign_id"]
-    version = created.json()["policy_version"]
+    assert created.status_code == 201, created.text
+    campaign_id = created.json()["open_campaign"]["campaign_id"]
+    version = support.open_campaign_from_project(client, created)["policy_version"]
 
     response = client.post(
         f"{support.API}/campaigns/{campaign_id}/policy",

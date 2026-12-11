@@ -15,7 +15,7 @@ from fastapi import FastAPI
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from aegis.m01_campaign.campaigns import create_campaign, timestamp
+from aegis.m01_campaign.campaigns import timestamp
 from aegis.m01_campaign.status import apply_workflow_action
 from aegis.m05_registry.ids import uuid7
 from aegis.m26_api import events, flow
@@ -23,6 +23,7 @@ from aegis.m26_api.app import create_app
 from aegis.m26_api.campaigns import register as register_campaigns
 from aegis.m26_api.jobs import register as register_jobs
 from aegis.m26_api.operator import TokenAuthenticator
+from aegis.m26_api.projects import register as register_projects
 from aegis.m26_api.registry import RouterRegistry
 from tests import campaign_support as support
 from tests.db_support import OPERATOR, SeededCampaign
@@ -45,13 +46,19 @@ MODULE_ACTOR = {"kind": "module", "id": "M02"}
 
 def open_campaign(dsn: str, *, name: str = "G1.5a campaign") -> SeededCampaign:
     """M01 create + M02 start: the campaign row, snapshot, seeds and history the API makes."""
+    from aegis.m01_campaign.campaigns import get_campaign
+    from aegis.m01_campaign.projects import create_project
+
     with psycopg.connect(dsn, row_factory=dict_row) as conn, conn.transaction():
-        created = create_campaign(
+        project = create_project(
             conn,
-            body=support.campaign_body(name=name),
+            body={**support.campaign_body(name=name), "start_now": True},
             actor=OPERATOR,
             trace_id=uuid7().replace("-", "")[:32],
-        ).as_response()
+        )
+        cid = str(project["open_campaign"]["campaign_id"])
+        created = get_campaign(conn, cid)
+        assert created is not None
         apply_workflow_action(
             conn,
             campaign_id=created["campaign_id"],
@@ -214,6 +221,7 @@ def api_app(dsn: str) -> FastAPI:
     """The M26 app with the campaign/jobs/flow/events routers, as `main.build_registry` mounts."""
     registry = RouterRegistry()
     register_campaigns(registry)
+    register_projects(registry)
     register_jobs(registry)
     flow.register(registry)
     events.register(registry)

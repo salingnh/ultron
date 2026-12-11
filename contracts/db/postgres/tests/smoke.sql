@@ -2,10 +2,16 @@
 -- Trên DB mới: áp 0001 -> 0002 -> 0003 -> 0004, rồi chạy file này; finding chưa nằm trong smoke.
 SET search_path = aegis, public;
 BEGIN;
+INSERT INTO project (project_id,name,objective,status,on_expiry,created_by)
+  VALUES ('01900000-0000-7000-8000-000000000001','Internal baseline','Inventory','ACTIVE','skip_new_runs','{"kind":"operator","id":"soc-1"}');
+INSERT INTO project_target_version (project_id,version,targets,targets_hash,created_by)
+  VALUES ('01900000-0000-7000-8000-000000000001',1,'{"domains":["internal.example"]}',repeat('a',64),'{"kind":"operator","id":"soc-1"}');
+INSERT INTO project_policy (project_id,version,policy,policy_hash,created_by)
+  VALUES ('01900000-0000-7000-8000-000000000001',1,'{"network_profile":"lab","max_parallel_jobs":10,"max_duration_hours":168}',repeat('a',64),'{"kind":"operator","id":"soc-1"}');
 INSERT INTO policy_snapshot VALUES ('roe-1','01900000-0000-7000-8000-000000000001','{"network_profile":"lab","max_parallel_jobs":10,"max_duration_hours":168}',repeat('a',64),'{"kind":"operator","id":"soc-1"}');
 INSERT INTO scope_snapshot VALUES ('01900000-0000-7000-8000-0000000000a1','01900000-0000-7000-8000-000000000001','{"domains":["internal.example"]}');
-INSERT INTO campaign (campaign_id,name,objective,current_policy_version,scope_id,created_by)
-  VALUES ('01900000-0000-7000-8000-000000000001','Internal baseline','Inventory','roe-1','01900000-0000-7000-8000-0000000000a1','{"kind":"operator","id":"soc-1"}');
+INSERT INTO campaign (campaign_id,name,objective,current_policy_version,scope_id,created_by,project_id,project_target_version,trigger)
+  VALUES ('01900000-0000-7000-8000-000000000001','Internal baseline','Inventory','roe-1','01900000-0000-7000-8000-0000000000a1','{"kind":"operator","id":"soc-1"}','01900000-0000-7000-8000-000000000001',1,'manual');
 COMMIT;
 INSERT INTO campaign_target VALUES ('01900000-0000-7000-8000-0000000000b1','01900000-0000-7000-8000-0000000000a1','domain','internal.example','dns:internal.example');
 -- 0012: the proposer is a real agent session of this campaign, and the decision carries the refs its job inherits.

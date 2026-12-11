@@ -102,12 +102,16 @@ export const CampaignCreateScreen: React.FC = () => {
       setSubmitting(true);
       setTopError(null);
       setServerErrors({});
-      const created = await apiClient.createCampaign(payload, { idempotencyKey });
+      const created = await apiClient.createProject(
+        { ...payload, start_now: true },
+        { idempotencyKey }
+      );
       setPendingInternetPayload(null);
-      navigate(`/campaigns/${created.campaign_id}`);
+      const campaignId = created.open_campaign?.campaign_id || created.latest_campaign?.campaign_id;
+      navigate(campaignId ? `/campaigns/${campaignId}` : '/campaigns');
     } catch (err: unknown) {
       setPendingInternetPayload(null);
-      setTopError(toUiError(err, '/campaigns'));
+      setTopError(toUiError(err, '/projects'));
       if (err instanceof ApiError && err.appError) {
         const mappedKey = mapServerFieldToKey(err.appError.field);
         if (mappedKey) {

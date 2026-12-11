@@ -42,7 +42,6 @@ from aegis.m01_campaign import (
     CampaignStateConflict,
     adopt_policy,
     change_status,
-    create_campaign,
     get_campaign,
     list_campaigns,
 )
@@ -55,7 +54,6 @@ from aegis.m26_api.registry import RouterEntry, RouterRegistry
 from aegis.m26_api.tracing import TRACEPARENT_HEADER, current_trace_id, traceparent
 
 __all__ = [
-    "CAMPAIGN_CREATE",
     "CAMPAIGN_OPERATIONS",
     "CAMPAIGN_READ",
     "ROE_POLICY",
@@ -65,19 +63,16 @@ __all__ = [
     "router",
 ]
 
-CAMPAIGN_CREATE = "campaign/campaign-create.v2.schema.json"
 CAMPAIGN_READ = "campaign/campaign.v2.schema.json"
 ROE_POLICY = "campaign/roe-policy.v2.schema.json"
 ID_REFERENCE = "common/ids.v2.schema.json#/$defs/Id"
 
-CREATE_SCOPE = "POST /campaigns"
 POLICY_SCOPE = "POST /campaigns/{campaign_id}/policy"
 IDEMPOTENT_REPLAYED = "Idempotent-Replayed"
 API_PREFIX = "/api/v2"
 
 #: Operations this router implements; the conformance test compares it with the contract.
 CAMPAIGN_OPERATIONS = (
-    "createCampaign",
     "listCampaigns",
     "getCampaign",
     "updateCampaignPolicy",
@@ -234,56 +229,6 @@ def decode_cursor(cursor: str) -> tuple[datetime, str]:
 # --------------------------------------------------------------------------- routes
 
 
-@router.post(
-    "/campaigns",
-    status_code=http_status.HTTP_202_ACCEPTED,
-    operation_id="createCampaign",
-    summary="Tạo chiến dịch kèm ảnh chụp RoE",
-    responses={400: _ERROR_400, 401: _ERROR_401, 403: _ERROR_403, 409: _ERROR_409},
-)
-def create_campaign_route(
-    request: Request,
-    response: Response,
-    body: Annotated[dict[str, Any], Body(...)],
-    idempotency_key: Annotated[str, IDEMPOTENCY_HEADER],
-    principal: Annotated[Principal, Depends(require_principal)],
-    db: ConnectionDep,
-) -> dict[str, Any]:
-    trace_id = _trace(request, response)
-    _contract_body(CAMPAIGN_CREATE, body)
-    digest = request_hash(body)
-
-    lock_key(db, scope=CREATE_SCOPE, key=idempotency_key)
-    try:
-        previous = replay(db, scope=CREATE_SCOPE, key=idempotency_key, digest=digest)
-    except IdempotencyConflict as error:
-        raise _idempotency_conflict(error) from error
-    if previous is not None:
-        response.headers[IDEMPOTENT_REPLAYED] = "true"
-        return previous
-
-    try:
-        created = create_campaign(
-            db,
-            body=body,
-            actor=_actor(principal),
-            trace_id=trace_id,
-            binder=_campaign_binder(request),
-        )
-    except CampaignPolicyDenied as error:
-        raise _policy_denied(error) from error
-    payload = created.as_response()
-    store(
-        db,
-        scope=CREATE_SCOPE,
-        key=idempotency_key,
-        digest=digest,
-        status_code=http_status.HTTP_202_ACCEPTED,
-        response=payload,
-    )
-    return payload
-
-
 @router.get(
     "/campaigns",
     operation_id="listCampaigns",
@@ -298,14 +243,24 @@ def list_campaigns_route(
     status_filter: Annotated[
         campaign_v2_schema.CampaignStatus | None, Query(alias="status")
     ] = None,
+    project_id: Annotated[str | None, Query()] = None,
     cursor: Annotated[str | None, Query(max_length=512)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> dict[str, Any]:
     _trace(request, response)
+    if project_id is not None and not _is_id(project_id):
+        raise ApiError(
+            http_status.HTTP_400_BAD_REQUEST,
+            INPUT_INVALID,
+            "project_id must be a valid UUIDv7",
+            next_action="FIX_INPUT",
+            field="/project_id",
+        )
     after = decode_cursor(cursor) if cursor else None
     items, next_after = list_campaigns(
         db,
         status=status_filter.value if status_filter is not None else None,
+        project_id=project_id,
         limit=limit,
         after=after,
     )

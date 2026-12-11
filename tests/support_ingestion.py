@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from typing import Any
 
 import psycopg
+from psycopg.rows import tuple_row
 from psycopg.types.json import Jsonb
 
 from aegis.m27_ingestion.ids import uuid7
@@ -58,11 +59,44 @@ def _seed_campaign_rows(
         "INSERT INTO scope_snapshot (scope_id, campaign_id, targets) VALUES (%s, %s, %s)",
         (SCOPE_ID, CAMPAIGN_ID, Jsonb({"domains": ["seed.internal.example"]})),
     )
-    connection.execute(
-        "INSERT INTO campaign (campaign_id, name, objective, current_policy_version, scope_id,"
-        " created_by) VALUES (%s, 'G1.4a fixture', 'M27 ingestion', %s, %s, %s)",
-        (CAMPAIGN_ID, POLICY_VERSION, SCOPE_ID, Jsonb(ACTOR)),
-    )
+    # A caller may hand in a dict-row connection, so name the row factory.
+    with connection.cursor(row_factory=tuple_row) as cursor:
+        col_row = cursor.execute(
+            "SELECT is_nullable FROM information_schema.columns"
+            " WHERE table_schema = 'aegis' AND table_name = 'campaign'"
+            " AND column_name = 'project_id'"
+        ).fetchone()
+    if col_row is not None and col_row[0] == "NO":
+        project_id = "01900000-0000-7000-8000-0000000000aa"
+        connection.execute(
+            "INSERT INTO project (project_id, name, objective, status, current_target_version,"
+            " current_policy_version, on_expiry, created_by)"
+            " VALUES (%s, 'G1.4a project', 'M27 ingestion', 'ACTIVE', 1, 1, 'skip_new_runs', %s)"
+            " ON CONFLICT (project_id) DO NOTHING",
+            (project_id, Jsonb(ACTOR)),
+        )
+        connection.execute(
+            "INSERT INTO project_target_version (project_id, version, targets, targets_hash,"
+            " created_by) VALUES (%s, 1, %s, %s, %s) ON CONFLICT (project_id, version) DO NOTHING",
+            (project_id, Jsonb({"domains": ["seed.internal.example"]}), "1" * 64, Jsonb(ACTOR)),
+        )
+        connection.execute(
+            "INSERT INTO project_policy (project_id, version, policy, policy_hash, created_by)"
+            " VALUES (%s, 1, %s, %s, %s) ON CONFLICT (project_id, version) DO NOTHING",
+            (project_id, policy or POLICY, "1" * 64, Jsonb(ACTOR)),
+        )
+        connection.execute(
+            "INSERT INTO campaign (campaign_id, name, objective, current_policy_version, scope_id,"
+            " created_by, project_id, project_target_version, trigger)"
+            " VALUES (%s, 'G1.4a fixture', 'M27 ingestion', %s, %s, %s, %s, 1, 'manual')",
+            (CAMPAIGN_ID, POLICY_VERSION, SCOPE_ID, Jsonb(ACTOR), project_id),
+        )
+    else:
+        connection.execute(
+            "INSERT INTO campaign (campaign_id, name, objective, current_policy_version, scope_id,"
+            " created_by) VALUES (%s, 'G1.4a fixture', 'M27 ingestion', %s, %s, %s)",
+            (CAMPAIGN_ID, POLICY_VERSION, SCOPE_ID, Jsonb(ACTOR)),
+        )
     connection.execute(
         "INSERT INTO campaign_target (target_id, scope_id, kind, raw_value, canonical_key)"
         " VALUES (%s, %s, 'domain', 'seed.internal.example', %s)",

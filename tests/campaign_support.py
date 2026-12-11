@@ -30,6 +30,7 @@ from aegis.common.repo import repository_root
 from aegis.m26_api.app import create_app
 from aegis.m26_api.campaigns import register
 from aegis.m26_api.operator import OperatorTokens, TokenAuthenticator, token_digest
+from aegis.m26_api.projects import register as register_projects
 from aegis.m26_api.registry import RouterRegistry
 from tests.pg import drop_throwaway_database
 
@@ -133,6 +134,7 @@ def auth(principal: str = "op-soc-1") -> dict[str, str]:
 def build_app(dsn: str) -> tuple[TestClient, Any]:
     """The campaign app over a throwaway database and the test operator store."""
     registry = RouterRegistry()
+    register_projects(registry)
     register(registry)
     app = create_app(
         registry,
@@ -200,4 +202,14 @@ def count(dsn: str, table: str) -> int:
 
 
 def create_campaign(client: TestClient, *, key: str, body: dict[str, Any]) -> Any:
-    return client.post(f"{API}/campaigns", json=body, headers={**auth(), "Idempotency-Key": key})
+    return client.post(
+        f"{API}/projects",
+        json={**body, "start_now": True},
+        headers={**auth(), "Idempotency-Key": key},
+    )
+
+
+def open_campaign_from_project(client: TestClient, response: Any) -> dict[str, Any]:
+    cid = str(response.json()["open_campaign"]["campaign_id"])
+    camp: dict[str, Any] = client.get(f"{API}/campaigns/{cid}", headers=auth()).json()
+    return camp

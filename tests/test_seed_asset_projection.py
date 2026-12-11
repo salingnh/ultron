@@ -19,7 +19,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from aegis import validation
-from aegis.m01_campaign.campaigns import create_campaign
+from aegis.m01_campaign.projects import create_project
 from aegis.migrations import apply_contract_migrations
 from tests.m23_support import graph_driver, project_all, requires_pipeline
 from tests.pg import throwaway_database
@@ -37,9 +37,11 @@ EXPECTED = {"dns:seed-only.example", "ip:10.20.30.40"}
 def _created_campaign(dsn: str) -> str:
     # The API's request connection is a dict-row one (m26_api.db); create_campaign reads by name.
     with psycopg.connect(dsn, row_factory=dict_row) as connection:
-        created = create_campaign(connection, body=CAMPAIGN, actor=ACTOR, trace_id="a" * 32)
+        created = create_project(
+            connection, body={**CAMPAIGN, "start_now": True}, actor=ACTOR, trace_id="a" * 32
+        )
         connection.commit()
-    return created.campaign_id
+    return str(created["open_campaign"]["campaign_id"])
 
 
 def _pg_assets(dsn: str, campaign_id: str) -> set[str]:
