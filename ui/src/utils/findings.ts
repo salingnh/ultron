@@ -50,28 +50,24 @@ export const FINDING_SEVERITY_META: Record<
  * Operator-permitted transitions from contracts/finding/transitions.v2.yaml.
  */
 const OPERATOR_TRANSITIONS: Record<FindingStatus, FindingStatus[]> = {
-  CANDIDATE: ['FALSE_POSITIVE', 'ACCEPTED_RISK'],
-  CORROBORATED: ['FALSE_POSITIVE', 'ACCEPTED_RISK'],
+  CANDIDATE: ['CONFIRMED', 'FALSE_POSITIVE', 'ACCEPTED_RISK'],
+  CORROBORATED: ['CONFIRMED', 'FALSE_POSITIVE', 'ACCEPTED_RISK'],
   CONFIRMED: ['FALSE_POSITIVE', 'ACCEPTED_RISK'],
   VERIFIED: ['FALSE_POSITIVE', 'ACCEPTED_RISK'],
-  REGRESSED: ['FALSE_POSITIVE', 'ACCEPTED_RISK'],
+  REGRESSED: ['CONFIRMED', 'FALSE_POSITIVE', 'ACCEPTED_RISK'],
   FALSE_POSITIVE: ['CANDIDATE'],
   ACCEPTED_RISK: ['CANDIDATE'],
   FIXED: [],
 };
 
-/**
- * Statuses an operator can still decide on (the `from` set of the FALSE_POSITIVE / ACCEPTED_RISK
- * transitions in contracts/finding/transitions.v2.yaml).
- */
+/** Statuses with an operator transition to CONFIRMED. */
 export const PENDING_FINDING_STATUSES: readonly FindingStatus[] = FINDING_STATUS_OPTIONS.filter(
-  (status) =>
-    OPERATOR_TRANSITIONS[status].includes('FALSE_POSITIVE') ||
-    OPERATOR_TRANSITIONS[status].includes('ACCEPTED_RISK')
+  (status) => OPERATOR_TRANSITIONS[status].includes('CONFIRMED')
 );
 
-export function getAllowedOperatorTransitions(status: FindingStatus): FindingStatus[] {
-  return OPERATOR_TRANSITIONS[status] || [];
+/** Targets supported by the reason-only form. Confirmation also requires linked evidence. */
+export function getReasonOnlyOperatorTransitions(status: FindingStatus): FindingStatus[] {
+  return (OPERATOR_TRANSITIONS[status] || []).filter((target) => target !== 'CONFIRMED');
 }
 
 export function getLatestTransitionSeq(

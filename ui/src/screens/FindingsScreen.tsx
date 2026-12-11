@@ -14,9 +14,9 @@ import { ApiError, apiClient, toUiError } from '../api/client';
 import { createCoalescedRefresh } from '../api/sse';
 import type {
   Finding,
+  FindingStatus,
   FindingHistoryResponse,
   FindingSeverity,
-  FindingStatus,
   ListFindingsParams,
   ProvenanceDetail,
   UiError,
@@ -41,7 +41,7 @@ const FINDINGS_SSE_TYPES = ['finding.changed.v2', 'job.completed.v2'];
 const SCOPE_COPY = {
   triage: {
     title: 'Hàng đợi xác nhận',
-    description: 'Finding của mọi dự án đang chờ người quyết định: báo nhầm hoặc chấp nhận rủi ro.',
+    description: 'Finding của mọi dự án đang chờ người vận hành xác nhận.',
     empty: 'Không có finding nào chờ quyết định',
   },
   project: {
@@ -65,9 +65,11 @@ export const FindingsScreen: React.FC<{ scope: keyof typeof SCOPE_COPY }> = ({ s
   const statusOptions = scope === 'triage' ? PENDING_FINDING_STATUSES : FINDING_STATUS_OPTIONS;
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [statusFilter, setStatusFilter] = useState<string>(
-    () => searchParams.get('status') || 'ALL'
-  );
+  const [requestedStatus, setStatusFilter] = useState(() => searchParams.get('status') || 'ALL');
+  const statusFilter =
+    scope === 'triage' && !PENDING_FINDING_STATUSES.some((status) => status === requestedStatus)
+      ? 'ALL'
+      : requestedStatus;
   const [severityFilter, setSeverityFilter] = useState<string>(
     () => searchParams.get('severity') || 'ALL'
   );
