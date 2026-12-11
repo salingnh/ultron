@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from typing import Any
 
 import psycopg
+from psycopg.rows import tuple_row
 from psycopg.types.json import Jsonb
 
 from aegis.m27_ingestion.ids import uuid7
@@ -58,10 +59,13 @@ def _seed_campaign_rows(
         "INSERT INTO scope_snapshot (scope_id, campaign_id, targets) VALUES (%s, %s, %s)",
         (SCOPE_ID, CAMPAIGN_ID, Jsonb({"domains": ["seed.internal.example"]})),
     )
-    col_row = connection.execute(
-        "SELECT is_nullable FROM information_schema.columns"
-        " WHERE table_schema = 'aegis' AND table_name = 'campaign' AND column_name = 'project_id'"
-    ).fetchone()
+    # A caller may hand in a dict-row connection, so name the row factory.
+    with connection.cursor(row_factory=tuple_row) as cursor:
+        col_row = cursor.execute(
+            "SELECT is_nullable FROM information_schema.columns"
+            " WHERE table_schema = 'aegis' AND table_name = 'campaign'"
+            " AND column_name = 'project_id'"
+        ).fetchone()
     if col_row is not None and col_row[0] == "NO":
         project_id = "01900000-0000-7000-8000-0000000000aa"
         connection.execute(
