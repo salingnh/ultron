@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Iterator
 from datetime import datetime
@@ -22,6 +23,7 @@ from aegis.m20_vuln.severity import ASSESSABLE_STATUSES
 from aegis.m27_ingestion.ids import uuid7
 from tests import campaign_support as support
 from tests.severity_support import KEV_ADDED_CVE, sync_kev_added
+from tests.support_ingestion import CAMPAIGN_ID, seed_campaign
 
 requires_postgres = pytest.mark.skipif(
     not os.environ.get(support.DSN_ENV),
@@ -550,6 +552,36 @@ def _stats(client: TestClient, pid: str) -> dict[str, Any]:
 
 
 @requires_postgres
+def test_project_stats_counts_saved_targets_without_target_rows() -> None:
+    # The G1.4a fixture reserves roe-1 directly, so keep it in its own database.
+    with support.database() as seeded_dsn:
+        client, _ = support.build_app(seeded_dsn)
+        with psycopg.connect(seeded_dsn) as conn:
+            conn.execute("SET search_path = aegis, public")
+            seed_campaign(conn, policy=json.dumps(support.policy()))
+            row = conn.execute(
+                "SELECT c.project_id, count(t.target_id) FROM campaign c"
+                " LEFT JOIN project_target t ON t.project_id = c.project_id"
+                " WHERE c.campaign_id = %s GROUP BY c.project_id",
+                (CAMPAIGN_ID,),
+            ).fetchone()
+            assert row is not None
+            project_id, target_rows = row
+            assert target_rows == 0
+
+        detail = client.get(f"{support.API}/projects/{project_id}", headers=support.auth())
+        assert detail.status_code == 200, detail.text
+        listed = client.get(f"{support.API}/projects", headers=support.auth())
+        assert listed.status_code == 200, listed.text
+        list_item = next(
+            item for item in listed.json()["items"] if item["project_id"] == str(project_id)
+        )
+        for project in (detail.json(), list_item):
+            assert project["targets"] == {"domains": ["seed.internal.example"]}
+            assert project["stats"]["targets_total"] == 1
+
+
+@requires_postgres
 def test_project_stats_uses_completed_run_evidence(dsn: str, client: TestClient) -> None:
     key = "dns:stats.lab.aegis.test"
     project = client.post(
@@ -569,7 +601,7 @@ def test_project_stats_uses_completed_run_evidence(dsn: str, client: TestClient)
     assert empty["coverage_last_run"] is empty["last_run_delta"] is None
     assert empty["stale_assets"] == {"count": 0, "stale_after_days": 30}
     assert empty["findings_open_by_severity"] == dict.fromkeys(
-        ("critical", "high", "medium", "low", "info"), 0
+        ("critical", "high", "medium", "low", "info", "unrated"), 0
     )
     assert empty["confirmed_cves"] == empty["corroborated_cves"] == empty["kev_open"] == 0
     assert empty["exposed_services"] == 0
@@ -597,6 +629,17 @@ def test_project_stats_uses_completed_run_evidence(dsn: str, client: TestClient)
     with psycopg.connect(dsn) as conn:
         second_job = _seed_job(conn, second)
         _seed_finding_run(conn, old_finding, second_job, seen=False, minute=0, status="FIXED")
+        conn.execute(
+            "UPDATE aegis.finding SET status = 'FIXED' WHERE finding_id = %s", (old_finding,)
+        )
+        _seed_finding(
+            conn,
+            "rule.unrated",
+            second,
+            second_job[0],
+            key,
+            vulnerability_ids=(KEV_ADDED_CVE, KEV_ADDED_CVE),
+        )
         new = _seed_finding(
             conn,
             "rule.new",
@@ -673,7 +716,12 @@ def test_project_stats_uses_completed_run_evidence(dsn: str, client: TestClient)
     updated = client.post(
         f"{support.API}/projects/{pid}/targets",
         headers={**support.auth(), "Idempotency-Key": "stats-update-targets"},
-        json={"targets": {"domains": ["stats.lab.aegis.test", "added.lab.aegis.test"]}},
+        json={
+            "targets": {
+                "domains": ["stats.lab.aegis.test", "added.lab.aegis.test"],
+                "ips": ["192.0.2.1"],
+            }
+        },
     )
     assert updated.status_code == 200, updated.text
     assert (
@@ -686,11 +734,13 @@ def test_project_stats_uses_completed_run_evidence(dsn: str, client: TestClient)
     )
 
     stats = _stats(client, pid)
-    assert stats["targets_total"] == 2
+    assert stats["targets_total"] == 3
     assert stats["assets_by_kind"] == {"domain": 1, "service": 1}
     assert stats["exposed_services"] == 1
     assert stats["confirmed_cves"] == stats["corroborated_cves"] == 1
-    assert stats["kev_open"] == 2
+    assert stats["kev_open"] == 3
+    assert stats["findings_open_by_severity"]["unrated"] == 1
+    assert sum(stats["findings_open_by_severity"].values()) == 3
     assert stats["findings_open_by_severity"]["high"] == 1
     assert stats["findings_open_by_severity"]["medium"] == 1
     assert stats["stale_assets"] == {"count": 1, "stale_after_days": 30}
