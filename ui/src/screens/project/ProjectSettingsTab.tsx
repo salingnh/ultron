@@ -616,7 +616,7 @@ export const ProjectSettingsTab: React.FC = () => {
                     }
                   >
                     <option value="skip_new_runs">Bỏ qua lượt chạy mới (skip_new_runs)</option>
-                    <option value="cancel_active">Hủy chiến dịch đang mở (cancel_active)</option>
+                    <option value="cancel_active">Hủy lượt chạy đang mở (cancel_active)</option>
                   </select>
                 </div>
                 <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
@@ -713,7 +713,7 @@ export const ProjectSettingsTab: React.FC = () => {
                     checked={applyToOpenCampaign}
                     onChange={(e) => setApplyToOpenCampaign(e.target.checked)}
                   />
-                  <span>Áp dụng ngay cho chiến dịch đang mở (#{project.open_campaign.run_no})</span>
+                  <span>Áp dụng ngay cho lượt chạy đang mở (#{project.open_campaign.run_no})</span>
                 </label>
               )}
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>

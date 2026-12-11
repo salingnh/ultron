@@ -175,6 +175,37 @@
           "type": "null"
         }
       ]
+    },
+    "severity_min_report": {
+      "description": "Minimum severity for the default project triage list. Null shows all severities.",
+      "anyOf": [
+        {
+          "$ref": "../finding/severity-assessment.v2.schema.json#/$defs/Severity"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "ai_confirm_min_confidence": {
+      "description": "Minimum confidence for AI confirmation. Null disables AI confirmation.",
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1
+    },
+    "stats": {
+      "description": "Computed read-only inventory and finding statistics as of this request.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ProjectStats"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "$defs": {
@@ -272,6 +303,194 @@
         "progress": {
           "description": "Chỉ có ở mục campaign của GET /api/v2/projects/{project_id}/campaigns.",
           "$ref": "../campaign/campaign.v2.schema.json#/$defs/Progress"
+        }
+      }
+    },
+    "ProjectStats": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "as_of",
+        "targets_total",
+        "assets_by_kind",
+        "exposed_services",
+        "findings_open_by_severity",
+        "confirmed_cves",
+        "corroborated_cves",
+        "kev_open",
+        "last_run_delta",
+        "coverage_last_run",
+        "stale_assets"
+      ],
+      "properties": {
+        "as_of": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Timestamp"
+        },
+        "targets_total": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Number of stored target rows in the current version; null if unavailable."
+        },
+        "assets_by_kind": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "Distinct current assets attributed to any campaign of this project."
+        },
+        "exposed_services": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Service assets whose latest recorded port state is open."
+        },
+        "findings_open_by_severity": {
+          "$ref": "#/$defs/FindingSeverityCounts",
+          "description": "Current open findings at each rated severity. UNRATED has no severity bucket."
+        },
+        "confirmed_cves": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Distinct vulnerability IDs on VERIFIED findings."
+        },
+        "corroborated_cves": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Distinct vulnerability IDs on CORROBORATED findings."
+        },
+        "kev_open": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Open findings with at least one current KEV entry."
+        },
+        "last_run_delta": {
+          "description": "Finding diff of the latest two COMPLETED runs. New counts first_time and returned counts returned tags in new and base_uncovered, plus regressed. Resolved counts fixed. Null with fewer than two completed runs.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/LastRunDelta"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "coverage_last_run": {
+          "description": "Coverage for the latest COMPLETED run. A target is covered when its canonical key is in a successful job's complete ingestion coverage subjects, the same evidence the project diff uses for base_uncovered. Targets without canonical keys remain uncovered. Null if the project has no completed run or its target snapshot is unavailable.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/RunCoverage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stale_assets": {
+          "$ref": "#/$defs/StaleAssets"
+        }
+      }
+    },
+    "FindingSeverityCounts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "critical",
+        "high",
+        "medium",
+        "low",
+        "info"
+      ],
+      "properties": {
+        "critical": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "high": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "medium": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "low": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "info": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "LastRunDelta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "new",
+        "resolved",
+        "returned",
+        "base_campaign_id",
+        "head_campaign_id"
+      ],
+      "properties": {
+        "new": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "resolved": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "returned": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "base_campaign_id": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+        },
+        "head_campaign_id": {
+          "$ref": "../common/ids.v2.schema.json#/$defs/Id"
+        }
+      }
+    },
+    "RunCoverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "covered_targets",
+        "total_targets"
+      ],
+      "properties": {
+        "covered_targets": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total_targets": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "StaleAssets": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "count",
+        "stale_after_days"
+      ],
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Assets last observed before as_of minus stale_after_days."
+        },
+        "stale_after_days": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     }

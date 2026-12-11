@@ -12,7 +12,7 @@ const SCHEMA_DUMP_PATTERNS = [
 
 const PROJECT_RULE_VI: Record<string, string> = {
   project_run_active:
-    'Dự án đang có một chiến dịch chưa kết thúc; hãy chờ chiến dịch hiện tại hoàn thành hoặc hủy trước khi chạy lượt mới.',
+    'Dự án đang có một lượt chạy chưa kết thúc; hãy chờ lượt hiện tại hoàn thành hoặc hủy trước khi chạy lượt mới.',
   project_not_active: 'Dự án đang ở trạng thái tạm dừng (PAUSED); hãy kích hoạt lại trước khi chạy.',
   project_closed: 'Dự án đã đóng vĩnh viễn (CLOSED) và không thể chỉnh sửa hoặc chạy thêm.',
   authorization_expired:

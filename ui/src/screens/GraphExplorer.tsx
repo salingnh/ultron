@@ -13,6 +13,7 @@ import { useGraphExpansion } from '../components/graph/useGraphExpansion';
 import { ProvenancePanel } from '../components/ProvenancePanel';
 import { TruncatedBanner } from '../components/TruncatedBanner';
 import { VulnerabilityPanel } from '../components/VulnerabilityPanel';
+import { FINDING_STATUS_OPTIONS } from '../utils/findings';
 import { GraphTables, type TableSort } from './GraphTables';
 import './GraphExplorer.css';
 
@@ -28,8 +29,7 @@ const filters = [
   ['edge_types', 'Loại quan hệ', ['SUBDOMAIN_OF', 'RESOLVES_TO', 'EXPOSES', 'SERVES', 'HAS_ENDPOINT',
     'HAS_ARTIFACT', 'CONTAINS_PACKAGE', 'DISCOVERED_FROM', 'SNAPSHOT_OF', 'ALIAS_OF', 'AFFECTED_BY', 'HAS_FINDING']],
   ['severity', 'Mức nghiêm trọng', ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'INFO', 'UNRATED', 'NONE']],
-  ['finding_status', 'Trạng thái finding', ['CANDIDATE', 'CORROBORATED', 'VERIFIED', 'FALSE_POSITIVE',
-    'ACCEPTED_RISK', 'FIXED', 'REGRESSED']],
+  ['finding_status', 'Trạng thái finding', FINDING_STATUS_OPTIONS],
 ] as const;
 
 function GraphDetails({ node, edge, allNodes, allEdges, expansion, activeCluster, onClose, controls }: {

@@ -205,6 +205,8 @@ def _project_row_to_wire(
         ),
         "schedule": schedule,
         "on_expiry": row["on_expiry"],
+        "severity_min_report": row["severity_min_report"],
+        "ai_confirm_min_confidence": row["ai_confirm_min_confidence"],
         "next_fire_at": timestamp(next_fires[0]) if next_fires else None,
         "open_campaign": _campaign_summary_to_wire(open_campaign),
         "latest_campaign": _campaign_summary_to_wire(latest_campaign),
@@ -335,26 +337,32 @@ def _open_campaign_for_project(
     ).fetchone()
 
 
-def _latest_campaign_for_project(
-    connection: psycopg.Connection[Any], project_id: str
-) -> Mapping[str, Any] | None:
-    return connection.execute(
+def _campaign_summaries(
+    connection: psycopg.Connection[Any], project_ids: list[str]
+) -> dict[tuple[str, str], Mapping[str, Any]]:
+    if not project_ids:
+        return {}
+    rows = connection.execute(
         """
         WITH numbered AS (
-            SELECT c.campaign_id, c.name, c.status, c.status_reason, c.trigger,
+            SELECT c.project_id, c.campaign_id, c.name, c.status, c.status_reason, c.trigger,
                    c.scheduled_for, c.project_target_version, c.created_at,
                    c.started_at, c.ended_at,
-                   row_number() OVER (ORDER BY c.created_at, c.campaign_id)::integer AS run_no
+                   row_number() OVER (
+                       PARTITION BY c.project_id ORDER BY c.created_at, c.campaign_id
+                   )::integer AS run_no
               FROM aegis.campaign c
-             WHERE c.project_id = %s
+             WHERE c.project_id = ANY(%s)
         )
-        SELECT *
-          FROM numbered
-         ORDER BY created_at DESC, campaign_id DESC
-         LIMIT 1
+        SELECT DISTINCT ON (n.project_id, s.kind) n.*, s.kind
+          FROM numbered n
+          CROSS JOIN (VALUES ('latest'), ('open')) s(kind)
+         WHERE s.kind = 'latest' OR n.status = ANY(%s)
+         ORDER BY n.project_id, s.kind, n.run_no DESC
         """,
-        (project_id,),
-    ).fetchone()
+        (project_ids, list(OPEN_CAMPAIGN_STATUSES)),
+    ).fetchall()
+    return {(str(row["project_id"]), row["kind"]): row for row in rows}
 
 
 def create_project(
@@ -487,9 +495,12 @@ def get_project(connection: psycopg.Connection[Any], project_id: str) -> dict[st
     ).fetchone()
     if row is None:
         return None
-    open_c = _open_campaign_for_project(connection, project_id)
-    latest_c = _latest_campaign_for_project(connection, project_id)
-    return _project_row_to_wire(row, open_campaign=open_c, latest_campaign=latest_c)
+    summaries = _campaign_summaries(connection, [project_id])
+    return _project_row_to_wire(
+        row,
+        open_campaign=summaries.get((project_id, "open")),
+        latest_campaign=summaries.get((project_id, "latest")),
+    )
 
 
 def list_projects(
@@ -504,6 +515,33 @@ def list_projects(
     after_id = after[1] if after else None
     rows = connection.execute(
         """
+        WITH page AS (
+            SELECT p.*
+              FROM aegis.project p
+             WHERE (%(status)s::text IS NULL OR p.status = %(status)s::text)
+               AND (
+                 %(after_at)s::timestamptz IS NULL
+                 OR (p.created_at, p.project_id) <
+                    (%(after_at)s::timestamptz, %(after_id)s::uuid)
+               )
+             ORDER BY p.created_at DESC, p.project_id DESC
+             LIMIT %(limit)s
+        ), runs AS (
+            SELECT c.project_id, c.campaign_id
+              FROM page p JOIN aegis.campaign c USING (project_id)
+        ), campaigns AS (
+            SELECT project_id, count(*) AS total FROM runs GROUP BY project_id
+        ), usage AS (
+            SELECT r.project_id, sum(u.cost_usd)::double precision AS cost_used,
+                   sum(u.input_tokens::bigint + u.output_tokens::bigint)::bigint AS tokens_used
+              FROM runs r JOIN aegis.model_usage u USING (campaign_id)
+             GROUP BY r.project_id
+        ), jobs AS (
+            SELECT r.project_id, count(*) AS jobs_used
+              FROM runs r JOIN aegis.scan_job j USING (campaign_id)
+             WHERE j.status <> 'CANCELLED'
+             GROUP BY r.project_id
+        )
         SELECT p.*,
                ptv.targets,
                pp.policy,
@@ -512,28 +550,11 @@ def list_projects(
                pff.error_class,
                pff.message AS failure_message,
                pff.consecutive_failures,
-               (
-                 SELECT count(*)::integer FROM aegis.campaign c WHERE c.project_id = p.project_id
-               ) AS campaigns_total,
-               coalesce((
-                 SELECT sum(u.cost_usd)::double precision
-                   FROM aegis.model_usage u
-                   JOIN aegis.campaign c ON c.campaign_id = u.campaign_id
-                  WHERE c.project_id = p.project_id
-               ), 0.0) AS cost_used,
-               coalesce((
-                 SELECT sum(u.input_tokens::bigint + u.output_tokens::bigint)::bigint
-                   FROM aegis.model_usage u
-                   JOIN aegis.campaign c ON c.campaign_id = u.campaign_id
-                  WHERE c.project_id = p.project_id
-               ), 0) AS tokens_used,
-               coalesce((
-                 SELECT count(*) FILTER (WHERE j.status <> 'CANCELLED')::bigint
-                   FROM aegis.scan_job j
-                   JOIN aegis.campaign c ON c.campaign_id = j.campaign_id
-                  WHERE c.project_id = p.project_id
-               ), 0) AS jobs_used
-          FROM aegis.project p
+               campaigns.total AS campaigns_total,
+               usage.cost_used,
+               usage.tokens_used,
+               jobs.jobs_used
+          FROM page p
           JOIN aegis.project_target_version ptv
             ON ptv.project_id = p.project_id AND ptv.version = p.current_target_version
           JOIN aegis.project_policy pp
@@ -541,13 +562,10 @@ def list_projects(
           LEFT JOIN aegis.project_schedule ps
             ON ps.project_id = p.project_id AND ps.version = p.current_schedule_version
           LEFT JOIN aegis.project_fire_failure pff ON pff.project_id = p.project_id
-         WHERE (%(status)s::text IS NULL OR p.status = %(status)s::text)
-           AND (
-             %(after_at)s::timestamptz IS NULL
-             OR (p.created_at, p.project_id) < (%(after_at)s::timestamptz, %(after_id)s::uuid)
-           )
+          LEFT JOIN campaigns ON campaigns.project_id = p.project_id
+          LEFT JOIN usage ON usage.project_id = p.project_id
+          LEFT JOIN jobs ON jobs.project_id = p.project_id
          ORDER BY p.created_at DESC, p.project_id DESC
-         LIMIT %(limit)s
         """,
         {"status": status, "after_at": after_at, "after_id": after_id, "limit": limit + 1},
     ).fetchall()
@@ -558,11 +576,12 @@ def list_projects(
         last = page[-1]
         next_after = (last["created_at"], str(last["project_id"]))
 
+    summaries = _campaign_summaries(connection, [str(row["project_id"]) for row in page])
     items = [
         _project_row_to_wire(
             row,
-            open_campaign=_open_campaign_for_project(connection, str(row["project_id"])),
-            latest_campaign=_latest_campaign_for_project(connection, str(row["project_id"])),
+            open_campaign=summaries.get((str(row["project_id"]), "open")),
+            latest_campaign=summaries.get((str(row["project_id"]), "latest")),
         )
         for row in page
     ]
@@ -577,7 +596,7 @@ def update_project(
     actor: Mapping[str, Any],
     trace_id: str,
 ) -> dict[str, Any]:
-    """PATCH /projects/{id}: update name, on_expiry, or labels."""
+    """PATCH /projects/{id}: update editable project settings."""
     row = _lock_project(connection, project_id)
     if row["status"] == "CLOSED":
         raise ProjectRuleConflict(project_id, "project_closed", "Dự án đã đóng vĩnh viễn.")
@@ -585,16 +604,29 @@ def update_project(
     new_name = body["name"] if "name" in body else row["name"]
     new_on_expiry = body["on_expiry"] if "on_expiry" in body else row["on_expiry"]
     new_labels = body["labels"] if "labels" in body else row["labels"]
+    severity_min_report = body.get("severity_min_report", row["severity_min_report"])
+    ai_confirm_min_confidence = body.get(
+        "ai_confirm_min_confidence", row["ai_confirm_min_confidence"]
+    )
 
     connection.execute(
         """
         UPDATE aegis.project
            SET name = %s,
                on_expiry = %s,
-               labels = %s
+               labels = %s,
+               severity_min_report = %s,
+               ai_confirm_min_confidence = %s
          WHERE project_id = %s
         """,
-        (new_name, new_on_expiry, Jsonb(dict(new_labels or {})), project_id),
+        (
+            new_name,
+            new_on_expiry,
+            Jsonb(dict(new_labels or {})),
+            severity_min_report,
+            ai_confirm_min_confidence,
+            project_id,
+        ),
     )
     record_audit(
         connection,

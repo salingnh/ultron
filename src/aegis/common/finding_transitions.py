@@ -31,7 +31,8 @@ __all__ = [
 TRANSITIONS = ("finding", "transitions.v2.yaml")
 #: Who may act on a finding; the table uses the same tokens.
 ACTORS = ("M20", "M21", "M24", "operator")
-REQUIREMENTS = ("reason", "evidence")
+REQUIREMENTS = ("reason", "evidence", "linked_evidence")
+OPEN_FINDING_STATUSES = ("CANDIDATE", "CORROBORATED", "CONFIRMED", "VERIFIED", "REGRESSED")
 
 
 class TransitionRule(Mapping[str, Any]):

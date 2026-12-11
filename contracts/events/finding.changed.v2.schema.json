@@ -78,7 +78,8 @@
         "intel_revision",
         "verification",
         "operator",
-        "regression_check"
+        "regression_check",
+        "assessment"
       ]
     },
     "changed_at": {

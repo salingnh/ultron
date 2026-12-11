@@ -7,10 +7,13 @@ from uuid import uuid4
 
 import psycopg
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 from psycopg.types.json import Jsonb
 
 from aegis import validation
+from aegis.common.repo import repository_root
+from aegis.contracts_gen.finding.finding_status_v2_schema import FindingStatus
 from aegis.m18_intel.sync import FeedSync
 from aegis.m20_vuln.matching import Matcher
 from aegis.m26_api import graph_expansion, graph_view, vulnerabilities
@@ -455,6 +458,28 @@ def test_cluster_respects_candidate_visibility_and_as_of() -> None:
         assert any(n.get("anchor") == asset["id"] for n in historical["nodes"])
 
 
+def test_finding_status_filter_cap_matches_enum() -> None:
+    contract = yaml.safe_load(
+        (repository_root() / "contracts/api/openapi.v2.yaml").read_text(encoding="utf-8")
+    )
+    contract_params = contract["paths"]["/graph"]["get"]["parameters"]
+    contract_status = next(
+        param for param in contract_params if param.get("name") == "finding_status"
+    )
+
+    registry = RouterRegistry()
+    graph_view.register(registry)
+    served_params = create_app(registry).openapi()["paths"][PATH]["get"]["parameters"]
+    served_status = next(param for param in served_params if param["name"] == "finding_status")
+    served_array = next(
+        schema for schema in served_status["schema"]["anyOf"] if schema["type"] == "array"
+    )
+
+    publishable_statuses = validation.document("finding/finding-status.v2.schema.json")["enum"]
+    assert len(FindingStatus) == len(publishable_statuses)
+    assert served_array["maxItems"] == contract_status["schema"]["maxItems"] == len(FindingStatus)
+
+
 @requires_postgres
 def test_finding_counts_are_scoped_and_status_filterable(project_runs: dict[str, Any]) -> None:
     client, sample = project_runs["client"], project_runs
@@ -464,6 +489,12 @@ def test_finding_counts_are_scoped_and_status_filterable(project_runs: dict[str,
     assert asset["finding_counts"] == cluster["counts"] == {"CANDIDATE": 1}
     assert cluster["total"] == result["edges"][0]["aggregated_count"] == 1
     assert result["edges"][0]["type"] == "HAS_FINDING"
+    all_statuses = get_graph(
+        client,
+        campaign_id=sample["first"],
+        finding_status=[status.value for status in FindingStatus],
+    )
+    assert all_statuses["nodes"] == result["nodes"]
     other = get_graph(client, campaign_id=sample["second"], finding_status=["CANDIDATE"])
     assert other["nodes"] == []
 

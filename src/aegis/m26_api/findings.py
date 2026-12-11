@@ -44,7 +44,12 @@ from fastapi import status as http_status
 
 from aegis import validation
 from aegis.common.finding_transitions import rule_for
-from aegis.common.finding_write import TransitionRefused, write_transition
+from aegis.common.finding_write import (
+    TransitionEvidenceInvalid,
+    TransitionRefused,
+    write_transition,
+)
+from aegis.contracts_gen.finding.severity_assessment_v2_schema import Severity
 from aegis.m20_vuln import severity
 from aegis.m26_api.app import API_PREFIX
 from aegis.m26_api.db import ConnectionDep
@@ -77,6 +82,7 @@ FINDING_SCHEMA = "finding/finding.v2.schema.json"
 TRANSITION_SCHEMA = "finding/transition-request.v2.schema.json"
 SEVERITY_SCHEMA = severity.SEVERITY_SCHEMA
 STATUS_SCHEMA = "finding/finding-status.v2.schema.json"
+SEVERITY_ORDER = tuple(member.value for member in Severity)
 #: Operations this router implements; the conformance test compares it with the contract.
 FINDING_OPERATIONS = (
     "listFindings",
@@ -398,6 +404,15 @@ def list_findings(
         unknown = [value for value in severities if value not in allowed]
         if unknown:
             raise _bad_request(f"unknown severity {unknown[0]}", "/severity")
+    if severities is None and (project_id is not None or campaign_id is not None):
+        settings = db.execute(
+            "SELECT severity_min_report FROM project WHERE project_id = coalesce("
+            " %s::uuid, (SELECT project_id FROM campaign WHERE campaign_id = %s::uuid))",
+            (project_id, campaign_id),
+        ).fetchone()
+        if settings is not None and settings["severity_min_report"] is not None:
+            floor = SEVERITY_ORDER.index(settings["severity_min_report"])
+            severities = list(SEVERITY_ORDER[: floor + 1])
     after_seen: datetime | None = None
     after_id: str | None = None
     if cursor:
@@ -503,7 +518,8 @@ def get_finding_history(
         (finding_id,),
     ).fetchall()
     transitions = db.execute(
-        "SELECT seq, from_status, to_status, reason, evidence_id, actor, cause, created_at"
+        "SELECT seq, from_status, to_status, reason, evidence_id, actor, cause, created_at,"
+        " confirmed_by, evidence_ids"
         "  FROM finding_transition WHERE finding_id = %s ORDER BY seq",
         (finding_id,),
     ).fetchall()
@@ -547,6 +563,9 @@ def _transition_item(row: dict[str, Any]) -> dict[str, Any]:
     }
     if row["evidence_id"] is not None:
         item["evidence_id"] = str(row["evidence_id"])
+    if row["confirmed_by"] is not None:
+        item["confirmed_by"] = str(row["confirmed_by"])
+        item["evidence_ids"] = [str(evidence_id) for evidence_id in row["evidence_ids"]]
     return item
 
 
@@ -617,7 +636,8 @@ def transition_finding(
     if rule is None:
         raise _not_allowed(str(finding["status"]), to_status)
     evidence_id = body.get("evidence_id")
-    if "reason" in rule.requires and not reason:
+    evidence_ids = body.get("evidence_ids") or []
+    if "reason" in rule.requires and not reason.strip():
         raise _bad_request("this transition requires a reason", "/reason")
     if "evidence" in rule.requires and not evidence_id:
         raise _bad_request("this transition requires evidence_id", "/evidence_id")
@@ -625,6 +645,7 @@ def transition_finding(
         raise _bad_request("evidence_id is not a valid id", "/evidence_id")
     if (
         evidence_id is not None
+        and "linked_evidence" not in rule.requires
         and db.execute("SELECT 1 FROM evidence WHERE evidence_id = %s", (evidence_id,)).fetchone()
         is None
     ):
@@ -638,6 +659,7 @@ def transition_finding(
             to_status=to_status,
             reason=reason,
             evidence_id=None if evidence_id is None else str(evidence_id),
+            evidence_ids=evidence_ids,
             actor={"kind": "operator", "id": principal.id},
             cause="operator",
             old_severity=str(finding["severity"]),
@@ -647,6 +669,9 @@ def transition_finding(
             producer=PRODUCER,
             trace={"trace_id": current_trace_id(request)},
         )
+    except TransitionEvidenceInvalid as error:
+        field = "/evidence_id" if evidence_id is not None else "/evidence_ids"
+        raise _bad_request(str(error), field) from error
     except TransitionRefused as error:
         raise _stale_seq(current, current + 1) from error
     fresh = _finding_row(db, finding_id)

@@ -8,16 +8,6 @@ import type {
 
 export type ChipVariant = 'success' | 'warning' | 'accent' | 'danger' | 'neutral';
 
-export const FINDING_STATUS_OPTIONS: readonly FindingStatus[] = [
-  'CANDIDATE',
-  'CORROBORATED',
-  'VERIFIED',
-  'FALSE_POSITIVE',
-  'ACCEPTED_RISK',
-  'FIXED',
-  'REGRESSED',
-];
-
 export const FINDING_SEVERITY_OPTIONS: readonly FindingSeverity[] = [
   'CRITICAL',
   'HIGH',
@@ -33,12 +23,16 @@ export const FINDING_STATUS_META: Record<
 > = {
   CANDIDATE: { label: 'Ứng viên (CANDIDATE)', shortLabel: 'CANDIDATE', variant: 'warning' },
   CORROBORATED: { label: 'Đối chứng (CORROBORATED)', shortLabel: 'CORROBORATED', variant: 'accent' },
+  CONFIRMED: { label: 'Đã xác nhận (CONFIRMED)', shortLabel: 'CONFIRMED', variant: 'success' },
   VERIFIED: { label: 'Đã xác minh (VERIFIED)', shortLabel: 'VERIFIED', variant: 'success' },
   FALSE_POSITIVE: { label: 'Báo nhầm (FALSE_POSITIVE)', shortLabel: 'FALSE_POSITIVE', variant: 'neutral' },
   ACCEPTED_RISK: { label: 'Chấp nhận rủi ro (ACCEPTED_RISK)', shortLabel: 'ACCEPTED_RISK', variant: 'neutral' },
   FIXED: { label: 'Đã khắc phục (FIXED)', shortLabel: 'FIXED', variant: 'success' },
   REGRESSED: { label: 'Tái phát (REGRESSED)', shortLabel: 'REGRESSED', variant: 'danger' },
 };
+
+export const FINDING_STATUS_OPTIONS: readonly FindingStatus[] =
+  Object.keys(FINDING_STATUS_META) as FindingStatus[];
 
 export const FINDING_SEVERITY_META: Record<
   FindingSeverity,
@@ -56,28 +50,24 @@ export const FINDING_SEVERITY_META: Record<
  * Operator-permitted transitions from contracts/finding/transitions.v2.yaml.
  */
 const OPERATOR_TRANSITIONS: Record<FindingStatus, FindingStatus[]> = {
-  CANDIDATE: ['FALSE_POSITIVE', 'ACCEPTED_RISK'],
-  CORROBORATED: ['FALSE_POSITIVE', 'ACCEPTED_RISK'],
+  CANDIDATE: ['CONFIRMED', 'FALSE_POSITIVE', 'ACCEPTED_RISK'],
+  CORROBORATED: ['CONFIRMED', 'FALSE_POSITIVE', 'ACCEPTED_RISK'],
+  CONFIRMED: ['FALSE_POSITIVE', 'ACCEPTED_RISK'],
   VERIFIED: ['FALSE_POSITIVE', 'ACCEPTED_RISK'],
-  REGRESSED: ['FALSE_POSITIVE', 'ACCEPTED_RISK'],
+  REGRESSED: ['CONFIRMED', 'FALSE_POSITIVE', 'ACCEPTED_RISK'],
   FALSE_POSITIVE: ['CANDIDATE'],
   ACCEPTED_RISK: ['CANDIDATE'],
   FIXED: [],
 };
 
-/**
- * Statuses an operator can still decide on (the `from` set of the FALSE_POSITIVE / ACCEPTED_RISK
- * transitions in contracts/finding/transitions.v2.yaml).
- */
-export const PENDING_FINDING_STATUSES: readonly FindingStatus[] = [
-  'CANDIDATE',
-  'CORROBORATED',
-  'VERIFIED',
-  'REGRESSED',
-];
+/** Statuses with an operator transition to CONFIRMED. */
+export const PENDING_FINDING_STATUSES: readonly FindingStatus[] = FINDING_STATUS_OPTIONS.filter(
+  (status) => OPERATOR_TRANSITIONS[status].includes('CONFIRMED')
+);
 
-export function getAllowedOperatorTransitions(status: FindingStatus): FindingStatus[] {
-  return OPERATOR_TRANSITIONS[status] || [];
+/** Targets supported by the reason-only form. Confirmation also requires linked evidence. */
+export function getReasonOnlyOperatorTransitions(status: FindingStatus): FindingStatus[] {
+  return (OPERATOR_TRANSITIONS[status] || []).filter((target) => target !== 'CONFIRMED');
 }
 
 export function getLatestTransitionSeq(

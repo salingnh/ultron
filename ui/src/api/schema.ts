@@ -11,7 +11,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Danh sách dự án */
+        /**
+         * Danh sách dự án
+         * @description Includes computed inventory and finding statistics in each project's stats.
+         */
         get: operations["listProjects"];
         put?: never;
         /** Tạo dự án dài hạn kèm mục tiêu, RoE và lịch tùy chọn */
@@ -31,7 +34,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Chi tiết dự án, cấu hình RoE/lịch hiện hành và lần chạy gần nhất */
+        /**
+         * Chi tiết dự án, cấu hình RoE/lịch hiện hành và lần chạy gần nhất
+         * @description Includes computed inventory and finding statistics in stats.
+         */
         get: operations["getProject"];
         put?: never;
         post?: never;
@@ -1036,6 +1042,29 @@ export interface components {
          * @enum {string}
          */
         CampaignStatus: "CREATED" | "RUNNING" | "WAITING" | "PAUSED" | "COMPLETED" | "FAILED" | "CANCELLED";
+        FindingSeverityCounts: {
+            critical: number;
+            high: number;
+            medium: number;
+            low: number;
+            info: number;
+        };
+        LastRunDelta: {
+            new: number;
+            resolved: number;
+            returned: number;
+            base_campaign_id: components["schemas"]["Id"];
+            head_campaign_id: components["schemas"]["Id"];
+        };
+        RunCoverage: {
+            covered_targets: number;
+            total_targets: number;
+        };
+        StaleAssets: {
+            /** @description Assets last observed before as_of minus stale_after_days. */
+            count: number;
+            stale_after_days: number;
+        };
         /**
          * @description Bước của lần chạy, theo đúng thứ tự hiển thị. Mỗi capability khai báo bước của mình ở `x-aegis-capability.stage` của schema input.
          * @enum {string}
@@ -1124,6 +1153,16 @@ export interface components {
             network_profile?: "lab" | "internet";
             /** @description Danh sách mục tiêu bị loại bổ sung. Sandbox luôn cách ly hạ tầng điều khiển/dữ liệu; kiểm tra cấu hình này áp dụng cho mọi job. */
             target_denylist?: string[];
+            /** @description Phạm vi loại trừ tùy chọn trong snapshot: host chính xác, tên miền con wildcard, IP/CIDR, hoặc tiền tố đường dẫn HTTP theo host hay toàn cục. */
+            scope_exclusions?: {
+                hosts?: string[];
+                url_paths?: {
+                    /** Format: aegis-path-prefix */
+                    prefix: string;
+                    /** Format: aegis-excluded-path-host */
+                    host?: string;
+                }[];
+            };
             max_parallel_jobs: number;
             max_duration_hours: number;
             rate_limits?: {
@@ -1203,6 +1242,32 @@ export interface components {
             /** @description Chỉ có ở mục campaign của GET /api/v2/projects/{project_id}/campaigns. */
             progress?: components["schemas"]["Progress"];
         };
+        /** @enum {string} */
+        Severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO" | "UNRATED";
+        ProjectStats: {
+            as_of: components["schemas"]["Timestamp"];
+            /** @description Number of stored target rows in the current version; null if unavailable. */
+            targets_total: number | null;
+            /** @description Distinct current assets attributed to any campaign of this project. */
+            assets_by_kind: {
+                [key: string]: number;
+            };
+            /** @description Service assets whose latest recorded port state is open. */
+            exposed_services: number;
+            /** @description Current open findings at each rated severity. UNRATED has no severity bucket. */
+            findings_open_by_severity: components["schemas"]["FindingSeverityCounts"];
+            /** @description Distinct vulnerability IDs on VERIFIED findings. */
+            confirmed_cves: number;
+            /** @description Distinct vulnerability IDs on CORROBORATED findings. */
+            corroborated_cves: number;
+            /** @description Open findings with at least one current KEV entry. */
+            kev_open: number;
+            /** @description Finding diff of the latest two COMPLETED runs. New counts first_time and returned counts returned tags in new and base_uncovered, plus regressed. Resolved counts fixed. Null with fewer than two completed runs. */
+            last_run_delta: components["schemas"]["LastRunDelta"] | null;
+            /** @description Coverage for the latest COMPLETED run. A target is covered when its canonical key is in a successful job's complete ingestion coverage subjects, the same evidence the project diff uses for base_uncovered. Targets without canonical keys remain uncovered. Null if the project has no completed run or its target snapshot is unavailable. */
+            coverage_last_run: components["schemas"]["RunCoverage"] | null;
+            stale_assets: components["schemas"]["StaleAssets"];
+        };
         /**
          * Dự án v2 (đọc)
          * @description Read model của GET /api/v2/projects/{id} và phần tử của GET /api/v2/projects.
@@ -1239,6 +1304,12 @@ export interface components {
             };
             created_at: components["schemas"]["Timestamp"];
             closed_at?: components["schemas"]["Timestamp"] | null;
+            /** @description Minimum severity for the default project triage list. Null shows all severities. */
+            severity_min_report?: components["schemas"]["Severity"] | null;
+            /** @description Minimum confidence for AI confirmation. Null disables AI confirmation. */
+            ai_confirm_min_confidence?: number | null;
+            /** @description Computed read-only inventory and finding statistics as of this request. */
+            stats?: components["schemas"]["ProjectStats"] | null;
             $defs: {
                 /** @enum {string} */
                 ProjectStatus: "ACTIVE" | "PAUSED" | "CLOSED";
@@ -1266,6 +1337,53 @@ export interface components {
                     ended_at?: components["schemas"]["Timestamp"];
                     /** @description Chỉ có ở mục campaign của GET /api/v2/projects/{project_id}/campaigns. */
                     progress?: components["schemas"]["Progress"];
+                };
+                ProjectStats: {
+                    as_of: components["schemas"]["Timestamp"];
+                    /** @description Number of stored target rows in the current version; null if unavailable. */
+                    targets_total: number | null;
+                    /** @description Distinct current assets attributed to any campaign of this project. */
+                    assets_by_kind: {
+                        [key: string]: number;
+                    };
+                    /** @description Service assets whose latest recorded port state is open. */
+                    exposed_services: number;
+                    /** @description Current open findings at each rated severity. UNRATED has no severity bucket. */
+                    findings_open_by_severity: components["schemas"]["FindingSeverityCounts"];
+                    /** @description Distinct vulnerability IDs on VERIFIED findings. */
+                    confirmed_cves: number;
+                    /** @description Distinct vulnerability IDs on CORROBORATED findings. */
+                    corroborated_cves: number;
+                    /** @description Open findings with at least one current KEV entry. */
+                    kev_open: number;
+                    /** @description Finding diff of the latest two COMPLETED runs. New counts first_time and returned counts returned tags in new and base_uncovered, plus regressed. Resolved counts fixed. Null with fewer than two completed runs. */
+                    last_run_delta: components["schemas"]["LastRunDelta"] | null;
+                    /** @description Coverage for the latest COMPLETED run. A target is covered when its canonical key is in a successful job's complete ingestion coverage subjects, the same evidence the project diff uses for base_uncovered. Targets without canonical keys remain uncovered. Null if the project has no completed run or its target snapshot is unavailable. */
+                    coverage_last_run: components["schemas"]["RunCoverage"] | null;
+                    stale_assets: components["schemas"]["StaleAssets"];
+                };
+                FindingSeverityCounts: {
+                    critical: number;
+                    high: number;
+                    medium: number;
+                    low: number;
+                    info: number;
+                };
+                LastRunDelta: {
+                    new: number;
+                    resolved: number;
+                    returned: number;
+                    base_campaign_id: components["schemas"]["Id"];
+                    head_campaign_id: components["schemas"]["Id"];
+                };
+                RunCoverage: {
+                    covered_targets: number;
+                    total_targets: number;
+                };
+                StaleAssets: {
+                    /** @description Assets last observed before as_of minus stale_after_days. */
+                    count: number;
+                    stale_after_days: number;
                 };
             };
         };
@@ -1358,6 +1476,10 @@ export interface components {
             labels?: {
                 [key: string]: string;
             };
+            /** @description Minimum severity for the default project triage list. Null shows all severities. */
+            severity_min_report?: components["schemas"]["Severity"] | null;
+            /** @description Minimum confidence for AI confirmation. Null disables AI confirmation. */
+            ai_confirm_min_confidence?: number | null;
         };
         /** @description Mã giới hạn kèm số đo tại lúc vượt và trần áp dụng. */
         StatusLimit: {
@@ -1512,13 +1634,11 @@ export interface components {
             /** @enum {string} */
             tag?: "first_time" | "returned";
         };
-        /** @enum {string} */
-        Severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO" | "UNRATED";
         /**
          * Trạng thái finding v2
          * @enum {string}
          */
-        "finding-status.v2.schema": "CANDIDATE" | "CORROBORATED" | "VERIFIED" | "FALSE_POSITIVE" | "ACCEPTED_RISK" | "FIXED" | "REGRESSED";
+        "finding-status.v2.schema": "CANDIDATE" | "CORROBORATED" | "CONFIRMED" | "VERIFIED" | "FALSE_POSITIVE" | "ACCEPTED_RISK" | "FIXED" | "REGRESSED";
         DiffSide: {
             campaign_id: components["schemas"]["Id"];
             run_no: number;
@@ -1825,7 +1945,7 @@ export interface components {
             evidence_ref?: components["schemas"]["Id"];
             changed_by: components["schemas"]["Actor"];
             /** @enum {string} */
-            cause: "scan" | "intel_revision" | "verification" | "operator" | "regression_check";
+            cause: "scan" | "intel_revision" | "verification" | "operator" | "regression_check" | "assessment";
             changed_at: components["schemas"]["Timestamp"];
         };
         /**
@@ -3164,6 +3284,8 @@ export interface components {
         }[];
         uncertainty: string[];
         recommended_actions: string[];
+        /** @description Model-reported confidence that the stored evidence substantiates the finding. */
+        confidence: number;
         /** @enum {string} */
         Trigger: "scan" | "intel_revision" | "operator_request" | "verification";
         RawSignal: {
@@ -3245,6 +3367,8 @@ export interface components {
             raw_signals?: components["schemas"]["RawSignal"][];
             /** @description Lần đánh giá tự động không tạo được kết quả hợp lệ. Có failure thì severity bắt buộc UNRATED và assessed_by là rule/operator; agent không được đứng tên bản ghi fallback. */
             failure?: components["schemas"]["Failure"];
+            /** @description Model-reported confidence that the stored evidence substantiates the finding. */
+            confidence?: number;
             $defs: {
                 /** @enum {string} */
                 Severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO" | "UNRATED";
@@ -3276,6 +3400,7 @@ export interface components {
                     source_refs: components["schemas"]["source_refs"];
                     uncertainty: components["schemas"]["uncertainty"];
                     recommended_actions: components["schemas"]["recommended_actions"];
+                    confidence?: components["schemas"]["confidence"];
                 };
             };
         } & unknown;
@@ -3329,7 +3454,8 @@ export interface components {
             reason: string;
             evidence_id?: components["schemas"]["Id"];
             expected_seq: number;
-        };
+            evidence_ids?: components["schemas"]["Id"][];
+        } & unknown;
         /** Format: aegis-ip-address */
         IPAddress: string | unknown | unknown;
         Port: number;
@@ -4634,6 +4760,7 @@ export interface operations {
                 project_id?: components["parameters"]["ProjectIdQuery"];
                 asset_id?: components["schemas"]["Id"];
                 status?: components["schemas"]["finding-status.v2.schema"][];
+                /** @description An explicit severity filter overrides the project reporting floor. */
                 severity?: components["schemas"]["Severity"][];
                 category?: string;
                 vulnerability_id?: string;
@@ -4897,6 +5024,9 @@ export interface operations {
                             to_status: components["schemas"]["finding-status.v2.schema"];
                             reason: string;
                             evidence_id?: components["schemas"]["Id"];
+                            evidence_ids?: components["schemas"]["Id"][];
+                            /** @enum {string} */
+                            confirmed_by?: "operator" | "ai";
                             actor: components["schemas"]["Actor"];
                             cause: string;
                             /** Format: date-time */

@@ -207,7 +207,7 @@ describe('Project UI screens & validation', () => {
     renderApp(`/projects/${SAMPLE_PROJECT.project_id}/campaigns`);
 
     expect(await screen.findByRole('heading', { name: 'Lab Perimeter Monitor' })).toBeInTheDocument();
-    expect(await screen.findByText(/Bỏ qua vì còn chiến dịch trước đang mở/)).toBeInTheDocument();
+    expect(await screen.findByText(/Bỏ qua vì còn lượt chạy trước đang mở/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('link', { name: 'Cài đặt' }));
     fireEvent.click(await screen.findByRole('button', { name: /Xem 5 lượt kế/ }));

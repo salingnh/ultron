@@ -162,7 +162,7 @@ export const ProjectRunsTab: React.FC = () => {
                       {f.blocking_campaign_id && (
                         <>
                           {' · '}
-                          <Link to={campaignPath(projectId, f.blocking_campaign_id)}>Xem chiến dịch đang chặn</Link>
+                          <Link to={campaignPath(projectId, f.blocking_campaign_id)}>Xem lượt chạy đang chặn</Link>
                         </>
                       )}
                     </div>
