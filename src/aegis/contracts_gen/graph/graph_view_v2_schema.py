@@ -89,6 +89,19 @@ class Kind(StrEnum):
     k8s_workload = "k8s_workload"
 
 
+class Exposure(StrEnum):
+    internet = "internet"
+    internal = "internal"
+    unknown = "unknown"
+
+
+class Criticality(StrEnum):
+    high = "high"
+    medium = "medium"
+    low = "low"
+    unknown = "unknown"
+
+
 class GraphAssetNode(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -106,6 +119,11 @@ class GraphAssetNode(BaseModel):
     finding_counts: dict[finding_status_v2_schema.FindingStatus, conint(ge=0)]
     group_key: str | None = None
     group_cve_counts: CveCounts | None = None
+    product: constr(min_length=1) | None = None
+    version: constr(min_length=1) | None = None
+    cpe: constr(min_length=1) | None = None
+    exposure: Exposure | None = None
+    criticality: Criticality | None = None
 
 
 class GraphTargetNode(BaseModel):

@@ -47,7 +47,12 @@
         "low": 0,
         "none": 1,
         "kev": 1
-      }
+      },
+      "product": "Example server",
+      "version": "1.4.2",
+      "cpe": "cpe:2.3:a:example:server:1.4.2:*:*:*:*:*:*:*",
+      "exposure": "internal",
+      "criticality": "high"
     },
     {
       "id": "cve-cluster:019a0000-0000-7000-8000-000000000005",

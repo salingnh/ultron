@@ -15,6 +15,7 @@ from psycopg import errors
 from aegis import validation
 from aegis.contracts_gen.finding.finding_status_v2_schema import FindingStatus
 from aegis.contracts_gen.graph.graph_view_v2_schema import EdgeType, NodeKind, Severity
+from aegis.m20_vuln.cpe import CpeError, parse_cpe
 from aegis.m20_vuln.visibility import latest_decision_cte
 from aegis.m23_graph.queries import STALE_AFTER, iso_z
 from aegis.m26_api.app import API_PREFIX
@@ -96,7 +97,8 @@ SCOPED_CTES = r"""
 scope AS (
     SELECT unnest(%(campaigns)s::uuid[]) AS campaign_id
 ), scoped_assets AS MATERIALIZED (
-    SELECT a.asset_id, a.kind, a.canonical_key, min(ac.first_seen) AS first_seen,
+    SELECT a.asset_id, a.kind, a.canonical_key, a.exposure, a.criticality,
+           min(ac.first_seen) AS first_seen,
            array_agg(ac.campaign_id ORDER BY ac.campaign_id) AS campaign_ids,
            CASE WHEN NOT %(host)s THEN NULL
                 WHEN a.kind = 'service' THEN
@@ -216,6 +218,7 @@ OVERVIEW = (
         jsonb_build_object('type', 'asset', 'kind', a.kind, 'asset_id', a.asset_id,
           'canonical_key', a.canonical_key, 'label', split_part(a.canonical_key, ':', 1),
           'campaign_ids', a.campaign_ids, 'first_seen', a.first_seen,
+          'exposure', a.exposure, 'criticality', a.criticality,
           'group_key', a.group_key, 'group_cve_counts', g.counts,
           'finding_counts', coalesce(a.finding_counts, '{}'::jsonb))) AS data
       FROM assets a LEFT JOIN cve_counts g ON g.anchor = a.group_key
@@ -265,7 +268,22 @@ OVERVIEW = (
     SELECT o.* FROM ordered o CROSS JOIN page_start
      WHERE pos > after_pos ORDER BY pos LIMIT %(limit)s + 1
 ), page_assets AS (
-    SELECT (data->>'asset_id')::uuid AS asset_id, id FROM page_nodes WHERE data->>'type' = 'asset'
+    SELECT (data->>'asset_id')::uuid AS asset_id, id, kind
+      FROM page_nodes WHERE data->>'type' = 'asset'
+), latest_fingerprints AS MATERIALIZED (
+    SELECT DISTINCT ON (o.subject_asset_id, o.predicate)
+           o.subject_asset_id AS asset_id, o.predicate, o.value
+      FROM page_assets a
+      JOIN observation o ON o.subject_asset_id = a.asset_id
+      JOIN scope USING (campaign_id)
+     WHERE a.kind IN ('service', 'application')
+       AND o.predicate IN ('service.product', 'http.technology')
+       AND o.polarity = 'present' AND o.observed_at <= %(at)s
+     ORDER BY o.subject_asset_id, o.predicate, o.observed_at DESC,
+              o.ingested_at DESC, o.observation_id DESC
+), page_fingerprints AS MATERIALIZED (
+    SELECT asset_id, jsonb_object_agg(predicate, value) AS fingerprints
+      FROM latest_fingerprints GROUP BY asset_id
 ), asset_last_seen AS MATERIALIZED (
     SELECT seen.asset_id, max(seen.at) AS at
       FROM (
@@ -332,12 +350,14 @@ SELECT (SELECT after_pos FROM page_start) AS offset_pos, coalesce((
                 CASE WHEN p.data->>'type' = 'asset' THEN
                      jsonb_build_object(
                        'label', substring(p.data->>'canonical_key' FROM '^[^:]+:(.*)$'),
+                       '_fingerprints', fingerprints.fingerprints,
                        'last_seen', greatest(seen.at, (p.data->>'first_seen')::timestamptz),
                        'stale', greatest(seen.at, (p.data->>'first_seen')::timestamptz)
                                   < %(at)s::timestamptz - %(stale_after)s)
                      ELSE '{}'::jsonb END ORDER BY p.pos)
          FROM page_nodes p LEFT JOIN page_assets a USING (id)
          LEFT JOIN asset_last_seen seen USING (asset_id)
+         LEFT JOIN page_fingerprints fingerprints USING (asset_id)
       ),'[]'::jsonb) AS nodes,
        coalesce((SELECT jsonb_agg(data || jsonb_build_object('id',id) ORDER BY id) FROM page_edges),
                 '[]'::jsonb) AS edges
@@ -460,10 +480,41 @@ def get_graph_view(
 
 
 def _wire_times(nodes: list[dict[str, Any]], edges: list[dict[str, Any]]) -> None:
+    for node in nodes:
+        fingerprints = node.pop("_fingerprints", None)
+        if fingerprints:
+            _attach_product(node, fingerprints)
     for item in (*nodes, *edges):
         for field in ("first_seen", "last_seen", "observed_at", "valid_from", "valid_to"):
             if item.get(field) is not None:
                 item[field] = iso_z(datetime.fromisoformat(item[field]))
+
+
+def _attach_product(node: dict[str, Any], fingerprints: dict[str, Any]) -> None:
+    """Project structured product evidence without exposing the observation payload."""
+    product = fingerprints.get("service.product")
+    if isinstance(product, dict):
+        for field in ("product", "version", "cpe"):
+            value = product.get(field)
+            if isinstance(value, str) and value.strip():
+                node[field] = value.strip()
+        if any(field in node for field in ("product", "version", "cpe")):
+            return
+
+    technology = fingerprints.get("http.technology")
+    if not isinstance(technology, list):
+        return
+    for value in technology:
+        try:
+            cpe = parse_cpe(value)
+        except CpeError:
+            continue
+        node["cpe"] = value.strip()
+        if cpe.product not in {"", "-", "*"}:
+            node["product"] = cpe.product
+        if cpe.has_version:
+            node["version"] = cpe.version
+        return
 
 
 def register(registry: RouterRegistry, *, prefix: str = API_PREFIX) -> RouterEntry:

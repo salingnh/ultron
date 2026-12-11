@@ -542,7 +542,7 @@ export interface paths {
         };
         /**
          * Đồ thị tri thức trong các lượt chạy của dự án
-         * @description Cần project_id hoặc ít nhất một campaign_id. Khi chỉ chọn dự án, lấy tất cả lượt chạy của dự án. Nếu truyền cả hai, mỗi lượt chạy phải thuộc dự án. Cạnh lấy nguồn từ sighting mới nhất trong phạm vi đã chọn và còn hiệu lực tại as_of. Trang kế tiếp bổ sung các cạnh khi đầu mút thứ hai đã có mặt. Dùng cùng bộ lọc khi tiếp tục trang.
+         * @description Cần project_id hoặc ít nhất một campaign_id. Khi chỉ chọn dự án, lấy tất cả lượt chạy của dự án. Nếu truyền cả hai, mỗi lượt chạy phải thuộc dự án. Cạnh lấy nguồn từ sighting mới nhất trong phạm vi đã chọn và còn hiệu lực tại as_of. Trang kế tiếp bổ sung các cạnh khi đầu mút thứ hai đã có mặt. Dùng cùng bộ lọc khi tiếp tục trang. Nút tài sản có thể kèm exposure, criticality và thông tin sản phẩm được quan sát trong phạm vi đã chọn tại as_of.
          */
         get: operations["getGraphView"];
         put?: never;
@@ -2637,6 +2637,13 @@ export interface components {
             };
             group_key?: string;
             group_cve_counts?: components["schemas"]["CveCounts"];
+            product?: string;
+            version?: string;
+            cpe?: string;
+            /** @enum {string} */
+            exposure?: "internet" | "internal" | "unknown";
+            /** @enum {string} */
+            criticality?: "high" | "medium" | "low" | "unknown";
         };
         GraphTargetNode: {
             id: string;
@@ -2800,6 +2807,13 @@ export interface components {
                     };
                     group_key?: string;
                     group_cve_counts?: components["schemas"]["CveCounts"];
+                    product?: string;
+                    version?: string;
+                    cpe?: string;
+                    /** @enum {string} */
+                    exposure?: "internet" | "internal" | "unknown";
+                    /** @enum {string} */
+                    criticality?: "high" | "medium" | "low" | "unknown";
                 };
                 GraphTargetNode: {
                     id: string;
