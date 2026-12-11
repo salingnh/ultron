@@ -55,6 +55,7 @@ from pydantic import RootModel
 
 from aegis import validation
 from aegis.common import platform as platform_set
+from aegis.common.scope_exclusions import ScopeExclusions
 from aegis.common.target_authorization import authorized_suffixes, has_authorization
 from aegis.contracts_gen.capability.job_submit_v2_schema import JobSubmit
 from aegis.contracts_gen.common.error_v2_schema import NextAction
@@ -82,6 +83,7 @@ from aegis.m05_registry.ids import trace_id as new_trace_id
 from aegis.m05_registry.ids import uuid7
 from aegis.m05_registry.manifest import ManifestRecord
 from aegis.m05_registry.registry import ManifestNotFound, ManifestRegistry
+from aegis.m05_registry.scope import check_scope, check_scope_destinations
 from aegis.m05_registry.signing import KeyRing
 from aegis.m05_registry.targets import ResolvedTargets, resolve_targets
 from aegis.m05_registry.vhosts import resolve_vhosts
@@ -425,6 +427,8 @@ class PostgresJobService:
         )
         depends_on: list[str] = []
         try:
+            exclusions = ScopeExclusions.from_policy(campaign.policy)
+            check_scope(exclusions, record, targets)
             self._check_target_kinds(record, targets)
             check_declared_destinations(record, merged_input)
             profile = network_profile(campaign.policy)
@@ -499,6 +503,7 @@ class PostgresJobService:
                 campaign_id=campaign.campaign_id,
                 merged_input=merged_input,
             )
+            check_scope_destinations(exclusions, vhost_names, field="/input/hosts")
             binding = build_egress_binding(
                 record,
                 merged_input=merged_input,
@@ -510,6 +515,7 @@ class PostgresJobService:
                 provenance=active_provenance,
                 vhost_names=vhost_names,
             )
+            check_scope_destinations(exclusions, binding.target_addresses, field="/input/targets")
             if binding.target_addresses:
                 check_campaign_address_budget(
                     conn,
