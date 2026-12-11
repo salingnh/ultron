@@ -26,6 +26,7 @@ def dsn() -> Iterator[str]:
 
 @pytest.fixture(scope="module")
 def client(dsn: str) -> Iterator[TestClient]:
+    from aegis.m26_api.activity import register as register_activity
     from aegis.m26_api.app import create_app
     from aegis.m26_api.campaigns import register as register_campaigns
     from aegis.m26_api.jobs import build_job_service, install_job_service
@@ -40,6 +41,7 @@ def client(dsn: str) -> Iterator[TestClient]:
         register_projects(registry)
         register_campaigns(registry)
         register_jobs(registry)
+        register_activity(registry)
         app = create_app(
             registry,
             operator_authenticator=TokenAuthenticator(support.operator_tokens()),
@@ -261,3 +263,74 @@ def test_expired_internet_authorization_refuses_start(client: TestClient) -> Non
     assert resp.status_code == 403, resp.text
     assert resp.json()["code"] == "POLICY_DENIED"
     assert resp.json()["rule"] == "authorization_expired"
+
+
+@requires_postgres
+def test_project_exclusions_are_versioned_and_a_job_refusal_is_visible(
+    client: TestClient, dsn: str
+) -> None:
+    from aegis.m05_registry.registry import PostgresManifestRegistry
+    from tests.db_support import connect
+
+    project = client.post(
+        f"{support.API}/projects",
+        json=_project_body(
+            name="Exclusions",
+            targets={"domains": ["excluded.example.test"]},
+            policy=support.policy(network_profile="lab"),
+        ),
+        headers={**support.auth(), "Idempotency-Key": "exclusions-create"},
+    )
+    assert project.status_code == 201, project.text
+    project_id = project.json()["project_id"]
+    campaign_id = project.json()["open_campaign"]["campaign_id"]
+    policy = support.policy(
+        network_profile="lab", scope_exclusions={"hosts": ["excluded.example.test"]}
+    )
+    updated = client.post(
+        f"{support.API}/projects/{project_id}/policy",
+        json={"policy": policy, "apply_to_open_campaign": True},
+        headers={**support.auth(), "Idempotency-Key": "exclusions-policy"},
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["policy_version"] == 2
+    registry = PostgresManifestRegistry(lambda: connect(dsn))
+    from aegis.common.repo import repository_root
+
+    registry.register(
+        (repository_root() / "contracts/fixtures/valid/manifest.dnsx.yaml").read_bytes(),
+        registered_by={"kind": "module", "id": "M05"},
+    )
+    refused = client.post(
+        f"{support.API}/jobs",
+        json={
+            "campaign_id": campaign_id,
+            "capability": "dns.resolve",
+            "input": {"targets": ["excluded.example.test"]},
+            "rationale": "scope check",
+        },
+        headers={**support.auth(), "Idempotency-Key": "exclusions-job"},
+    )
+    assert refused.status_code == 403, refused.text
+    assert refused.json()["code"] == "OUT_OF_SCOPE"
+    activity = client.get(f"{support.API}/campaigns/{campaign_id}/activity", headers=support.auth())
+    assert activity.status_code == 200, activity.text
+    decisions = [row for row in activity.json()["items"] if row["kind"] == "decision"]
+    assert len(decisions) == 1
+    assert decisions[0]["reason"] == {"code": "OUT_OF_SCOPE", "rule": "TARGET_EXCLUDED"}
+    with connect(dsn) as connection:
+        policies = connection.execute(
+            "SELECT policy_version, policy FROM policy_snapshot"
+            " WHERE campaign_id = %s ORDER BY created_at",
+            (campaign_id,),
+        ).fetchall()
+        assert len(policies) == 2
+        assert "scope_exclusions" not in policies[0][1]
+        assert policies[1][1]["scope_exclusions"] == policy["scope_exclusions"]
+        assert decisions[0]["policy_version"] == policies[1][0]
+        assert (
+            connection.execute(
+                "SELECT 1 FROM scan_job WHERE campaign_id = %s", (campaign_id,)
+            ).fetchone()
+            is None
+        )

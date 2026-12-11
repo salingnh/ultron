@@ -19,12 +19,19 @@ import psycopg
 import pytest
 
 from aegis import validation
+from aegis.common.repo import repository_root
+from aegis.contracts_gen.capability.job_submit_v2_schema import JobSubmit
+from aegis.m05_registry.errors import M05Error
+from aegis.m05_registry.registry import PostgresManifestRegistry
+from aegis.m05_registry.service import PostgresJobService
+from aegis.m05_registry.signing import KeyRing
 from aegis.m27_ingestion import canonical
 from aegis.m27_ingestion.errors import EnvelopeRejected, IdempotencyConflict
 from aegis.m27_ingestion.ids import uuid7
 from aegis.m27_ingestion.service import IngestionService
 from tests.pg import requires_postgres, throwaway_database
 from tests.support_ingestion import (
+    ACTOR,
     CAMPAIGN_ID,
     FINISHED_AT,
     IMAGE_DIGEST,
@@ -261,6 +268,76 @@ def test_first_submission_ingests_the_whole_graph_and_emits_events() -> None:
                 (job_id,),
             )
             assert str(job[0]) == "QUEUED" and job[1] is None
+
+
+@requires_postgres
+def test_excluded_discovery_preserves_evidence_and_records_the_policy() -> None:
+    with throwaway_database() as dsn:
+        _migrate(dsn)
+        with _connect(dsn) as connection:
+            seed_campaign(
+                connection,
+                policy=json.dumps(
+                    {
+                        "network_profile": "lab",
+                        "max_parallel_jobs": 5,
+                        "max_duration_hours": 1,
+                        "scope_exclusions": {"hosts": ["*.internal.example", "192.0.2.0/24"]},
+                    }
+                ),
+            )
+            job_id = seed_job(connection, "excluded-discovery")
+        service = IngestionService.from_dsn(dsn)
+        excluded = "dns:www.internal.example"
+        allowed = "dns:www.public.example"
+        envelope = build_envelope(
+            job_id,
+            assets=[asset(excluded, "domain"), asset(allowed, "domain")],
+            observations=[
+                observation(excluded, "dns.record", {"type": "A", "value": "192.0.2.10", "ttl": 30})
+            ],
+        )
+
+        assert service.submit_payload(envelope).accepted
+        assert service.submit_payload(envelope).duplicate
+        registry = PostgresManifestRegistry(lambda: _connect(dsn))
+        registry.register(
+            (repository_root() / "contracts/fixtures/valid/manifest.dnsx.yaml").read_bytes(),
+            registered_by={"kind": "module", "id": "M05"},
+        )
+        jobs = PostgresJobService(lambda: _connect(dsn), registry=registry, key_ring=KeyRing.dev())
+        with pytest.raises(M05Error) as refusal:
+            jobs.submit(
+                JobSubmit.model_validate(
+                    {
+                        "campaign_id": CAMPAIGN_ID,
+                        "capability": "dns.resolve",
+                        "input": {"targets": [excluded]},
+                        "rationale": "follow up the discovered domain",
+                    }
+                ),
+                requested_by=ACTOR,
+                idempotency_key="excluded-discovery-follow-up",
+            )
+        assert refusal.value.refusal.rule == "TARGET_EXCLUDED"
+        with _connect(dsn) as connection:
+            assert _count(connection, "SELECT count(*) FROM scan_job") == 1
+            assert _count(connection, "SELECT count(*) FROM observation") == 1
+            assert _count(connection, "SELECT count(*) FROM asset_scope_exclusion") == 1
+            assert _one(
+                connection,
+                "SELECT a.canonical_key, e.reason, e.policy_version, e.job_id::text"
+                " FROM asset_scope_exclusion e JOIN asset a USING (asset_id)",
+            ) == (excluded, "TARGET_EXCLUDED", envelope["policy_version"], job_id)
+            assert (
+                _count(
+                    connection,
+                    "SELECT count(*) FROM asset_campaign JOIN asset USING (asset_id)"
+                    " WHERE canonical_key = ANY(%s)",
+                    ([excluded, allowed],),
+                )
+                == 2
+            )
 
 
 @requires_postgres

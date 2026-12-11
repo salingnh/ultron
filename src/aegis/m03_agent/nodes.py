@@ -43,6 +43,7 @@ from langgraph.graph import END, START, StateGraph
 
 from aegis import validation
 from aegis.common.ports import Budget, BudgetExceeded, ModelClient
+from aegis.common.scope_exclusions import ScopeExclusions
 from aegis.contracts_gen.agent.context_bundle_v2_schema import (
     Capability,
     ContextBundle,
@@ -343,16 +344,35 @@ class SessionNodes:
             for job in loaded.jobs
             if str(job["status"]) in terminal
         ]
-        seeds = _seed_observations(loaded.targets)
-        window = (seeds + observations)[:MAX_OBSERVATIONS]
-        # The observation window is a recency digest, not the completeness carrier (item 117):
-        # the complete service inventory and the host-asset surface map are. A cut window is
-        # therefore not a coverage limitation any more; a cut map or inventory is.
-        services = [dict(item) for item in loaded.services][:MAX_SERVICES]
-        services_omitted = max(0, loaded.services_total - len(services))
-        surface = [dict(item) for item in loaded.surface][:MAX_SURFACE]
-        surface_omitted = max(0, loaded.surface_total - len(surface))
-        observations = window
+        exclusions = ScopeExclusions.from_policy(loaded.policy)
+        seeds = _seed_observations(
+            [
+                target
+                for target in loaded.targets
+                if not exclusions.excludes(str(target["raw_value"]), kind=str(target["kind"]))
+            ]
+        )
+        observations = (
+            seeds + [item for item in observations if not exclusions.excludes(str(item["ref"]))]
+        )[:MAX_OBSERVATIONS]
+        # Keep exclusions out of the actionable inventory. Only actual truncation is a limitation.
+        services = [
+            dict(item) for item in loaded.services if not exclusions.excludes(str(item["key"]))
+        ]
+        for service in services:
+            if "names" in service:
+                service["names"] = [
+                    name for name in service["names"] if not exclusions.excludes(str(name))
+                ]
+        surface = [
+            dict(item) for item in loaded.surface if not exclusions.excludes(str(item["key"]))
+        ]
+        services_omitted = max(0, loaded.services_total - len(loaded.services))
+        surface_omitted = max(0, loaded.surface_total - len(loaded.surface))
+        services_omitted += max(0, len(services) - MAX_SERVICES)
+        surface_omitted += max(0, len(surface) - MAX_SURFACE)
+        services = services[:MAX_SERVICES]
+        surface = surface[:MAX_SURFACE]
         bundle = ContextBundle.model_validate(
             {
                 "campaign_id": self.request.campaign_id,
@@ -374,7 +394,7 @@ class SessionNodes:
                 "observations": observations,
                 "services": services,
                 "surface": surface,
-                "surface_total": loaded.surface_total,
+                "surface_total": len(surface) + surface_omitted,
                 "ledger": {
                     "completed_objectives": completed[:200],
                     "blockers": [] if graph_detail is None else [graph_detail],

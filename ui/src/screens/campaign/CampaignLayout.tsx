@@ -122,8 +122,8 @@ export const CampaignLayout: React.FC = () => {
         modalAction === 'pause'
           ? 'Tạm dừng tác chiến theo yêu cầu điều độ'
           : modalAction === 'resume'
-          ? 'Tiếp tục chiến dịch'
-          : 'Hủy toàn bộ job và dừng chiến dịch'
+          ? 'Tiếp tục lượt chạy'
+          : 'Hủy toàn bộ job và dừng lượt chạy'
       );
       if (modalAction === 'pause') {
         updated = await apiClient.pauseCampaign(campaign.campaign_id, reason);
@@ -147,7 +147,7 @@ export const CampaignLayout: React.FC = () => {
   if (loading) {
     return (
       <div className="state-box">
-        <div className="state-title">Đang nạp chi tiết chiến dịch...</div>
+        <div className="state-title">Đang nạp chi tiết lượt chạy...</div>
       </div>
     );
   }
@@ -163,7 +163,7 @@ export const CampaignLayout: React.FC = () => {
           ]}
         />
         <ErrorDisplay
-          error={error || (campaign ? 'Lượt chạy này không thuộc dự án trên đường dẫn' : 'Không tìm thấy chiến dịch')}
+          error={error || (campaign ? 'Lượt chạy này không thuộc dự án trên đường dẫn' : 'Không tìm thấy lượt chạy')}
           onRetry={() => void loadCampaign(id)}
         />
       </div>
@@ -235,7 +235,7 @@ export const CampaignLayout: React.FC = () => {
                 disabled={actionLoading}
                 onClick={() => {
                   setActionError(null);
-                  setActionReason('Tiếp tục chiến dịch');
+                  setActionReason('Tiếp tục lượt chạy');
                   setModalAction('resume');
                 }}
               >
@@ -250,11 +250,11 @@ export const CampaignLayout: React.FC = () => {
                 disabled={actionLoading}
                 onClick={() => {
                   setActionError(null);
-                  setActionReason('Hủy toàn bộ job và dừng chiến dịch');
+                  setActionReason('Hủy toàn bộ job và dừng lượt chạy');
                   setModalAction('cancel');
                 }}
               >
-                <XCircle size={14} /> Hủy chiến dịch (Cancel)
+                <XCircle size={14} /> Hủy lượt chạy (Cancel)
               </button>
             )}
           </div>
@@ -318,7 +318,7 @@ export const CampaignLayout: React.FC = () => {
         <div className="modal-overlay" role="dialog" aria-modal="true">
           <div className="modal-content">
             <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 600, color: 'var(--ink)', marginBottom: 8 }}>
-              Xác nhận {modalAction === 'pause' ? 'Tạm dừng' : modalAction === 'resume' ? 'Tiếp tục' : 'Hủy'} Chiến dịch
+              Xác nhận {modalAction === 'pause' ? 'Tạm dừng' : modalAction === 'resume' ? 'Tiếp tục' : 'Hủy'} lượt chạy
             </h3>
             <p style={{ fontSize: 'var(--text-sm)', color: 'var(--muted)', marginBottom: 12 }}>
               Vui lòng nhập lý do vận hành. Thao tác sẽ được kiểm định và gửi tín hiệu điều khiển tới Temporal Workflow.

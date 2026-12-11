@@ -485,7 +485,7 @@ export const apiClient = {
     if (this.isMock) return (await getMockHandlers()).resumeCampaign(id, reason);
     return request<Campaign>(`/campaigns/${encodeURIComponent(id)}/resume`, {
       method: 'POST',
-      body: JSON.stringify({ reason: reason || 'Tiếp tục chiến dịch' }),
+      body: JSON.stringify({ reason: reason || 'Tiếp tục lượt chạy' }),
     });
   },
 
@@ -493,7 +493,7 @@ export const apiClient = {
     if (this.isMock) return (await getMockHandlers()).cancelCampaign(id, reason);
     return request<Campaign>(`/campaigns/${encodeURIComponent(id)}/cancel`, {
       method: 'POST',
-      body: JSON.stringify({ reason: reason || 'Hủy toàn bộ job và dừng chiến dịch' }),
+      body: JSON.stringify({ reason: reason || 'Hủy toàn bộ job và dừng lượt chạy' }),
     });
   },
 
