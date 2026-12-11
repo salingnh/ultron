@@ -61,7 +61,9 @@ def project_stats(
         stats[str(row["project_id"])]["targets_total"] = row["total"]
 
     inventory = connection.execute(
-        "WITH project_assets AS (" + _PROJECT_ASSETS + """),
+        "WITH project_assets AS ("
+        + _PROJECT_ASSETS
+        + """),
         assets AS (
             SELECT pa.project_id, a.asset_id, a.kind, a.last_seen
               FROM project_assets pa
