@@ -65,9 +65,8 @@ export const PENDING_FINDING_STATUSES: readonly FindingStatus[] = FINDING_STATUS
   (status) => OPERATOR_TRANSITIONS[status].includes('CONFIRMED')
 );
 
-/** Targets supported by the reason-only form. Confirmation also requires linked evidence. */
-export function getReasonOnlyOperatorTransitions(status: FindingStatus): FindingStatus[] {
-  return (OPERATOR_TRANSITIONS[status] || []).filter((target) => target !== 'CONFIRMED');
+export function getAllowedOperatorTransitions(status: FindingStatus): FindingStatus[] {
+  return OPERATOR_TRANSITIONS[status] || [];
 }
 
 export function getLatestTransitionSeq(

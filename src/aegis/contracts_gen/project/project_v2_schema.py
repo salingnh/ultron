@@ -55,24 +55,6 @@ class Trigger(StrEnum):
     schedule = "schedule"
 
 
-class CampaignSummary(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    campaign_id: ids_v2_schema.Id
-    run_no: conint(ge=1)
-    name: str
-    status: campaign_v2_schema.CampaignStatus
-    status_reason: str | None = None
-    trigger: Trigger | None = None
-    scheduled_for: ids_v2_schema.Timestamp | None = None
-    project_target_version: conint(ge=1) | None = None
-    verdict: str | None = None
-    created_at: ids_v2_schema.Timestamp
-    started_at: ids_v2_schema.Timestamp | None = None
-    ended_at: ids_v2_schema.Timestamp | None = None
-
-
 class FindingSeverityCounts(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -82,6 +64,7 @@ class FindingSeverityCounts(BaseModel):
     medium: conint(ge=0)
     low: conint(ge=0)
     info: conint(ge=0)
+    unrated: conint(ge=0)
 
 
 class LastRunDelta(BaseModel):
@@ -113,6 +96,28 @@ class StaleAssets(BaseModel):
     stale_after_days: conint(ge=1)
 
 
+class CampaignSummary(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    campaign_id: ids_v2_schema.Id
+    run_no: conint(ge=1)
+    name: str
+    status: campaign_v2_schema.CampaignStatus
+    status_reason: str | None = None
+    trigger: Trigger | None = None
+    scheduled_for: ids_v2_schema.Timestamp | None = None
+    project_target_version: conint(ge=1) | None = None
+    verdict: str | None = None
+    created_at: ids_v2_schema.Timestamp
+    started_at: ids_v2_schema.Timestamp | None = None
+    ended_at: ids_v2_schema.Timestamp | None = None
+    progress: campaign_v2_schema.Progress | None = Field(
+        None,
+        description="Chỉ có ở mục campaign của GET /api/v2/projects/{project_id}/campaigns.",
+    )
+
+
 class ProjectStats(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -120,7 +125,7 @@ class ProjectStats(BaseModel):
     as_of: ids_v2_schema.Timestamp
     targets_total: conint(ge=0) | None = Field(
         ...,
-        description="Number of stored target rows in the current version; null if unavailable.",
+        description="Number of entries in the saved current target arrays returned by this response.",
     )
     assets_by_kind: dict[str, conint(ge=0)] = Field(
         ...,
@@ -131,7 +136,7 @@ class ProjectStats(BaseModel):
     )
     findings_open_by_severity: FindingSeverityCounts = Field(
         ...,
-        description="Current open findings at each rated severity. UNRATED has no severity bucket.",
+        description="Current open findings at each severity, including UNRATED findings.",
     )
     confirmed_cves: conint(ge=0) = Field(
         ..., description="Distinct vulnerability IDs on VERIFIED findings."

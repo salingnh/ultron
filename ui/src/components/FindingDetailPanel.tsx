@@ -31,12 +31,13 @@ import {
   FINDING_STATUS_META,
   formatAssessmentTrigger,
   formatTransitionCause,
-  getReasonOnlyOperatorTransitions,
+  getAllowedOperatorTransitions,
   getLatestTransitionSeq,
   isSafeHttpUrl,
   resolveSourceRefLink,
 } from '../utils/findings';
 import { projectPath } from '../utils/routes';
+import { ConfirmedByBadge } from './ConfirmedByBadge';
 import { CopyableId } from './CopyableId';
 import { ErrorDisplay, InlineFieldError } from './ErrorDisplay';
 import { SeverityChip, StatusChip } from './StatusChip';
@@ -106,12 +107,14 @@ export const FindingDetailPanel: React.FC<FindingDetailPanelProps> = ({
   onClose,
 }) => {
   const allowedTargets = useMemo(
-    () => (finding ? getReasonOnlyOperatorTransitions(finding.status) : []),
+    () => (finding ? getAllowedOperatorTransitions(finding.status) : []),
     [finding]
   );
 
   const [targetStatus, setTargetStatus] = useState<FindingStatus | ''>('');
   const [reason, setReason] = useState('');
+  const [evidenceIds, setEvidenceIds] = useState<string[]>([]);
+  const [evidenceError, setEvidenceError] = useState<string | undefined>(undefined);
   const [submitting, setSubmitting] = useState(false);
   const [clientReasonError, setClientReasonError] = useState<string | undefined>(undefined);
   const [serverFieldError, setServerFieldError] = useState<AppError | null>(null);
@@ -130,7 +133,7 @@ export const FindingDetailPanel: React.FC<FindingDetailPanelProps> = ({
       setTargetStatus('');
       return;
     }
-    const targets = getReasonOnlyOperatorTransitions(finding.status);
+    const targets = getAllowedOperatorTransitions(finding.status);
     setTargetStatus((prev) => (prev && targets.includes(prev) ? prev : targets[0] || ''));
     setClientReasonError(undefined);
     setServerFieldError(null);
@@ -141,6 +144,8 @@ export const FindingDetailPanel: React.FC<FindingDetailPanelProps> = ({
   useEffect(() => {
     setSubmitSuccess(null);
     setReason('');
+    setEvidenceIds([]);
+    setEvidenceError(undefined);
     idempotencyKeyRef.current = null;
   }, [findingId]);
 
@@ -157,6 +162,11 @@ export const FindingDetailPanel: React.FC<FindingDetailPanelProps> = ({
   const sortedTransitions = history
     ? [...history.transitions].sort((a, b) => a.seq - b.seq)
     : [];
+  const confirmedBy =
+    finding.status === 'CONFIRMED'
+      ? sortedTransitions.filter((tr) => tr.to_status === 'CONFIRMED').at(-1)?.confirmed_by
+      : undefined;
+  const confirming = targetStatus === 'CONFIRMED';
 
   const handleTransitionSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -168,13 +178,20 @@ export const FindingDetailPanel: React.FC<FindingDetailPanelProps> = ({
       return;
     }
 
+    const linkedEvidenceIds = confirming ? evidenceIds : [];
+    if (confirming && linkedEvidenceIds.length === 0) {
+      setEvidenceError('Chọn ít nhất một bằng chứng để xác nhận.');
+      return;
+    }
+
     setClientReasonError(undefined);
+    setEvidenceError(undefined);
     setServerFieldError(null);
     setSubmitError(null);
     setConflictStaleSeq(false);
     setSubmitSuccess(null);
 
-    const signature = `${finding.finding_id}|${targetStatus}|${trimmedReason}|${currentSeq}`;
+    const signature = `${finding.finding_id}|${targetStatus}|${trimmedReason}|${currentSeq}|${linkedEvidenceIds.join(',')}`;
     if (!idempotencyKeyRef.current || idempotencyKeyRef.current.signature !== signature) {
       idempotencyKeyRef.current = {
         signature,
@@ -190,11 +207,13 @@ export const FindingDetailPanel: React.FC<FindingDetailPanelProps> = ({
           to: targetStatus,
           reason: trimmedReason,
           expected_seq: currentSeq,
+          ...(confirming ? { evidence_ids: linkedEvidenceIds } : {}),
         },
         { idempotencyKey: idempotencyKeyRef.current.key }
       );
       idempotencyKeyRef.current = null;
       setReason('');
+      setEvidenceIds([]);
       setSubmitSuccess(
         `Đã chuyển trạng thái sang ${FINDING_STATUS_META[updated.status]?.label || updated.status}.`
       );
@@ -255,6 +274,7 @@ export const FindingDetailPanel: React.FC<FindingDetailPanelProps> = ({
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
           <SeverityChip severity={finding.severity} />
           <StatusChip status={finding.status} kind="finding" />
+          {confirmedBy && <ConfirmedByBadge by={confirmedBy} />}
           {finding.category && <span className="brand-badge">{finding.category}</span>}
         </div>
         <div style={{ marginTop: 8 }}>
@@ -919,11 +939,18 @@ export const FindingDetailPanel: React.FC<FindingDetailPanelProps> = ({
                         <span className="brand-badge">{tr.from_status || 'Khởi tạo (null)'}</span>
                         <span style={{ color: 'var(--muted)', fontSize: 'var(--text-xs)' }}>→</span>
                         <StatusChip status={tr.to_status} kind="finding" />
+                        {tr.confirmed_by && <ConfirmedByBadge by={tr.confirmed_by} />}
                       </div>
 
                       <div style={{ fontSize: 'var(--text-xs)', color: 'var(--ink)', marginTop: 4, wordBreak: 'break-word' }}>
                         {tr.reason}
                       </div>
+
+                      {tr.evidence_ids && (
+                        <div className="mono" style={{ fontSize: '11px', color: 'var(--muted)', marginTop: 4, wordBreak: 'break-all' }}>
+                          evidence: {tr.evidence_ids.join(', ')}
+                        </div>
+                      )}
 
                       <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: 4, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                         <span>
@@ -1138,6 +1165,43 @@ export const FindingDetailPanel: React.FC<FindingDetailPanelProps> = ({
               />
               <InlineFieldError clientError={clientReasonError} serverError={serverFieldError} />
             </div>
+
+            {confirming && (
+              <fieldset style={{ border: 'none', padding: 0, margin: 0 }}>
+                <legend className="form-label">Bằng chứng xác nhận (chọn ít nhất một)</legend>
+                {finding.evidence.length === 0 ? (
+                  <div style={{ fontSize: 'var(--text-xs)', color: 'var(--warning)' }}>
+                    Finding chưa có bằng chứng liên kết nên không thể xác nhận.
+                  </div>
+                ) : (
+                  finding.evidence.map((ev) => (
+                    <label
+                      key={ev.evidence_id}
+                      style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 'var(--text-xs)', marginBottom: 4 }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={evidenceIds.includes(ev.evidence_id)}
+                        disabled={submitting}
+                        onChange={(e) => {
+                          setEvidenceError(undefined);
+                          setEvidenceIds((prev) =>
+                            e.target.checked
+                              ? [...prev, ev.evidence_id]
+                              : prev.filter((id) => id !== ev.evidence_id)
+                          );
+                        }}
+                      />
+                      <span style={{ wordBreak: 'break-all' }}>
+                        {[ev.source_tool, ev.media_type].filter(Boolean).join(' · ')}{' '}
+                        <span className="mono">{ev.evidence_id}</span>
+                      </span>
+                    </label>
+                  ))
+                )}
+                <InlineFieldError clientError={evidenceError} />
+              </fieldset>
+            )}
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               <button

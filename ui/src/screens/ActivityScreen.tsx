@@ -27,6 +27,7 @@ import { formatServedModels } from '../utils/activity';
 import { CopyableId } from '../components/CopyableId';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { StatusChip } from '../components/StatusChip';
+import { TargetExcludedNote } from '../components/TargetExcludedNote';
 import { TruncatedBanner } from '../components/TruncatedBanner';
 
 const STOP_REASON_LABELS: Record<string, string> = {
@@ -515,6 +516,7 @@ export const ActivityScreen: React.FC = () => {
                           Luật: {entry.reason.rule}
                         </span>
                       )}
+                      <TargetExcludedNote rule={entry.reason.rule} />
                     </div>
                   )}
 
