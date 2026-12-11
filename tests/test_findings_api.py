@@ -903,7 +903,7 @@ def test_ai_confirmation_applies_current_project_threshold_and_kev(
         assert history[-1]["evidence_ids"] == [evidence_id]
 
 
-def test_project_triage_floor_is_inclusive_and_explicit_severity_overrides(
+def test_project_triage_floor_includes_kev_and_explicit_severity_overrides(
     database: tuple[str, list[str]],
 ) -> None:
     dsn, _ = database
@@ -916,14 +916,24 @@ def test_project_triage_floor_is_inclusive_and_explicit_severity_overrides(
     patch = client.patch(url, headers=support.auth(), json={"severity_min_report": "MEDIUM"})
     assert patch.status_code == 200, patch.text
     assert patch.json()["severity_min_report"] == "MEDIUM"
-    finding_id = str(_by_cve(dsn)["CVE-2021-23017"]["finding_id"])
+    findings = _by_cve(dsn)
+    finding_id = str(findings["CVE-2021-23017"]["finding_id"])
+    kev_ids = {str(findings[cve]["finding_id"]) for cve in ("CVE-2021-41773", "CVE-2022-22965")}
     with connect(dsn) as db:
         db.execute("UPDATE finding SET severity = 'MEDIUM' WHERE finding_id = %s", (finding_id,))
     for scope in ({"project_id": project_id}, {"campaign_id": CAMPAIGN_ID}):
         page = _get(client, "/findings", **scope)
         assert page.status_code == 200, page.text
-        assert [item["finding_id"] for item in page.json()["items"]] == [finding_id]
+        assert {item["finding_id"] for item in page.json()["items"]} == kev_ids | {finding_id}
+        kev_page = _get(client, "/findings", kev=True, **scope)
+        assert {item["finding_id"] for item in kev_page.json()["items"]} == kev_ids
+        rated = _get(client, "/findings", severity="MEDIUM", **scope)
+        assert [item["finding_id"] for item in rated.json()["items"]] == [finding_id]
         assert len(_get(client, "/findings", severity="UNRATED", **scope).json()["items"]) == 2
+    with connect(dsn) as db:
+        db.execute("UPDATE finding SET severity = 'UNRATED' WHERE finding_id = %s", (finding_id,))
+    page = _get(client, "/findings", project_id=project_id)
+    assert {item["finding_id"] for item in page.json()["items"]} == kev_ids
     patch = client.patch(url, headers=support.auth(), json={"severity_min_report": None})
     assert patch.status_code == 200, patch.text
     assert len(_get(client, "/findings", project_id=project_id).json()["items"]) == 3

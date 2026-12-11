@@ -93,11 +93,16 @@ def project_stats(
         + """),
         open_findings AS (
             SELECT pa.project_id, f.finding_id, f.status, f.severity, f.vulnerability_ids,
-                   confirmation.confirmed_by
+                   confirmation.confirmed_by, kev.has_kev
               FROM project_assets pa
               JOIN aegis.project p USING (project_id)
               JOIN aegis.finding f USING (asset_id)
               CROSS JOIN (SELECT %s::text[] AS ordered) AS severity_order
+              CROSS JOIN LATERAL (SELECT EXISTS (
+                  SELECT 1 FROM aegis.vulnerability_current vc
+                   WHERE vc.source = 'kev' AND NOT vc.withdrawn
+                     AND vc.vulnerability_id = ANY(f.vulnerability_ids)
+              ) AS has_kev) kev
               LEFT JOIN LATERAL (
                   SELECT t.confirmed_by
                     FROM aegis.finding_transition t
@@ -107,8 +112,8 @@ def project_stats(
                    LIMIT 1
               ) confirmation ON true
              WHERE f.status = ANY(%s)
-               AND array_position(ordered, f.severity)
-                   <= array_position(ordered, coalesce(p.severity_min_report, 'UNRATED'))
+               AND (kev.has_kev OR array_position(ordered, f.severity)
+                   <= array_position(ordered, coalesce(p.severity_min_report, 'UNRATED')))
         )
         SELECT project_id,
                count(DISTINCT finding_id) FILTER (WHERE severity = 'CRITICAL') AS critical,
@@ -123,12 +128,9 @@ def project_stats(
                    AS confirmed_operator,
                count(DISTINCT finding_id) FILTER (WHERE confirmed_by = 'ai')
                    AS confirmed_ai,
-               count(DISTINCT finding_id) FILTER (WHERE kev.vulnerability_id IS NOT NULL)
-                   AS kev_open
+               count(DISTINCT finding_id) FILTER (WHERE has_kev) AS kev_open
           FROM open_findings
           LEFT JOIN LATERAL unnest(vulnerability_ids) AS ids(vid) ON true
-          LEFT JOIN aegis.vulnerability_current kev
-            ON kev.vulnerability_id = vid AND kev.source = 'kev' AND NOT kev.withdrawn
          GROUP BY project_id
         """,
         (ids, [severity.value for severity in Severity], list(ASSESSABLE_STATUSES)),

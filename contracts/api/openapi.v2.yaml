@@ -1559,7 +1559,10 @@ paths:
         explode: false
       - name: severity
         in: query
-        description: An explicit severity filter overrides the project reporting floor.
+        description: >-
+          Without an explicit severity filter, a project reporting floor applies to
+          project and campaign listings. Findings with a current KEV entry bypass
+          that floor. An explicit severity filter applies to all findings.
         schema:
           type: array
           items:

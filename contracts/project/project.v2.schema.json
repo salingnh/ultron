@@ -177,7 +177,7 @@
       ]
     },
     "severity_min_report": {
-      "description": "Minimum severity for the default project triage list. Null shows all severities.",
+      "description": "Minimum severity for default project triage and current finding statistics. Null shows all severities. Findings with a current KEV entry bypass the floor.",
       "anyOf": [
         {
           "$ref": "../finding/severity-assessment.v2.schema.json#/$defs/Severity"
@@ -308,7 +308,7 @@
     },
     "ProjectStats": {
       "type": "object",
-      "description": "findings_open_by_severity, kev_open, confirmed_cves, corroborated_cves and confirmed_findings apply the project's inclusive severity_min_report floor. A null or UNRATED floor includes UNRATED findings. An INFO or higher floor excludes UNRATED findings.",
+      "description": "findings_open_by_severity, kev_open, confirmed_cves, corroborated_cves and confirmed_findings apply the project's inclusive severity_min_report floor. A null or UNRATED floor includes UNRATED findings. An INFO or higher floor excludes UNRATED findings without a current KEV entry. Open findings with any current KEV entry bypass the floor in all five counts.",
       "additionalProperties": false,
       "required": [
         "as_of",

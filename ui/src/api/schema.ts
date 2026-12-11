@@ -1245,7 +1245,7 @@ export interface components {
         };
         /** @enum {string} */
         Severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO" | "UNRATED";
-        /** @description findings_open_by_severity, kev_open, confirmed_cves, corroborated_cves and confirmed_findings apply the project's inclusive severity_min_report floor. A null or UNRATED floor includes UNRATED findings. An INFO or higher floor excludes UNRATED findings. */
+        /** @description findings_open_by_severity, kev_open, confirmed_cves, corroborated_cves and confirmed_findings apply the project's inclusive severity_min_report floor. A null or UNRATED floor includes UNRATED findings. An INFO or higher floor excludes UNRATED findings without a current KEV entry. Open findings with any current KEV entry bypass the floor in all five counts. */
         ProjectStats: {
             as_of: components["schemas"]["Timestamp"];
             /** @description Number of entries in the saved current target arrays returned by this response. */
@@ -1311,7 +1311,7 @@ export interface components {
             };
             created_at: components["schemas"]["Timestamp"];
             closed_at?: components["schemas"]["Timestamp"] | null;
-            /** @description Minimum severity for the default project triage list. Null shows all severities. */
+            /** @description Minimum severity for default project triage and current finding statistics. Null shows all severities. Findings with a current KEV entry bypass the floor. */
             severity_min_report?: components["schemas"]["Severity"] | null;
             /** @description Minimum confidence for AI confirmation. Null disables AI confirmation. */
             ai_confirm_min_confidence?: number | null;
@@ -1345,7 +1345,7 @@ export interface components {
                     /** @description Chỉ có ở mục campaign của GET /api/v2/projects/{project_id}/campaigns. */
                     progress?: components["schemas"]["Progress"];
                 };
-                /** @description findings_open_by_severity, kev_open, confirmed_cves, corroborated_cves and confirmed_findings apply the project's inclusive severity_min_report floor. A null or UNRATED floor includes UNRATED findings. An INFO or higher floor excludes UNRATED findings. */
+                /** @description findings_open_by_severity, kev_open, confirmed_cves, corroborated_cves and confirmed_findings apply the project's inclusive severity_min_report floor. A null or UNRATED floor includes UNRATED findings. An INFO or higher floor excludes UNRATED findings without a current KEV entry. Open findings with any current KEV entry bypass the floor in all five counts. */
                 ProjectStats: {
                     as_of: components["schemas"]["Timestamp"];
                     /** @description Number of entries in the saved current target arrays returned by this response. */
@@ -4774,7 +4774,7 @@ export interface operations {
                 project_id?: components["parameters"]["ProjectIdQuery"];
                 asset_id?: components["schemas"]["Id"];
                 status?: components["schemas"]["finding-status.v2.schema"][];
-                /** @description An explicit severity filter overrides the project reporting floor. */
+                /** @description Without an explicit severity filter, a project reporting floor applies to project and campaign listings. Findings with a current KEV entry bypass that floor. An explicit severity filter applies to all findings. */
                 severity?: components["schemas"]["Severity"][];
                 category?: string;
                 vulnerability_id?: string;
