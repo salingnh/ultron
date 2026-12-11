@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { CalendarClock, ChevronLeft, Plus, Shield, Info, Target } from 'lucide-react';
 import { ApiError, apiClient, generateIdempotencyKey, toUiError } from '../api/client';
-import type { AppError, CapabilityItem, CreateCampaignRequest, PlatformLimits, UiError } from '../api/types';
+import type { AppError, CapabilityItem, CreateProjectRequest, PlatformLimits, UiError } from '../api/types';
 import { ErrorDisplay, InlineFieldError } from '../components/ErrorDisplay';
 import { RoEPolicyFields } from '../components/RoEPolicyFields';
 import { ScheduleFields } from '../components/ScheduleFields';
@@ -11,7 +11,7 @@ import {
   DEFAULT_SCHEDULE_FORM_VALUES,
   SAFE_LAB_POLICY_DEFAULTS,
   mapServerFieldToKey,
-  validateCampaignForm,
+  validateProjectForm,
   type CampaignFormValues,
 } from '../utils/campaignValidation';
 
@@ -28,7 +28,7 @@ const INITIAL_VALUES: CampaignFormValues = {
   startNow: true,
 };
 
-export const CampaignCreateScreen: React.FC = () => {
+export const ProjectCreateScreen: React.FC = () => {
   const navigate = useNavigate();
   const [values, setValues] = useState<CampaignFormValues>(INITIAL_VALUES);
   const [capabilities, setCapabilities] = useState<CapabilityItem[]>([]);
@@ -38,7 +38,7 @@ export const CampaignCreateScreen: React.FC = () => {
   const [topError, setTopError] = useState<UiError | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState<string>(() => generateIdempotencyKey());
   const [submitting, setSubmitting] = useState(false);
-  const [pendingInternetPayload, setPendingInternetPayload] = useState<CreateCampaignRequest | null>(
+  const [pendingInternetPayload, setPendingInternetPayload] = useState<CreateProjectRequest | null>(
     null
   );
 
@@ -102,7 +102,7 @@ export const CampaignCreateScreen: React.FC = () => {
     });
   };
 
-  const executeSubmit = async (payload: CreateCampaignRequest) => {
+  const executeSubmit = async (payload: CreateProjectRequest) => {
     try {
       setSubmitting(true);
       setTopError(null);
@@ -126,7 +126,7 @@ export const CampaignCreateScreen: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const { errors, payload } = validateCampaignForm(values);
+    const { errors, payload } = validateProjectForm(values);
     setClientErrors(errors);
     setServerErrors({});
     setTopError(null);

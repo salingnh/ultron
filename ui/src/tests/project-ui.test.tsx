@@ -10,7 +10,7 @@ import { summarizeOperatorError } from '../utils/errorSummary';
 import {
   DEFAULT_SCHEDULE_FORM_VALUES,
   SAFE_LAB_POLICY_DEFAULTS,
-  validateCampaignForm,
+  validateProjectForm,
 } from '../utils/campaignValidation';
 
 const SAMPLE_PROJECT: Project = {
@@ -306,8 +306,8 @@ describe('Project UI screens & validation', () => {
     expect(summarizeOperatorError({ code: 'POLICY_DENIED', message: 'raw', rule: 'authorization_expired' }).summary).toContain('valid_until');
   });
 
-  it('validateCampaignForm builds schedule, on_expiry, start_now, and valid_until', () => {
-    const res = validateCampaignForm({
+  it('validateProjectForm builds schedule, on_expiry, start_now, and valid_until', () => {
+    const res = validateProjectForm({
       ...SAFE_LAB_POLICY_DEFAULTS,
       ...DEFAULT_SCHEDULE_FORM_VALUES,
       networkProfile: 'internet',

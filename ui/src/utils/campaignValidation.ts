@@ -1,4 +1,4 @@
-import type { CreateCampaignRequest, ProjectSchedule, RoEPolicy, Targets } from '../api/types';
+import type { CreateProjectRequest, ProjectSchedule, RoEPolicy, Targets } from '../api/types';
 
 export interface FieldValidationResult {
   errors: Record<string, string>;
@@ -520,9 +520,9 @@ export function validateScheduleForm(values: ScheduleFormValues): {
   };
 }
 
-export function validateCampaignForm(values: CampaignFormValues): {
+export function validateProjectForm(values: CampaignFormValues): {
   errors: Record<string, string>;
-  payload?: CreateCampaignRequest;
+  payload?: CreateProjectRequest;
 } {
   const errors: Record<string, string> = {};
 
@@ -610,7 +610,7 @@ export function validateCampaignForm(values: CampaignFormValues): {
   if (ips.length > 0) targetsObj.ips = ips;
   if (keywords.length > 0) targetsObj.keywords = keywords;
 
-  const payload: CreateCampaignRequest = {
+  const payload: CreateProjectRequest = {
     name,
     objective,
     targets: targetsObj as Targets,

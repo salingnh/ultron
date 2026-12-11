@@ -28,7 +28,6 @@ export type CreateProjectRequest = Omit<
   on_expiry?: 'skip_new_runs' | 'cancel_active';
   start_now?: boolean;
 };
-export type CreateCampaignRequest = CreateProjectRequest;
 export type Project = Omit<
   components['schemas']['project.v2.schema'],
   '$defs' | 'policy' | 'targets'

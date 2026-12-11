@@ -14,7 +14,7 @@ import { TokenConfigModal } from '../components/TokenConfigModal';
 import { Layout } from '../components/Layout';
 import { App } from '../App';
 import { CampaignListScreen } from '../screens/CampaignListScreen';
-import { CampaignCreateScreen } from '../screens/CampaignCreateScreen';
+import { ProjectCreateScreen } from '../screens/ProjectCreateScreen';
 import { CampaignDetailScreen } from '../screens/CampaignDetailScreen';
 import { ActivityScreen } from '../screens/ActivityScreen';
 import { JobTableFlowScreen } from '../screens/JobTableFlowScreen';
@@ -358,12 +358,12 @@ describe('Ultron UI Reusable Components', () => {
     expect(container.querySelector('main')?.textContent).not.toMatch(/chiến dịch|campaign-create/i);
   });
 
-  it('validates CampaignCreateScreen inputs, requires internet confirmation, and maps server error.v2 inline', async () => {
+  it('validates ProjectCreateScreen inputs, requires internet confirmation, and maps server error.v2 inline', async () => {
     resetMockData();
     render(
       <MemoryRouter initialEntries={['/projects/new']}>
         <Routes>
-          <Route path="/projects/new" element={<CampaignCreateScreen />} />
+          <Route path="/projects/new" element={<ProjectCreateScreen />} />
           <Route path="/projects/:id" element={<div>Created Detail Screen</div>} />
         </Routes>
       </MemoryRouter>
@@ -824,7 +824,7 @@ describe('Ultron UI Reusable Components', () => {
       render(
         <MemoryRouter initialEntries={['/projects/new']}>
           <Routes>
-            <Route path="/projects/new" element={<CampaignCreateScreen />} />
+            <Route path="/projects/new" element={<ProjectCreateScreen />} />
             <Route path="/projects/:id" element={<div>Created Detail Screen</div>} />
           </Routes>
         </MemoryRouter>
@@ -2105,10 +2105,10 @@ describe('Ultron UI Reusable Components', () => {
     ).toBeInTheDocument();
   });
 
-  it('renders platform limits and internet authorization rules on CampaignCreateScreen', async () => {
+  it('renders platform limits and internet authorization rules on ProjectCreateScreen', async () => {
     render(
       <MemoryRouter>
-        <CampaignCreateScreen />
+        <ProjectCreateScreen />
       </MemoryRouter>
     );
 
