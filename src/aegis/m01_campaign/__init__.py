@@ -19,6 +19,7 @@ from .errors import (
 )
 from .ids import new_id, uuid7
 from .policy import adopt_policy
+from .project_diff import diff_project_campaigns
 from .projects import (
     close_project,
     create_project,
@@ -64,6 +65,7 @@ __all__ = [
     "close_project",
     "create_campaign",
     "create_project",
+    "diff_project_campaigns",
     "get_campaign",
     "get_project",
     "insert_seeds",

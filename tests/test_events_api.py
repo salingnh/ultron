@@ -352,6 +352,7 @@ def test_every_mounted_operation_requires_the_operator_token(
         "closeProject",
         "startProjectCampaign",
         "listProjectCampaigns",
+        "diffProjectCampaigns",
         "listCampaigns",
         "getCampaign",
         "updateCampaignPolicy",

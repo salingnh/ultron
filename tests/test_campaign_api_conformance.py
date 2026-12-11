@@ -48,6 +48,7 @@ CONTRACT_PATHS = (
     "/projects/{project_id}/resume",
     "/projects/{project_id}/close",
     "/projects/{project_id}/campaigns",
+    "/projects/{project_id}/diff",
     "/campaigns",
     "/campaigns/{campaign_id}",
     "/campaigns/{campaign_id}/policy",

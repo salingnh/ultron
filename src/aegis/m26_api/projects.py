@@ -19,6 +19,7 @@ from aegis.m01_campaign import (
     ProjectRuleConflict,
     close_project,
     create_project,
+    diff_project_campaigns,
     get_project,
     list_project_campaigns,
     list_projects,
@@ -45,6 +46,7 @@ PROJECT_CREATE = "project/project-create.v2.schema.json"
 PROJECT_UPDATE = "project/project-update.v2.schema.json"
 PROJECT_READ = "project/project.v2.schema.json"
 PROJECT_SCHEDULE = "project/project-schedule.v2.schema.json"
+PROJECT_DIFF = "project/project-diff.v2.schema.json"
 CAMPAIGN_READ = "campaign/campaign.v2.schema.json"
 ROE_POLICY = "campaign/roe-policy.v2.schema.json"
 TARGETS_REF = "campaign/campaign-create.v2.schema.json#/$defs/Targets"
@@ -67,6 +69,7 @@ PROJECT_OPERATIONS = (
     "closeProject",
     "startProjectCampaign",
     "listProjectCampaigns",
+    "diffProjectCampaigns",
 )
 
 _ERROR_400 = {"description": "Lỗi chuẩn (error.v2): body/header sai"}
@@ -794,6 +797,57 @@ def list_project_campaigns_route(
     if next_after is not None:
         page["next_cursor"] = _encode_cursor(*next_after)
     return page
+
+
+@router.get(
+    "/projects/{project_id}/diff",
+    operation_id="diffProjectCampaigns",
+    summary="So sánh thay đổi giữa hai lần chạy của dự án",
+    responses={400: _ERROR_400, 401: _ERROR_401, 404: _ERROR_404},
+)
+def diff_project_campaigns_route(
+    request: Request,
+    response: Response,
+    project_id: str,
+    principal: Annotated[Principal, Depends(require_principal)],
+    db: ConnectionDep,
+    campaign_id: Annotated[str | None, Query()] = None,
+    base_campaign_id: Annotated[str | None, Query()] = None,
+) -> dict[str, Any]:
+    _trace(request, response)
+    _require_project_id(project_id)
+    for param_name, param_val in (
+        ("campaign_id", campaign_id),
+        ("base_campaign_id", base_campaign_id),
+    ):
+        if param_val is not None and not _is_id(param_val):
+            raise ApiError(
+                http_status.HTTP_400_BAD_REQUEST,
+                INPUT_INVALID,
+                f"{param_name} must be a valid UUIDv7",
+                next_action="FIX_INPUT",
+                field=f"/{param_name}",
+            )
+    try:
+        diff = diff_project_campaigns(
+            db,
+            project_id=project_id,
+            campaign_id=campaign_id,
+            base_campaign_id=base_campaign_id,
+        )
+    except ProjectNotFound as error:
+        raise _not_found(str(error)) from error
+    except ProjectRuleConflict as error:
+        raise _rule_conflict(error) from error
+    try:
+        validation.validate(PROJECT_DIFF, diff)
+    except validation.ContractViolation as error:
+        raise ApiError(
+            http_status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "INTERNAL_ERROR",
+            f"project diff violates {PROJECT_DIFF}: {error}",
+        ) from error
+    return diff
 
 
 def register(registry: RouterRegistry, *, prefix: str = "") -> RouterEntry:
