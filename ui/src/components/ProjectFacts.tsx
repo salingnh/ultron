@@ -5,14 +5,14 @@ import { campaignPath } from '../utils/routes';
 import { formatIsoDateTime, formatScheduleSummary, targetsToTextFields } from '../utils/projectFormat';
 import { StatusChip } from './StatusChip';
 
-const Fact: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
+export const Fact: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
   <div>
     <div className="fact-label">{label}</div>
     <div className="fact-value">{children}</div>
   </div>
 );
 
-const Absent: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+export const Absent: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <span style={{ color: 'var(--muted)' }}>{children}</span>
 );
 

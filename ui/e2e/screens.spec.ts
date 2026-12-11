@@ -170,7 +170,12 @@ for (const width of [1440, 390] as const) {
         await page.goto(`${base}/overview`);
         await expect(page.getByRole('navigation', { name: 'Đường dẫn phân cấp' })).toContainText('Dự án');
         await expect(page.getByRole('region', { name: 'Thông tin dự án' })).toBeVisible();
-        await expect(page.getByRole('region', { name: 'Thống kê rủi ro' })).toBeVisible();
+        const stats = page.getByRole('region', { name: 'Thống kê rủi ro' });
+        await expect(stats).toBeVisible();
+        if (isRealMode) {
+          await expect(stats.getByText('Dịch vụ đang mở cổng')).toBeVisible();
+          await expect(stats.getByText(/chưa có dữ liệu — cần ít nhất hai lượt chạy hoàn thành/)).toBeVisible();
+        }
         await assertNoHorizontalOverflow(page);
         await captureScreen(page, shot('02-project-overview'));
 

@@ -7,6 +7,7 @@ import { CopyableId } from '../components/CopyableId';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { StatusChip } from '../components/StatusChip';
 import { FireFailureNotice, ProjectFacts } from '../components/ProjectFacts';
+import { ProjectStatsBlock } from '../components/ProjectStatsBlock';
 import { projectPath } from '../utils/routes';
 
 export const ProjectListScreen: React.FC = () => {
@@ -154,6 +155,12 @@ export const ProjectListScreen: React.FC = () => {
               <div style={{ marginTop: 12 }}>
                 <ProjectFacts project={p} />
               </div>
+              <section
+                aria-label="Thống kê rủi ro"
+                style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--line)' }}
+              >
+                <ProjectStatsBlock stats={p.stats} />
+              </section>
             </article>
           ))}
 

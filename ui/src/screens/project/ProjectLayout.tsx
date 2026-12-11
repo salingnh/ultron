@@ -115,7 +115,7 @@ export const ProjectLayout: React.FC = () => {
                 ? 'Dự án đang tạm dừng'
                 : project.open_campaign
                 ? `Đang có lượt #${project.open_campaign.run_no} chưa kết thúc`
-                : 'Khởi chạy chiến dịch mới ngay'
+                : 'Khởi chạy lượt mới ngay'
             }
             onClick={() => void handleStartNow()}
           >

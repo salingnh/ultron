@@ -16,7 +16,7 @@ CREATE TRIGGER cols_only BEFORE UPDATE ON aegis.project FOR EACH ROW
     EXECUTE FUNCTION aegis.forbid_value_update(
         'name', 'status', 'status_reason', 'current_target_version', 'current_policy_version',
         'current_schedule_version', 'on_expiry', 'labels', 'closed_at', 'closed_by',
-        'chat_max_cost_usd_per_day'
+        'severity_min_report', 'ai_confirm_min_confidence', 'chat_max_cost_usd_per_day'
     );
 
 CREATE TABLE aegis.campaign_chat (
