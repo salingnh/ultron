@@ -14,7 +14,7 @@ RETURN a.asset_id;
 MATCH (f:Asset {asset_id: $from_asset_id}), (t:Asset {asset_id: $to_asset_id})
 MERGE (f)-[r:SUBDOMAIN_OF {relationship_id: $relationship_id}]->(t)
 ON CREATE SET r.observed_at = datetime($observed_at), r.valid_from = datetime($valid_from),
-              r.source_job_id = $source_job_id, r.confidence = $confidence, r.campaign_id = $campaign_id
+              r.source_job_id = $source_job_id, r.confidence = $confidence
 SET r.valid_to = CASE WHEN $valid_to IS NULL THEN NULL ELSE datetime($valid_to) END,
     r.campaign_ids = $campaign_ids;
 

@@ -161,7 +161,6 @@ def edge(
     *,
     valid_from: datetime | None = None,
     valid_to: datetime | None = None,
-    campaign_id: str = CAMPAIGN_ID,
 ) -> RelationshipSnapshot:
     moment = valid_from or datetime(2026, 11, 24, 10, 0, tzinfo=UTC)
     return RelationshipSnapshot(
@@ -174,7 +173,7 @@ def edge(
         valid_to=valid_to,
         source_job_id="01900000-0000-7000-8000-0000000c0003",
         confidence=0.9,
-        campaign_id=campaign_id,
+        campaign_ids=(CAMPAIGN_ID,),
     )
 
 
@@ -308,7 +307,6 @@ def test_neighbors_include_rescan_campaign_via_edge_campaign_ids() -> None:
                     valid_to=None,
                     source_job_id="01900000-0000-7000-8000-0000000c0003",
                     confidence=1.0,
-                    campaign_id=CAMPAIGN_ID,
                     campaign_ids=(CAMPAIGN_ID, rescan),
                 )
             ],
@@ -317,6 +315,15 @@ def test_neighbors_include_rescan_campaign_via_edge_campaign_ids() -> None:
             driver, campaign_id=rescan, canonical_key="dns:a.test", max_hops=1, limit=10
         )
         result_orig = queries.get_asset_neighbors(
+            driver, campaign_id=CAMPAIGN_ID, canonical_key="dns:a.test", max_hops=1, limit=10
+        )
+        with driver.session() as session:
+            session.run(
+                "MATCH ()-[r:SUBDOMAIN_OF]->() "
+                "SET r.campaign_id = $legacy_campaign REMOVE r.campaign_ids",
+                legacy_campaign=CAMPAIGN_ID,
+            ).consume()
+        legacy_result = queries.get_asset_neighbors(
             driver, campaign_id=CAMPAIGN_ID, canonical_key="dns:a.test", max_hops=1, limit=10
         )
     validation.validate(NEIGHBORS_OUTPUT, result_rescan)
@@ -328,6 +335,8 @@ def test_neighbors_include_rescan_campaign_via_edge_campaign_ids() -> None:
     assert len(result_rescan["edges"]) == 1
     assert {node["canonical_key"] for node in result_orig["nodes"]} == {"dns:a.test", "dns:b.test"}
     assert len(result_orig["edges"]) == 1
+    assert [node["canonical_key"] for node in legacy_result["nodes"]] == ["dns:a.test"]
+    assert legacy_result["edges"] == []
 
 
 def test_neighbors_are_limited_to_the_campaign() -> None:

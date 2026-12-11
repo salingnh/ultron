@@ -149,10 +149,7 @@ def _edge_op(snapshot: RelationshipSnapshot, partition: int) -> CypherOp:
             "valid_to": snapshot.valid_to.isoformat() if snapshot.valid_to is not None else None,
             "source_job_id": snapshot.source_job_id,
             "confidence": float(snapshot.confidence),
-            "campaign_id": snapshot.campaign_id,
-            "campaign_ids": (
-                list(snapshot.campaign_ids) if snapshot.campaign_ids else [snapshot.campaign_id]
-            ),
+            "campaign_ids": list(snapshot.campaign_ids),
         },
         partition=partition,
         phase=PHASE_GRAPH,

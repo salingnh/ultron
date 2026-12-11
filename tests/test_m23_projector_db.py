@@ -858,12 +858,28 @@ def test_multi_campaign_edge_campaign_ids_and_rebuild(
         second_envelope["policy_version"] = second_policy
         second_envelope["provenance"]["seed_targets"] = seed_refs
         IngestionService.from_dsn(dsn).submit_payload(second_envelope)
+
+        # Direct SQL can insert a relationship without a sighting. A source job and
+        # its campaign on that row are insufficient evidence of graph membership.
+        connection.execute(
+            "INSERT INTO relationship"
+            " (relationship_id, type, from_asset_id, to_asset_id, observed_at, valid_from,"
+            " source_job_id, confidence, campaign_id)"
+            " SELECT %s, 'ALIAS_OF', from_asset_id, to_asset_id, observed_at, valid_from,"
+            " source_job_id, confidence, campaign_id FROM relationship WHERE type = 'SUBDOMAIN_OF'",
+            (str(uuid7()),),
+        )
         project_all(dsn, driver, consumer="be3#g1")
         before = graph.snapshot(driver)
 
         sub_edges = [e for e in before["edges"].values() if e["type"] == "SUBDOMAIN_OF"]
         assert len(sub_edges) == 1
         assert sub_edges[0]["properties"]["campaign_ids"] == sorted([CAMPAIGN_ID, second_campaign])
+        alias_edges = [e for e in before["edges"].values() if e["type"] == "ALIAS_OF"]
+        assert len(alias_edges) == 1
+        assert alias_edges[0]["properties"]["campaign_ids"] == []
+        for relationship in (*sub_edges, *alias_edges):
+            assert "campaign_id" not in relationship["properties"]
 
         for cid in (CAMPAIGN_ID, second_campaign):
             res = queries.get_asset_neighbors(

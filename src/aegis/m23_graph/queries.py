@@ -110,10 +110,7 @@ WHERE $campaign_id IN coalesce(a.campaign_ids, [])
 OPTIONAL MATCH p = (a)-[rels*1..%d]-(b:Asset)
 WHERE $campaign_id IN coalesce(b.campaign_ids, [])
   AND all(n IN nodes(p) WHERE n:Asset)
-  AND all(r IN rels WHERE $campaign_id IN coalesce(
-      r.campaign_ids,
-      CASE WHEN r.campaign_id IS NULL THEN [] ELSE [r.campaign_id] END
-  ))
+  AND all(r IN rels WHERE $campaign_id IN r.campaign_ids)
   AND ($types IS NULL OR all(r IN rels WHERE type(r) IN $types))
   AND ($as_of IS NULL OR all(r IN rels WHERE r.valid_from <= $as_of
         AND (r.valid_to IS NULL OR r.valid_to > $as_of)))

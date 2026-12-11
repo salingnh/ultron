@@ -106,7 +106,7 @@ def edge(
         valid_to=None,
         source_job_id=JOB,
         confidence=0.9,
-        campaign_id=CAMPAIGN_A,
+        campaign_ids=(CAMPAIGN_A,),
     )
 
 
@@ -430,7 +430,6 @@ def test_edge_op_carries_campaign_ids_from_sightings() -> None:
         valid_to=None,
         source_job_id=JOB,
         confidence=1.0,
-        campaign_id=CAMPAIGN_A,
         campaign_ids=(CAMPAIGN_A, CAMPAIGN_B),
     )
     planned = plan(
@@ -441,4 +440,5 @@ def test_edge_op_carries_campaign_ids_from_sightings() -> None:
     edge_ops = [op for op in planned.ops if op.entity == "relationship"]
     assert len(edge_ops) == 1
     assert edge_ops[0].parameters["campaign_ids"] == [CAMPAIGN_A, CAMPAIGN_B]
-    assert "$campaign_ids" in edge_ops[0].statement or "r.campaign_ids" in edge_ops[0].statement
+    assert "r.campaign_ids = $campaign_ids" in edge_ops[0].statement
+    assert "campaign_id" not in edge_ops[0].parameters

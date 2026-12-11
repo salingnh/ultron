@@ -167,7 +167,7 @@ def apply_projector(relationship_id: str | None, valid_to: str | None) -> None:
             "from_asset_id": SUB_ASSET, "to_asset_id": ROOT_ASSET,
             "relationship_id": relationship_id, "observed_at": OBSERVED,
             "valid_from": OBSERVED, "source_job_id": JOB, "confidence": 0.9,
-            "campaign_id": CAMPAIGN, "campaign_ids": [CAMPAIGN], "valid_to": valid_to,
+            "campaign_ids": [CAMPAIGN], "valid_to": valid_to,
         })
     run(finding, {
         "asset_id": SUB_ASSET, "finding_id": FINDING, "fingerprint": FINGERPRINT,

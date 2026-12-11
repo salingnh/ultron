@@ -220,20 +220,16 @@ def _fetch_relationships(
     if not ids:
         return {}
     rows = conn.execute(
-        f"SELECT r.relationship_id, r.type, r.from_asset_id, r.to_asset_id, r.observed_at,"
-        f"       r.valid_from, r.valid_to, r.source_job_id, r.confidence, r.campaign_id,"
-        f"       COALESCE("
-        f"           NULLIF(ARRAY("
-        f"               SELECT DISTINCT j.campaign_id"
-        f"                 FROM relationship_sighting s"
-        f"                 JOIN scan_job j ON j.job_id = s.scan_id"
-        f"                WHERE s.relationship_id = r.relationship_id"
-        f"                  AND j.campaign_id IS NOT NULL"
-        f"                ORDER BY j.campaign_id"
-        f"           ), '{{}}'::uuid[]),"
-        f"           ARRAY[r.campaign_id]"
-        f"       ) AS campaign_ids"
-        f"  FROM relationship r"
+        "SELECT r.relationship_id, r.type, r.from_asset_id, r.to_asset_id, r.observed_at,"
+        "       r.valid_from, r.valid_to, r.source_job_id, r.confidence,"
+        "       ARRAY("
+        "           SELECT DISTINCT j.campaign_id"
+        "             FROM relationship_sighting s"
+        "             JOIN scan_job j ON j.job_id = s.scan_id"
+        "            WHERE s.relationship_id = r.relationship_id"
+        "            ORDER BY j.campaign_id"
+        "       ) AS campaign_ids"
+        "  FROM relationship r"
         f" WHERE r.{key_column} = ANY(%s::uuid[]) AND r.type = ANY(%s::text[])"
         f" ORDER BY r.{key_column}, r.valid_from, r.relationship_id",
         (ids, list(RELATIONSHIP_TYPES)),
@@ -250,10 +246,7 @@ def _fetch_relationships(
             valid_to=row["valid_to"],
             source_job_id=str(row["source_job_id"]),
             confidence=float(row["confidence"]),
-            campaign_id=str(row["campaign_id"]),
-            campaign_ids=tuple(
-                str(cid) for cid in (row.get("campaign_ids") or ()) if cid is not None
-            ),
+            campaign_ids=tuple(str(cid) for cid in row["campaign_ids"]),
         )
         group_key = (
             snapshot.from_asset_id if key_column == "from_asset_id" else snapshot.to_asset_id
