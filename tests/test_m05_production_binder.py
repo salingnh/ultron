@@ -28,6 +28,7 @@ from psycopg.rows import dict_row
 
 from aegis.common import dns_cname, platform
 from aegis.contracts_gen.capability.job_submit_v2_schema import JobSubmit
+from aegis.m01_campaign.campaigns import get_campaign
 from aegis.m01_campaign.projects import create_project
 from aegis.m01_campaign.status import apply_workflow_action
 from aegis.m05_registry.mcp.graph import UnavailableGraphQueries
@@ -189,7 +190,9 @@ def internet_campaign() -> Iterator[tuple[str, str]]:
                 trace_id="b" * 32,
                 binder=StubBinder(),
             )
-            created = SimpleNamespace(campaign_id=str(project["open_campaign"]["campaign_id"]))
+            campaign = get_campaign(dict_conn, str(project["open_campaign"]["campaign_id"]))
+            assert campaign is not None
+            created = SimpleNamespace(**campaign)
             apply_workflow_action(
                 dict_conn,
                 campaign_id=created.campaign_id,
