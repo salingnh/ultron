@@ -248,6 +248,8 @@ export default function GraphExplorer() {
   const expandable = Boolean(host || node?.type === 'asset' || node?.type === 'cve_cluster');
   const pathable = node?.type === 'asset' || node?.type === 'cve_cluster' || node?.type === 'finding_cluster';
   const pageState = interactions.pages[focus];
+  const anchoredCluster = interactions.anchor.startsWith('cve-cluster:') ? interactions.pages[interactions.anchor] : undefined;
+  const expandedClusterPage = anchoredCluster?.pages[anchoredCluster.index]?.nodes;
   const expansionPage = pageState?.pages[pageState.index];
   const seen = pageState?.pages.slice(0, pageState.index + 1).reduce((sum, page) => sum + page.nodes.length, 0) ?? 0;
   const pendingExpansion = interactions.pendingNode === focus;
@@ -471,7 +473,7 @@ export default function GraphExplorer() {
               <div className="graph-state">Chưa có tài sản phù hợp. <Link to="/activity">Xem hoạt động</Link></div>
               : elements.length > 0 && <GraphCanvas key={requestKey} elements={elements} focus={focus || searchFocus || ''}
                 onSelect={(id) => update('focus', [id])} onExpand={expandNode} anchor={interactions.anchor || destination}
-                layout={layout} pathIds={pathIds} />}
+                expandedClusterPage={expandedClusterPage} layout={layout} pathIds={pathIds} />}
           {view === 'graph' && data && <div className="graph-legend" aria-label="Chú giải">
             <span>{elements.filter((item) => item.group === 'nodes').length} nút · {elements.filter((item) => item.group === 'edges').length} cạnh</span>
             {([...new Set(data.nodes.map((item) => item.kind))]).map((kind) => <span key={kind} data-kind={kind}>{(kinds[kind] ?? kind)}</span>)}

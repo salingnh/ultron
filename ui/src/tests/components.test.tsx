@@ -1172,12 +1172,13 @@ describe('Ultron UI Reusable Components', () => {
 
     const listItems = screen.getAllByRole('listitem');
     expect(listItems).toHaveLength(8);
-    // Default rank: KEV first (CVE-2025-1005), then highest EPSS (CVE-2021-1001)
+    // Graph API rank: KEV first, then CVSS before EPSS.
     expect(listItems[0]).toHaveTextContent('CVE-2025-1005');
-    expect(listItems[1]).toHaveTextContent('CVE-2021-1001');
+    expect(listItems[1]).toHaveTextContent('CVE-2022-1002');
 
     // Switch sort to CVSS desc -> CVE-2022-1002 (9.8) first
     const sortSelect = screen.getByLabelText('Sắp xếp ứng viên CVE');
+    expect(sortSelect).toHaveDisplayValue('Ưu tiên: KEV → CVSS → EPSS');
     fireEvent.change(sortSelect, { target: { value: 'cvss' } });
     expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('CVE-2022-1002');
 

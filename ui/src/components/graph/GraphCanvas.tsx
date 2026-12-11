@@ -1,13 +1,58 @@
 import { useEffect, useRef, useState } from 'react';
 import cytoscape, { type Core, type Position } from 'cytoscape';
-import type { GraphElement, LayoutMode } from './graphModel';
+import type { GraphElement, GraphView, LayoutMode } from './graphModel';
 
-export function GraphCanvas({ elements, focus, onSelect, onExpand, anchor, layout, pathIds }: {
+function placeClusterNeighbors(cy: Core, added: string[], center: Position) {
+  const addedIds = new Set(added);
+  // Read bounds after Cytoscape applies the added nodes' styles, before batching position writes.
+  const boxOptions = { includeLabels: true, includeOverlays: false };
+  const clearance = 8;
+  const occupied = cy.nodes().filter((node) => !node.isParent() && !addedIds.has(node.id()))
+    .map((node) => node.boundingBox(boxOptions));
+  const positions = new Map<string, Position>();
+  let ring = 1;
+  let slot = 0;
+  for (const id of added) {
+    const node = cy.getElementById(id);
+    if (node.isParent()) continue;
+    const original = node.position();
+    const bounds = node.boundingBox(boxOptions);
+    while (true) {
+      const slots = 6 * ring;
+      const angle = Math.PI / 2 + slot * 2 * Math.PI / slots;
+      const radius = 105 + (ring - 1) * 88;
+      const position = {
+        x: center.x + radius * Math.cos(angle),
+        y: center.y + radius * Math.sin(angle) * 0.55,
+      };
+      if (++slot === slots) {
+        ring += 1;
+        slot = 0;
+      }
+      const x = position.x - original.x;
+      const y = position.y - original.y;
+      const translated = { ...bounds, x1: bounds.x1 + x, x2: bounds.x2 + x, y1: bounds.y1 + y, y2: bounds.y2 + y };
+      if (occupied.some((box) =>
+        translated.x1 < box.x2 + clearance && translated.x2 > box.x1 - clearance &&
+        translated.y1 < box.y2 + clearance && translated.y2 > box.y1 - clearance
+      )) continue;
+      occupied.push(translated);
+      positions.set(id, position);
+      break;
+    }
+  }
+  cy.batch(() => {
+    for (const [id, position] of positions) cy.getElementById(id).position(position);
+  });
+}
+
+export function GraphCanvas({ elements, focus, onSelect, onExpand, anchor, expandedClusterPage, layout, pathIds }: {
   elements: GraphElement[];
   focus: string;
   onSelect: (id: string) => void;
   onExpand: (id: string) => void;
   anchor: string;
+  expandedClusterPage?: GraphView['nodes'];
   layout: LayoutMode;
   pathIds: ReadonlySet<string>;
 }) {
@@ -16,6 +61,7 @@ export function GraphCanvas({ elements, focus, onSelect, onExpand, anchor, layou
   const select = useRef(onSelect);
   const expand = useRef(onExpand);
   const appliedLayout = useRef<LayoutMode>();
+  const fittedCluster = useRef<{ nodes: GraphView['nodes']; anchor: string }>();
   const worker = useRef<Worker>();
   const [forceState, setForceState] = useState<'idle' | 'loading' | 'error'>('idle');
   useEffect(() => {
@@ -47,6 +93,9 @@ export function GraphCanvas({ elements, focus, onSelect, onExpand, anchor, layou
           color: color('--ink'), 'font-size': compact ? 11 : 13, 'text-valign': 'bottom',
           'text-margin-y': 5, 'text-wrap': 'ellipsis', 'text-max-width': compact ? '79px' : '145px',
           'min-zoomed-font-size': 7, width: 29, height: 29,
+        } },
+        { selector: 'node.cluster-expanded', style: {
+          'font-size': compact ? 11 : 15, 'min-zoomed-font-size': compact ? 7 : 6,
         } },
         { selector: 'node[kind = "domain"]', style: { shape: 'round-rectangle', 'background-color': color('--accent') } },
         { selector: 'node[kind = "ip"]', style: { shape: 'ellipse', 'background-color': color('--accent') } },
@@ -102,6 +151,7 @@ export function GraphCanvas({ elements, focus, onSelect, onExpand, anchor, layou
       worker.current?.terminate();
       worker.current = undefined;
       appliedLayout.current = undefined;
+      fittedCluster.current = undefined;
       observer.disconnect();
       resize.disconnect();
       cy.destroy();
@@ -113,6 +163,8 @@ export function GraphCanvas({ elements, focus, onSelect, onExpand, anchor, layou
     const cy = graph.current;
     if (!cy) return;
     const initial = cy.nodes().empty();
+    const refitCluster = expandedClusterPage !== fittedCluster.current?.nodes && Boolean(expandedClusterPage?.length);
+    fittedCluster.current = expandedClusterPage ? { nodes: expandedClusterPage, anchor } : undefined;
     const ids = new Set(elements.map((element) => element.data.id));
     const added: string[] = [];
     cy.batch(() => {
@@ -140,9 +192,16 @@ export function GraphCanvas({ elements, focus, onSelect, onExpand, anchor, layou
         }
       }
     });
+    if (expandedClusterPage?.length) cy.nodes().addClass('cluster-expanded');
+    else if (cy.nodes('.cluster-expanded').length) cy.nodes().removeClass('cluster-expanded');
     if (!initial && appliedLayout.current === layout) {
       const selected = cy.getElementById(anchor);
       const center = selected.isNode() ? selected.position() : { x: 0, y: 0 };
+      if (refitCluster) {
+        placeClusterNeighbors(cy, added, center);
+        cy.fit(undefined, 24);
+        return;
+      }
       cy.batch(() => {
         for (const [index, id] of added.entries()) {
           const ring = index < 6 ? 0 : index < 18 ? 1 : 2;
@@ -183,7 +242,13 @@ export function GraphCanvas({ elements, focus, onSelect, onExpand, anchor, layou
             if (!node.isParent() && data[node.id()]) node.position(data[node.id()]);
           });
         });
-        cy.fit(undefined, 42);
+        const cluster = fittedCluster.current;
+        const clusterNode = cluster && cy.getElementById(cluster.anchor);
+        if (cluster && clusterNode?.isNode()) {
+          const nearby = cluster.nodes.filter(({ id }) => cy.getElementById(id).isNode()).map(({ id }) => id);
+          placeClusterNeighbors(cy, nearby, clusterNode.position());
+        }
+        cy.fit(undefined, clusterNode?.isNode() ? 24 : 42);
         setForceState('idle');
         worker.current = undefined;
         task.terminate();
@@ -197,7 +262,7 @@ export function GraphCanvas({ elements, focus, onSelect, onExpand, anchor, layou
       };
       task.postMessage(elements);
     }
-  }, [elements, layout, anchor]);
+  }, [elements, layout, anchor, expandedClusterPage]);
 
   useEffect(() => {
     const cy = graph.current;
@@ -219,7 +284,10 @@ export function GraphCanvas({ elements, focus, onSelect, onExpand, anchor, layou
     if (focus) {
       const element = cy.getElementById(focus);
       element.select();
-      if (element.isNode()) cy.center(element);
+      if (element.isNode()) {
+        const { x, y } = element.renderedPosition();
+        if (x < 0 || y < 0 || x > cy.width() || y > cy.height()) cy.center(element);
+      }
     }
   }, [focus]);
 
