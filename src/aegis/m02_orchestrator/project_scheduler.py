@@ -78,6 +78,34 @@ def _record_fire(
     )
 
 
+def _failure_message(error: Exception) -> str:
+    """What the user is told. Built from the error type only: exception text can carry secrets."""
+    if isinstance(error, psycopg.Error):
+        code = f" (SQLSTATE {error.sqlstate})" if error.sqlstate else ""
+        return f"Lỗi cơ sở dữ liệu khi xử lý lịch chạy{code}."
+    if isinstance(error, OSError):
+        return "Không kết nối được một dịch vụ mà hệ thống cần khi xử lý lịch chạy."
+    return "Lỗi nội bộ khi xử lý lịch chạy."
+
+
+def _record_failure(
+    conn: psycopg.Connection[Any], *, project_id: str, error: Exception, failed_at: datetime
+) -> None:
+    conn.execute(
+        """
+        INSERT INTO aegis.project_fire_failure AS f
+          (project_id, failed_at, error_class, message, consecutive_failures)
+        VALUES (%s, %s, %s, %s, 1)
+        ON CONFLICT (project_id) DO UPDATE
+           SET failed_at = EXCLUDED.failed_at,
+               error_class = EXCLUDED.error_class,
+               message = EXCLUDED.message,
+               consecutive_failures = f.consecutive_failures + 1
+        """,
+        (project_id, failed_at, type(error).__name__[:100], _failure_message(error)),
+    )
+
+
 def _open_campaign_id(conn: psycopg.Connection[Any], project_id: str) -> str | None:
     row = conn.execute(
         """
@@ -239,6 +267,7 @@ def _tick_project(
             outcome="created",
             campaign_id=str(campaign["campaign_id"]),
         )
+        conn.execute("DELETE FROM aegis.project_fire_failure WHERE project_id = %s", (pid,))
         started += 1
     return SchedulerTickReport(started, skipped, cancelled)
 
@@ -252,7 +281,8 @@ def tick_project_scheduler(
     """Run one DB-backed scheduler pass: enforce `on_expiry=cancel_active` and fire due runs.
 
     Each project has its own transaction. A project that fails is rolled back, logged and counted
-    in `projects_failed`; its fire slot stays due for the next pass.
+    in `projects_failed`; its fire slot stays due for the next pass. The failure is stored for the
+    project read model until the schedule next starts a run.
     """
     now_utc = (now or datetime.now(UTC)).astimezone(UTC)
     started = 0
@@ -299,9 +329,13 @@ def tick_project_scheduler(
                     if proj is None:
                         continue
                     report = _tick_project(conn, proj, now_utc=now_utc, binder=binder)
-            except Exception:
+            except Exception as error:
                 LOG.exception("project_scheduler failed for project %s", pid)
                 failed += 1
+                try:
+                    _record_failure(conn, project_id=pid, error=error, failed_at=now_utc)
+                except psycopg.Error:
+                    LOG.exception("project_scheduler could not record the failure of %s", pid)
             else:
                 started += report.campaigns_started
                 skipped += report.fires_skipped

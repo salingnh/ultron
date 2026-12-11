@@ -219,6 +219,16 @@ def _project_row_to_wire(
         "labels": dict(row["labels"] or {}),
         "created_at": timestamp(row["created_at"]),
         "closed_at": timestamp(row["closed_at"]) if row["closed_at"] is not None else None,
+        "last_fire_failure": (
+            {
+                "failed_at": timestamp(row["failed_at"]),
+                "error_class": row["error_class"],
+                "message": row["failure_message"],
+                "consecutive_failures": int(row["consecutive_failures"]),
+            }
+            if row["failed_at"] is not None
+            else None
+        ),
     }
     if row["status_reason"] is not None:
         doc["status_reason"] = row["status_reason"]
@@ -431,6 +441,10 @@ def get_project(connection: psycopg.Connection[Any], project_id: str) -> dict[st
                ptv.targets,
                pp.policy,
                ps.spec AS schedule_spec,
+               pff.failed_at,
+               pff.error_class,
+               pff.message AS failure_message,
+               pff.consecutive_failures,
                (
                  SELECT count(*)::integer FROM aegis.campaign c WHERE c.project_id = p.project_id
                ) AS campaigns_total,
@@ -459,6 +473,7 @@ def get_project(connection: psycopg.Connection[Any], project_id: str) -> dict[st
             ON pp.project_id = p.project_id AND pp.version = p.current_policy_version
           LEFT JOIN aegis.project_schedule ps
             ON ps.project_id = p.project_id AND ps.version = p.current_schedule_version
+          LEFT JOIN aegis.project_fire_failure pff ON pff.project_id = p.project_id
          WHERE p.project_id = %s
         """,
         (project_id,),
@@ -486,6 +501,10 @@ def list_projects(
                ptv.targets,
                pp.policy,
                ps.spec AS schedule_spec,
+               pff.failed_at,
+               pff.error_class,
+               pff.message AS failure_message,
+               pff.consecutive_failures,
                (
                  SELECT count(*)::integer FROM aegis.campaign c WHERE c.project_id = p.project_id
                ) AS campaigns_total,
@@ -514,6 +533,7 @@ def list_projects(
             ON pp.project_id = p.project_id AND pp.version = p.current_policy_version
           LEFT JOIN aegis.project_schedule ps
             ON ps.project_id = p.project_id AND ps.version = p.current_schedule_version
+          LEFT JOIN aegis.project_fire_failure pff ON pff.project_id = p.project_id
          WHERE (%(status)s::text IS NULL OR p.status = %(status)s::text)
            AND (
              %(after_at)s::timestamptz IS NULL

@@ -21,6 +21,12 @@
   },
   "on_expiry": "cancel_active",
   "next_fire_at": "2026-12-10T07:00:00Z",
+  "last_fire_failure": {
+    "failed_at": "2026-12-10T06:30:00Z",
+    "error_class": "OperationalError",
+    "message": "Lỗi cơ sở dữ liệu khi xử lý lịch chạy.",
+    "consecutive_failures": 3
+  },
   "open_campaign": null,
   "latest_campaign": {
     "campaign_id": "01934f6a-0000-7000-8000-00000000bb01",

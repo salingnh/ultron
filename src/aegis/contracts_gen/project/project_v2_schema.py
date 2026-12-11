@@ -3,7 +3,7 @@
 
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, confloat, conint
+from pydantic import BaseModel, ConfigDict, Field, confloat, conint, constr
 
 from ..campaign import (
     campaign_create_v2_schema,
@@ -32,6 +32,21 @@ class ProjectStatus(StrEnum):
     ACTIVE = "ACTIVE"
     PAUSED = "PAUSED"
     CLOSED = "CLOSED"
+
+
+class FireFailure(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    failed_at: ids_v2_schema.Timestamp
+    error_class: constr(pattern=r"^[A-Za-z_][A-Za-z0-9_]{0,99}$") = Field(
+        ..., description="Tên lớp lỗi, để tra log worker."
+    )
+    message: constr(min_length=1, max_length=300) = Field(
+        ...,
+        description="Câu mô tả cố định theo loại lỗi; không chứa nội dung exception.",
+    )
+    consecutive_failures: conint(ge=1)
 
 
 class Trigger(StrEnum):
@@ -74,6 +89,10 @@ class Project(BaseModel):
     schedule: project_schedule_v2_schema.ProjectSchedule | None = None
     on_expiry: OnExpiry
     next_fire_at: ids_v2_schema.Timestamp | None = None
+    last_fire_failure: FireFailure | None = Field(
+        None,
+        description="Lỗi gần nhất khi bộ lập lịch xử lý dự án; null khi không có lỗi đang tồn tại. Được xóa khi lịch tạo được lượt chạy tiếp theo.",
+    )
     open_campaign: CampaignSummary | None = None
     latest_campaign: CampaignSummary | None = None
     campaigns_total: conint(ge=0)

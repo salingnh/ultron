@@ -478,7 +478,7 @@ def test_project_diff_tags_returned_assets_only_after_a_job_saw_them(
         )
         assert started.status_code == 202, started.text
         runs.append(str(started.json()["campaign_id"]))
-        return runs[-1]
+        return str(runs[-1])
 
     # Run 1: all four assets are members of the campaign, but its job sees only two of them.
     with psycopg.connect(dsn) as conn:

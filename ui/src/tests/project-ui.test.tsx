@@ -195,6 +195,39 @@ describe('Project UI screens & validation', () => {
     expect(await screen.findByText('5 lượt dự kiến:')).toBeInTheDocument();
   });
 
+  it.each([
+    ['ACTIVE', /Hệ thống tự thử lại/],
+    ['PAUSED', /Dự án đang tạm dừng nên hệ thống không thử lại/],
+  ] as const)('ProjectDetailScreen warns about a failing schedule (%s)', async (status, advice) => {
+    vi.spyOn(apiClient, 'getProject').mockResolvedValue({
+      ...SAMPLE_PROJECT,
+      status,
+      last_fire_failure: {
+        failed_at: '2026-12-10T05:00:00Z',
+        error_class: 'OperationalError',
+        message: 'Lỗi cơ sở dữ liệu khi xử lý lịch chạy.',
+        consecutive_failures: 4,
+      },
+    });
+    vi.spyOn(apiClient, 'listProjectCampaigns').mockResolvedValue({ items: [] });
+    vi.spyOn(apiClient, 'listCapabilities').mockResolvedValue({ items: [] });
+    vi.spyOn(apiClient, 'getPlatformLimits').mockRejectedValue(new Error('skip'));
+
+    render(
+      <MemoryRouter initialEntries={[`/projects/${SAMPLE_PROJECT.project_id}`]}>
+        <Routes>
+          <Route path="/projects/:id" element={<ProjectDetailScreen />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const warning = await screen.findByRole('alert');
+    expect(warning).toHaveTextContent('Lịch chạy của dự án đang bị lỗi');
+    expect(warning).toHaveTextContent('Lỗi liên tiếp 4 lần');
+    expect(warning).toHaveTextContent('OperationalError');
+    expect(warning).toHaveTextContent(advice);
+  });
+
   it('ProjectDetailScreen locks edit controls when CLOSED', async () => {
     const closedProject: Project = {
       ...SAMPLE_PROJECT,

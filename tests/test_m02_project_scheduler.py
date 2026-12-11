@@ -11,7 +11,13 @@ import psycopg
 import pytest
 from psycopg.rows import dict_row
 
-from aegis.m01_campaign.projects import create_project, start_project_campaign
+from aegis import validation
+from aegis.m01_campaign.projects import (
+    create_project,
+    get_project,
+    list_projects,
+    start_project_campaign,
+)
 from aegis.m02_orchestrator import project_scheduler
 from aegis.m02_orchestrator.project_scheduler import tick_project_scheduler
 from tests import campaign_support as support
@@ -230,3 +236,80 @@ def test_scheduler_failing_project_never_blocks_another(
     third = tick_project_scheduler(dsn, now=created_at + timedelta(minutes=50))
     assert (third.projects_failed, third.campaigns_started) == (0, 1)
     assert written(broken) == (["missed", "missed", "created"], 1)
+
+
+@requires_postgres
+def test_scheduler_failure_is_readable_without_exception_text_until_the_next_run(
+    dsn: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with psycopg.connect(dsn, row_factory=dict_row) as conn, conn.transaction():
+        pid = str(
+            create_project(
+                conn,
+                body={
+                    **support.campaign_body(name="Failing"),
+                    "schedule": {"kind": "interval", "every_minutes": 15},
+                    "start_now": False,
+                },
+                actor=ACTOR,
+                trace_id="e" * 32,
+            )["project_id"]
+        )
+        row = conn.execute("SELECT max(created_at) AS at FROM aegis.project_schedule").fetchone()
+        assert row is not None
+        created_at = row["at"]
+
+    def failure() -> dict[str, Any] | None:
+        with psycopg.connect(dsn, row_factory=dict_row) as conn:
+            project = get_project(conn, pid)
+            listed = list_projects(conn)[0]
+        assert project is not None
+        validation.validate("project/project.v2.schema.json", project)
+        assert listed[0]["last_fire_failure"] == project["last_fire_failure"]
+        value: dict[str, Any] | None = project["last_fire_failure"]
+        return value
+
+    assert failure() is None
+
+    def fail_with(error: Exception | None) -> None:
+        def start(conn: psycopg.Connection[Any], **kwargs: Any) -> dict[str, Any]:
+            if error is None:
+                conn.execute("SELECT 1 / 0")
+            assert error is not None
+            raise error
+
+        monkeypatch.setattr(project_scheduler, "start_project_campaign", start)
+
+    def tick(minutes: int) -> str:
+        at = created_at + timedelta(minutes=minutes)
+        assert tick_project_scheduler(dsn, now=at).projects_failed == 1
+        return str(at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S"))
+
+    fail_with(None)
+    first_at = tick(20)
+    first = failure()
+    assert first is not None
+    assert first["failed_at"].startswith(first_at)
+    assert (first["error_class"], first["consecutive_failures"]) == ("DivisionByZero", 1)
+    assert first["message"] == "Lỗi cơ sở dữ liệu khi xử lý lịch chạy (SQLSTATE 22012)."
+
+    secret = "postgresql://aegis:hunter2@db.internal/aegis"
+    for count, error, message in (
+        (2, ConnectionError(secret), "Không kết nối được một dịch vụ mà hệ thống cần"),
+        (3, RuntimeError(secret), "Lỗi nội bộ"),
+    ):
+        fail_with(error)
+        at = tick(20 + count)
+        latest = failure()
+        assert latest is not None
+        assert latest["failed_at"].startswith(at)
+        assert latest["error_class"] == type(error).__name__
+        assert latest["consecutive_failures"] == count
+        assert latest["message"].startswith(message)
+        assert "hunter2" not in str(latest)
+
+    monkeypatch.setattr(project_scheduler, "start_project_campaign", start_project_campaign)
+    assert (
+        tick_project_scheduler(dsn, now=created_at + timedelta(minutes=30)).campaigns_started == 1
+    )
+    assert failure() is None
