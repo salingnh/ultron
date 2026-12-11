@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from aegis import validation
 from aegis.m18_intel.sync import FeedSync
 from aegis.m20_vuln.matching import Matcher
-from aegis.m26_api import graph_view, vulnerabilities
+from aegis.m26_api import graph_expansion, graph_view, vulnerabilities
 from aegis.m26_api.app import create_app
 from aegis.m26_api.operator import TokenAuthenticator
 from aegis.m26_api.registry import RouterRegistry
@@ -31,6 +31,7 @@ SCHEMA = "graph/graph-view.v2.schema.json"
 def client_for(dsn: str) -> TestClient:
     registry = RouterRegistry()
     graph_view.register(registry)
+    graph_expansion.register(registry)
     vulnerabilities.register(registry)
     return TestClient(
         create_app(

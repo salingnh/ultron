@@ -1,0 +1,40 @@
+{
+  "project_id": "019a0000-0000-7000-8000-000000000001",
+  "campaign_ids": [
+    "019a0000-0000-7000-8000-000000000002",
+    "019a0000-0000-7000-8000-000000000003"
+  ],
+  "as_of": null,
+  "revision": 17,
+  "nodes": [
+    {
+      "id": "vulnerability:CVE-2099-1234",
+      "type": "vulnerability",
+      "kind": "vulnerability",
+      "label": "CVE-2099-1234",
+      "vulnerability_id": "CVE-2099-1234",
+      "cvss_base": 9.1,
+      "kev": false,
+      "match_method": "cpe_range"
+    }
+  ],
+  "edges": [
+    {
+      "id": "match:019a0000-0000-7000-8000-000000000009",
+      "type": "AFFECTED_BY",
+      "from": "cve-cluster:019a0000-0000-7000-8000-000000000005",
+      "to": "vulnerability:CVE-2099-1234",
+      "match_id": "019a0000-0000-7000-8000-000000000009"
+    }
+  ],
+  "truncated": false,
+  "truncation_reasons": [],
+  "limits_applied": {
+    "max_nodes": 2000,
+    "max_edges": 5000,
+    "timeout_ms": 3000,
+    "page_size": 3
+  },
+  "next_cursor": null,
+  "total_items": 1
+}

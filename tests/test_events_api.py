@@ -376,6 +376,8 @@ def test_every_mounted_operation_requires_the_operator_token(
         # G1.6 slice C: the candidate CVE read of one asset.
         "listAssetVulnerabilities",
         "getGraphView",
+        "getGraphNeighbors",
+        "getGraphPaths",
         # G2 slice A: the findings read model, the operator lifecycle and the C07 assessment.
         "listFindings",
         "getFinding",
