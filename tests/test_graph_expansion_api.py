@@ -92,6 +92,13 @@ def test_candidate_and_path_expansion_use_recorded_evidence() -> None:
         path = _load(client, "paths", to=cluster)
         assert len(path["paths"]) == 1
         subgraph = path["paths"][0]
+        seeds = [edge for edge in body["edges"] if edge["type"] == "SEED"]
+        assert subgraph["edges"][0] in seeds
+        assert len(seeds) == 1
+        filtered = get_overview(client, campaign_id=CAMPAIGN_ID, edge_types=["SEED"])
+        assert filtered["edges"] == seeds
+        excluded = get_overview(client, campaign_id=CAMPAIGN_ID, edge_types=["DISCOVERED_FROM"])
+        assert all(edge["type"] != "SEED" for edge in excluded["edges"])
         assert [node["type"] for node in subgraph["nodes"]] == [
             "target",
             "asset",
