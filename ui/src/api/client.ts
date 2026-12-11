@@ -303,6 +303,21 @@ export const apiClient = {
     return request('/graph?' + params.toString(), { signal });
   },
 
+  async getGraphNeighbors(
+    nodeId: string,
+    params: URLSearchParams,
+    signal?: AbortSignal,
+  ): Promise<operations['getGraphNeighbors']['responses'][200]['content']['application/json']> {
+    return request('/graph/nodes/' + encodeURIComponent(nodeId) + '/neighbors?' + params.toString(), { signal });
+  },
+
+  async getGraphPaths(
+    params: URLSearchParams,
+    signal?: AbortSignal,
+  ): Promise<operations['getGraphPaths']['responses'][200]['content']['application/json']> {
+    return request('/graph/paths?' + params.toString(), { signal });
+  },
+
   async listProjects(params?: {
     cursor?: string;
     limit?: number;
