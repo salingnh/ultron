@@ -1245,6 +1245,7 @@ export interface components {
         };
         /** @enum {string} */
         Severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO" | "UNRATED";
+        /** @description findings_open_by_severity, kev_open, confirmed_cves, corroborated_cves and confirmed_findings apply the project's inclusive severity_min_report floor. A null or UNRATED floor includes UNRATED findings. An INFO or higher floor excludes UNRATED findings. */
         ProjectStats: {
             as_of: components["schemas"]["Timestamp"];
             /** @description Number of entries in the saved current target arrays returned by this response. */
@@ -1255,12 +1256,17 @@ export interface components {
             };
             /** @description Service assets whose latest recorded port state is open. */
             exposed_services: number;
-            /** @description Current open findings at each severity, including UNRATED findings. */
+            /** @description Current open findings at each severity within the project reporting floor. */
             findings_open_by_severity: components["schemas"]["FindingSeverityCounts"];
             /** @description Distinct vulnerability IDs on VERIFIED findings. */
             confirmed_cves: number;
             /** @description Distinct vulnerability IDs on CORROBORATED findings. */
             corroborated_cves: number;
+            /** @description Open findings in CONFIRMED grouped by confirmed_by on their latest CONFIRMED transition, in transition sequence order. */
+            confirmed_findings: {
+                operator: number;
+                ai: number;
+            };
             /** @description Open findings with at least one current KEV entry. */
             kev_open: number;
             /** @description Finding diff of the latest two COMPLETED runs. New counts first_time and returned counts returned tags in new and base_uncovered, plus regressed. Resolved counts fixed. Null with fewer than two completed runs. */
@@ -1339,6 +1345,7 @@ export interface components {
                     /** @description Chỉ có ở mục campaign của GET /api/v2/projects/{project_id}/campaigns. */
                     progress?: components["schemas"]["Progress"];
                 };
+                /** @description findings_open_by_severity, kev_open, confirmed_cves, corroborated_cves and confirmed_findings apply the project's inclusive severity_min_report floor. A null or UNRATED floor includes UNRATED findings. An INFO or higher floor excludes UNRATED findings. */
                 ProjectStats: {
                     as_of: components["schemas"]["Timestamp"];
                     /** @description Number of entries in the saved current target arrays returned by this response. */
@@ -1349,12 +1356,17 @@ export interface components {
                     };
                     /** @description Service assets whose latest recorded port state is open. */
                     exposed_services: number;
-                    /** @description Current open findings at each severity, including UNRATED findings. */
+                    /** @description Current open findings at each severity within the project reporting floor. */
                     findings_open_by_severity: components["schemas"]["FindingSeverityCounts"];
                     /** @description Distinct vulnerability IDs on VERIFIED findings. */
                     confirmed_cves: number;
                     /** @description Distinct vulnerability IDs on CORROBORATED findings. */
                     corroborated_cves: number;
+                    /** @description Open findings in CONFIRMED grouped by confirmed_by on their latest CONFIRMED transition, in transition sequence order. */
+                    confirmed_findings: {
+                        operator: number;
+                        ai: number;
+                    };
                     /** @description Open findings with at least one current KEV entry. */
                     kev_open: number;
                     /** @description Finding diff of the latest two COMPLETED runs. New counts first_time and returned counts returned tags in new and base_uncovered, plus regressed. Resolved counts fixed. Null with fewer than two completed runs. */

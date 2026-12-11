@@ -11,6 +11,7 @@ const STATS: ProjectStats = {
   findings_open_by_severity: { critical: 1, high: 2, medium: 3, low: 0, info: 6, unrated: 2 },
   confirmed_cves: 8,
   corroborated_cves: 9,
+  confirmed_findings: { operator: 2, ai: 3 },
   kev_open: 10,
   last_run_delta: {
     new: 11,
@@ -26,7 +27,7 @@ const STATS: ProjectStats = {
 const fact = (label: string) => screen.getByText(label).parentElement;
 
 describe('ProjectStatsBlock', () => {
-  it('shows every statistic the API returns', () => {
+  it('shows the project overview statistics', () => {
     render(<ProjectStatsBlock stats={STATS} />);
 
     expect(fact('Mục tiêu đã lưu')).toHaveTextContent('4');

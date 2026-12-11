@@ -8,6 +8,7 @@ from typing import Any
 
 import psycopg
 
+from aegis.contracts_gen.finding.severity_assessment_v2_schema import Severity
 from aegis.m20_vuln.severity import ASSESSABLE_STATUSES
 
 from .campaigns import timestamp
@@ -15,7 +16,7 @@ from .project_diff import covered_subjects, finding_comparison_rows, finding_dif
 from .targets import SEED_ARRAY_KINDS
 
 STALE_ASSET_DAYS = 30
-SEVERITIES = ("critical", "high", "medium", "low", "info", "unrated")
+SEVERITIES = tuple(severity.value.lower() for severity in Severity)
 
 _PROJECT_ASSETS = """
     SELECT DISTINCT c.project_id, ac.asset_id
@@ -43,6 +44,7 @@ def project_stats(
             "findings_open_by_severity": dict.fromkeys(SEVERITIES, 0),
             "confirmed_cves": 0,
             "corroborated_cves": 0,
+            "confirmed_findings": {"operator": 0, "ai": 0},
             "kev_open": 0,
             "last_run_delta": None,
             "coverage_last_run": None,
@@ -90,10 +92,23 @@ def project_stats(
         + _PROJECT_ASSETS
         + """),
         open_findings AS (
-            SELECT pa.project_id, f.finding_id, f.status, f.severity, f.vulnerability_ids
+            SELECT pa.project_id, f.finding_id, f.status, f.severity, f.vulnerability_ids,
+                   confirmation.confirmed_by
               FROM project_assets pa
+              JOIN aegis.project p USING (project_id)
               JOIN aegis.finding f USING (asset_id)
+              CROSS JOIN (SELECT %s::text[] AS ordered) AS severity_order
+              LEFT JOIN LATERAL (
+                  SELECT t.confirmed_by
+                    FROM aegis.finding_transition t
+                   WHERE f.status = 'CONFIRMED'
+                     AND t.finding_id = f.finding_id AND t.to_status = 'CONFIRMED'
+                   ORDER BY t.seq DESC
+                   LIMIT 1
+              ) confirmation ON true
              WHERE f.status = ANY(%s)
+               AND array_position(ordered, f.severity)
+                   <= array_position(ordered, coalesce(p.severity_min_report, 'UNRATED'))
         )
         SELECT project_id,
                count(DISTINCT finding_id) FILTER (WHERE severity = 'CRITICAL') AS critical,
@@ -104,6 +119,10 @@ def project_stats(
                count(DISTINCT finding_id) FILTER (WHERE severity = 'UNRATED') AS unrated,
                count(DISTINCT vid) FILTER (WHERE status = 'VERIFIED') AS confirmed_cves,
                count(DISTINCT vid) FILTER (WHERE status = 'CORROBORATED') AS corroborated_cves,
+               count(DISTINCT finding_id) FILTER (WHERE confirmed_by = 'operator')
+                   AS confirmed_operator,
+               count(DISTINCT finding_id) FILTER (WHERE confirmed_by = 'ai')
+                   AS confirmed_ai,
                count(DISTINCT finding_id) FILTER (WHERE kev.vulnerability_id IS NOT NULL)
                    AS kev_open
           FROM open_findings
@@ -112,11 +131,15 @@ def project_stats(
             ON kev.vulnerability_id = vid AND kev.source = 'kev' AND NOT kev.withdrawn
          GROUP BY project_id
         """,
-        (ids, list(ASSESSABLE_STATUSES)),
+        (ids, [severity.value for severity in Severity], list(ASSESSABLE_STATUSES)),
     ).fetchall()
     for row in finding_rows:
         doc = stats[str(row["project_id"])]
         doc["findings_open_by_severity"] = {severity: row[severity] for severity in SEVERITIES}
+        doc["confirmed_findings"] = {
+            "operator": row["confirmed_operator"],
+            "ai": row["confirmed_ai"],
+        }
         for name in ("confirmed_cves", "corroborated_cves", "kev_open"):
             doc[name] = row[name]
 

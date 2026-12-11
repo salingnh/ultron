@@ -762,6 +762,139 @@ def test_project_stats_uses_completed_run_evidence(dsn: str, client: TestClient)
     )
 
 
+@requires_postgres
+def test_project_stats_applies_each_project_floor_to_open_findings(
+    dsn: str, client: TestClient
+) -> None:
+    domain = "stats-floor.lab.aegis.test"
+
+    def create_project(tag: str) -> dict[str, Any]:
+        created = client.post(
+            f"{support.API}/projects",
+            json={
+                **support.campaign_body(name=f"Stats floor {tag}", targets={"domains": [domain]}),
+                "start_now": True,
+            },
+            headers={**support.auth(), "Idempotency-Key": f"stats-floor-{tag}"},
+        )
+        assert created.status_code == 201, created.text
+        return dict(created.json())
+
+    unfiltered = create_project("unfiltered")
+    filtered = create_project("filtered")
+    filtered_id = filtered["project_id"]
+    filtered_url = f"{support.API}/projects/{filtered_id}"
+    campaign_id = unfiltered["open_campaign"]["campaign_id"]
+    assert _stats(client, filtered_id).get("confirmed_findings") == {"operator": 0, "ai": 0}
+
+    with psycopg.connect(dsn) as conn:
+        job_id, evidence_id = _seed_job(conn, campaign_id)
+        fixtures = (
+            ("VERIFIED", "HIGH", ()),
+            ("VERIFIED", "LOW", ()),
+            ("CORROBORATED", "MEDIUM", ()),
+            ("CONFIRMED", "HIGH", ("ai", "operator")),
+            ("CONFIRMED", "MEDIUM", ("ai",)),
+            ("CONFIRMED", "UNRATED", ("ai",)),
+            ("FALSE_POSITIVE", "HIGH", ("operator",)),
+        )
+        for number, (status, severity, confirmations) in enumerate(fixtures):
+            cve = KEV_ADDED_CVE if number != 1 else "CVE-2024-12345"
+            finding_id = _seed_finding(
+                conn,
+                f"rule.floor-{number}",
+                campaign_id,
+                job_id,
+                f"dns:{domain}",
+                vulnerability_ids=(cve, cve),
+            )
+            for index, origin in enumerate(confirmations):
+                if index:
+                    conn.execute(
+                        "INSERT INTO aegis.finding_transition"
+                        " (finding_id, seq, from_status, to_status, reason, evidence_id, actor,"
+                        " cause) VALUES (%s, 2, 'CONFIRMED', 'REGRESSED', 'fixture', %s, %s,"
+                        " 'regression_check')",
+                        (finding_id, evidence_id, Jsonb({"kind": "system", "id": "fixture"})),
+                    )
+                conn.execute(
+                    "INSERT INTO aegis.finding_transition"
+                    " (finding_id, seq, from_status, to_status, reason, evidence_id, actor, cause,"
+                    " confirmed_by, evidence_ids)"
+                    " VALUES (%s, %s, %s, 'CONFIRMED', 'fixture', %s, %s, %s, %s, %s::uuid[])",
+                    (
+                        finding_id,
+                        index * 2 + 1,
+                        "REGRESSED" if index else "CANDIDATE",
+                        evidence_id,
+                        Jsonb({"kind": "agent" if origin == "ai" else "operator", "id": "fixture"}),
+                        "assessment" if origin == "ai" else "operator",
+                        origin,
+                        [evidence_id],
+                    ),
+                )
+            if status == "FALSE_POSITIVE":
+                conn.execute(
+                    "INSERT INTO aegis.finding_transition"
+                    " (finding_id, seq, from_status, to_status, reason, actor, cause)"
+                    " VALUES (%s, 2, 'CONFIRMED', 'FALSE_POSITIVE', 'fixture', %s, 'operator')",
+                    (finding_id, Jsonb({"kind": "operator", "id": "fixture"})),
+                )
+            conn.execute(
+                "UPDATE aegis.finding SET status = %s, severity = %s, transition_seq = %s"
+                " WHERE finding_id = %s",
+                (
+                    status,
+                    severity,
+                    max(0, len(confirmations) * 2 - 1) + (status == "FALSE_POSITIVE"),
+                    finding_id,
+                ),
+            )
+
+    sync_kev_added(dsn)
+    all_counts = {
+        "findings_open_by_severity": {
+            "critical": 0,
+            "high": 2,
+            "medium": 2,
+            "low": 1,
+            "info": 0,
+            "unrated": 1,
+        },
+        "confirmed_findings": {"operator": 1, "ai": 2},
+        "confirmed_cves": 2,
+        "corroborated_cves": 1,
+        "kev_open": 5,
+    }
+    high_counts = {
+        "findings_open_by_severity": {
+            "critical": 0,
+            "high": 2,
+            "medium": 0,
+            "low": 0,
+            "info": 0,
+            "unrated": 0,
+        },
+        "confirmed_findings": {"operator": 1, "ai": 0},
+        "confirmed_cves": 1,
+        "corroborated_cves": 0,
+        "kev_open": 2,
+    }
+
+    for floor, expected in (("HIGH", high_counts), ("UNRATED", all_counts), (None, all_counts)):
+        patch = client.patch(
+            filtered_url, headers=support.auth(), json={"severity_min_report": floor}
+        )
+        assert patch.status_code == 200, patch.text
+        detail_stats = _stats(client, filtered_id)
+        listed = client.get(f"{support.API}/projects?limit=50", headers=support.auth())
+        assert listed.status_code == 200, listed.text
+        items = {item["project_id"]: item["stats"] for item in listed.json()["items"]}
+        for key in expected:
+            assert detail_stats[key] == items[filtered_id][key] == expected[key]
+            assert items[unfiltered["project_id"]][key] == all_counts[key]
+
+
 @pytest.mark.benchmark
 @requires_postgres
 def test_project_stats_page_p95(dsn: str, client: TestClient) -> None:
