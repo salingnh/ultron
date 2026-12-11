@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import {
   Activity,
   AlertTriangle,
@@ -19,8 +19,10 @@ import {
 } from 'lucide-react';
 import { apiClient, toUiError } from '../api/client';
 import { createCoalescedRefresh } from '../api/sse';
-import { useCampaignStatusPoll } from '../hooks/useCampaignStatusPoll';
-import type { ActivityEntry, Campaign, UiError } from '../api/types';
+import type { ActivityEntry, ScanJob, UiError } from '../api/types';
+import { useCampaignContext } from '../utils/outlet';
+import { mergeTimeline } from '../utils/timeline';
+import { campaignPath } from '../utils/routes';
 import { formatServedModels } from '../utils/activity';
 import { CopyableId } from '../components/CopyableId';
 import { ErrorDisplay } from '../components/ErrorDisplay';
@@ -49,13 +51,17 @@ function formatTargetRef(ref: { seed_id: string } | { canonical_key: string }): 
 const ACTIVITY_SSE_TYPES = ['job.started.v2', 'job.completed.v2', 'policy.denied.v2'];
 const ACTIVITY_SSE_TYPE_SET = new Set(ACTIVITY_SSE_TYPES);
 
+const JOB_PAGE_LIMIT = 200;
+
+/** The campaign's progress tab: agent activity, policy decisions, blockers and jobs in one timeline. */
 export const ActivityScreen: React.FC = () => {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const urlCampaignId = searchParams.get('campaign_id');
+  const { campaign, reload } = useCampaignContext();
+  const campaignId = campaign.campaign_id;
+  const projectId = campaign.project_id ?? '';
 
-  const [campaignList, setCampaignList] = useState<Campaign[]>([]);
-  const [activeCampaignId, setActiveCampaignId] = useState<string>(urlCampaignId || '');
-
+  const [jobs, setJobs] = useState<ScanJob[]>([]);
+  const [moreJobs, setMoreJobs] = useState(false);
+  const [jobsError, setJobsError] = useState<UiError | null>(null);
   const [items, setItems] = useState<ActivityEntry[]>([]);
   const [nextCursor, setNextCursor] = useState<string | undefined>(undefined);
   const [truncated, setTruncated] = useState(false);
@@ -77,46 +83,27 @@ export const ActivityScreen: React.FC = () => {
     };
   }, []);
 
-  useEffect(() => {
-    apiClient
-      .listCampaigns()
-      .then((res) => {
-        if (!mountedRef.current) return;
-        setCampaignList(res.items);
-        if (!urlCampaignId) {
-          if (res.items.length > 0) {
-            setActiveCampaignId(res.items[0].campaign_id);
-          } else if (apiClient.isMock) {
-            setActiveCampaignId('01934f6a-0000-7000-8000-000000000001');
-          }
-        }
-      })
-      .catch(() => {
-        if (!urlCampaignId && apiClient.isMock && mountedRef.current) {
-          setActiveCampaignId('01934f6a-0000-7000-8000-000000000001');
-        }
-      });
-  }, [urlCampaignId]);
-
-  const effectiveCampaignId =
-    activeCampaignId || urlCampaignId || (apiClient.isMock ? '01934f6a-0000-7000-8000-000000000001' : '');
-
-  const selectedCampaign = useMemo(
-    () => campaignList.find((c) => c.campaign_id === effectiveCampaignId),
-    [campaignList, effectiveCampaignId]
-  );
-
   const loadActivity = useCallback(
     async (showLoading: boolean = true) => {
-      if (!effectiveCampaignId) {
-        setLoading(false);
-        return;
-      }
-      const reqPath = `/campaigns/${encodeURIComponent(effectiveCampaignId)}/activity?limit=50`;
+      const loadJobs = apiClient.listJobs({ campaign_id: campaignId, limit: JOB_PAGE_LIMIT }).then(
+        (page) => {
+          if (!mountedRef.current) return;
+          setJobs(page.items);
+          setMoreJobs(Boolean(page.next_cursor));
+          setJobsError(null);
+        },
+        (err: unknown) => {
+          if (mountedRef.current) setJobsError(toUiError(err, `/jobs?campaign_id=${campaignId}`));
+        },
+      );
+      const reqPath = `/campaigns/${encodeURIComponent(campaignId)}/activity?limit=50`;
       try {
         if (showLoading) setLoading(true);
         setError(null);
-        const res = await apiClient.getCampaignActivity(effectiveCampaignId, { limit: 50 });
+        const [res] = await Promise.all([
+          apiClient.getCampaignActivity(campaignId, { limit: 50 }),
+          loadJobs,
+        ]);
         if (!mountedRef.current) return;
         setItems(res.items);
         setNextCursor(res.next_cursor);
@@ -129,19 +116,21 @@ export const ActivityScreen: React.FC = () => {
         if (showLoading && mountedRef.current) setLoading(false);
       }
     },
-    [effectiveCampaignId]
+    [campaignId]
   );
 
   const loadActivityRef = useRef(loadActivity);
   loadActivityRef.current = loadActivity;
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
 
   const loadMore = async () => {
-    if (!effectiveCampaignId || !nextCursor || loadingMore) return;
-    const reqPath = `/campaigns/${encodeURIComponent(effectiveCampaignId)}/activity?cursor=${encodeURIComponent(nextCursor)}&limit=50`;
+    if (!nextCursor || loadingMore) return;
+    const reqPath = `/campaigns/${encodeURIComponent(campaignId)}/activity?cursor=${encodeURIComponent(nextCursor)}&limit=50`;
     try {
       setLoadingMore(true);
       setError(null);
-      const res = await apiClient.getCampaignActivity(effectiveCampaignId, {
+      const res = await apiClient.getCampaignActivity(campaignId, {
         cursor: nextCursor,
         limit: 50,
       });
@@ -165,27 +154,15 @@ export const ActivityScreen: React.FC = () => {
     loadActivity(true);
   }, [loadActivity]);
 
-  useCampaignStatusPoll(campaignList, () => {
-    apiClient
-      .listCampaigns()
-      .then((res) => setCampaignList(res.items))
-      .catch(() => {});
-  });
-
   // Listen to campaign SSE events to trigger debounced/coalesced refresh of activity timeline
   // (openapi.v2: GET /campaigns/{id}/activity has no dedicated outbox stream, so SSE + polling keeps it fresh)
   useEffect(() => {
-    if (!effectiveCampaignId) return;
-
     const refresher = createCoalescedRefresh(() => {
       void loadActivityRef.current(false);
-      apiClient
-        .listCampaigns()
-        .then((res) => setCampaignList(res.items))
-        .catch(() => {});
+      void reloadRef.current();
     }, 250);
     const sub = apiClient.subscribeCampaignEvents({
-      campaignId: effectiveCampaignId,
+      campaignId: campaignId,
       types: ACTIVITY_SSE_TYPES,
       onEvent: (event) => {
         setLastLiveEvent({
@@ -205,22 +182,21 @@ export const ActivityScreen: React.FC = () => {
       refresher.cancel();
       sub.close();
     };
-  }, [effectiveCampaignId]);
+  }, [campaignId]);
 
-  // Poll every 5s while selected campaign is active (CREATED / RUNNING / WAITING)
+  // Poll every 5s while the campaign is active (CREATED / RUNNING / WAITING)
   useEffect(() => {
-    if (!effectiveCampaignId) return;
     const isActive =
-      selectedCampaign?.status === 'CREATED' ||
-      selectedCampaign?.status === 'RUNNING' ||
-      selectedCampaign?.status === 'WAITING';
+      campaign.status === 'CREATED' ||
+      campaign.status === 'RUNNING' ||
+      campaign.status === 'WAITING';
     if (!isActive) return;
 
     const timer = setInterval(() => {
       loadActivity(false);
     }, 5000);
     return () => clearInterval(timer);
-  }, [effectiveCampaignId, selectedCampaign?.status, loadActivity]);
+  }, [campaign.status, loadActivity]);
 
   const filteredItems = useMemo(() => {
     return items.filter((entry) => {
@@ -239,6 +215,14 @@ export const ActivityScreen: React.FC = () => {
       return true;
     });
   }, [items, kindFilter, decisionFilter]);
+
+  const timeline = useMemo(() => {
+    const showJobs = (kindFilter === 'ALL' || kindFilter === 'job') && decisionFilter === 'ALL';
+    // While older activity is still unloaded, a job older than the oldest loaded entry would sit
+    // next to a gap, so it waits for that page.
+    const since = nextCursor && items.length > 0 ? Math.min(...items.map((item) => Date.parse(item.at))) : null;
+    return mergeTimeline(filteredItems, showJobs ? jobs : [], since);
+  }, [filteredItems, jobs, items, nextCursor, kindFilter, decisionFilter]);
 
   const summary = useMemo(() => {
     let approved = 0;
@@ -274,34 +258,15 @@ export const ActivityScreen: React.FC = () => {
     <div>
       <div className="filter-bar">
         <div>
-          <h1 style={{ fontSize: 'var(--text-xl)', fontWeight: 700, color: 'var(--ink)' }}>
-            Nhật ký Hoạt động Agent (Activity)
-          </h1>
+          <h2 style={{ fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--ink)' }}>
+            Tiến trình lượt chạy
+          </h2>
           <p style={{ fontSize: 'var(--text-sm)', color: 'var(--muted)', marginTop: 2 }}>
-            Dòng thời gian có cấu trúc: phiên agent, lý do dừng, quyết định policy (duyệt/từ chối), job liên kết và ngân sách phiên.
+            Dòng thời gian gộp: phiên agent, quyết định policy, job, trở ngại và ngân sách phiên.
           </p>
         </div>
 
         <div className="filter-group" style={{ flexWrap: 'wrap' }}>
-          {campaignList.length > 0 && (
-            <select
-              className="input-search"
-              style={{ minWidth: 210 }}
-              value={effectiveCampaignId}
-              onChange={(e) => {
-                setActiveCampaignId(e.target.value);
-                setSearchParams({ campaign_id: e.target.value });
-              }}
-              aria-label="Chọn chiến dịch"
-            >
-              {campaignList.map((c) => (
-                <option key={c.campaign_id} value={c.campaign_id}>
-                  {c.name} ({c.status})
-                </option>
-              ))}
-            </select>
-          )}
-
           <div
             style={{
               display: 'flex',
@@ -373,6 +338,7 @@ export const ActivityScreen: React.FC = () => {
             <option value="session">Phiên Agent (Session)</option>
             <option value="budget">Ngân sách phiên (Budget)</option>
             <option value="blocker">Cảnh báo / Chu kỳ rỗi</option>
+            <option value="job">Job ({jobs.length})</option>
           </select>
 
           <select
@@ -412,6 +378,19 @@ export const ActivityScreen: React.FC = () => {
         </div>
       )}
 
+      {jobsError && (
+        <div style={{ marginBottom: 16 }}>
+          <ErrorDisplay error={jobsError} onRetry={() => loadActivity(false)} />
+        </div>
+      )}
+
+      {moreJobs && (
+        <TruncatedBanner
+          truncated
+          customMessage={`Dòng thời gian chỉ gộp ${JOB_PAGE_LIMIT} job đầu tiên API trả về; xem tab Jobs.`}
+        />
+      )}
+
       {truncated && (
         <TruncatedBanner
           truncated={truncated}
@@ -425,24 +404,54 @@ export const ActivityScreen: React.FC = () => {
           <div className="state-title">Đang nạp nhật ký hoạt động agent...</div>
           <div className="state-desc">Đang truy vấn GET /campaigns/{'{id}'}/activity</div>
         </div>
-      ) : !effectiveCampaignId ? (
-        <div className="state-box">
-          <div className="state-title">Chưa chọn chiến dịch</div>
-          <div className="state-desc">Vui lòng chọn một chiến dịch để xem dòng thời gian hoạt động agent.</div>
-        </div>
-      ) : filteredItems.length === 0 ? (
+      ) : timeline.length === 0 ? (
         <div className="state-box">
           <Activity size={32} style={{ color: 'var(--muted)' }} />
           <div className="state-title">Chưa có hoạt động agent phù hợp</div>
           <div className="state-desc">
-            {items.length === 0
-              ? 'Chiến dịch này chưa ghi nhận phiên agent, quyết định policy hay mục ledger nào.'
+            {items.length === 0 && jobs.length === 0
+              ? 'Chiến dịch này chưa ghi nhận phiên agent, quyết định policy, job hay mục ledger nào.'
               : 'Không có mục nào khớp với bộ lọc hiện tại.'}
           </div>
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {filteredItems.map((entry) => {
+          {timeline.map((row) => {
+            if (row.job) {
+              const job = row.job;
+              return (
+                <article
+                  key={`job-${job.job_id}`}
+                  className="card"
+                  style={{ marginBottom: 0, borderLeft: '3px solid var(--accent)' }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span className="status-chip neutral">
+                        <GitBranch size={12} /> Job
+                      </span>
+                      <strong className="mono" style={{ fontSize: 'var(--text-sm)' }}>{job.capability}</strong>
+                      {job.provider && <span className="brand-badge">{job.provider}</span>}
+                      <StatusChip status={job.status} kind="job" />
+                      {job.error && <span className="status-chip danger">Lỗi: {job.error.code}</span>}
+                      {job.status === 'QUEUED' && job.wait_reason && (
+                        <span className="status-chip warning">Chờ: {job.wait_reason.code}</span>
+                      )}
+                      <Link
+                        to={`${campaignPath(projectId, campaignId, 'jobs')}?job_id=${job.job_id}`}
+                        className="btn btn-sm"
+                      >
+                        Chi tiết job
+                      </Link>
+                    </div>
+                    <span className="mono tabular" style={{ fontSize: 'var(--text-xs)', color: 'var(--muted)' }}>
+                      {new Date(row.at).toLocaleString('vi-VN')}
+                    </span>
+                  </div>
+                </article>
+              );
+            }
+            const entry = row.entry;
             const timeText = new Date(entry.at).toLocaleString('vi-VN');
 
             if (entry.kind === 'decision') {
@@ -546,7 +555,7 @@ export const ActivityScreen: React.FC = () => {
                         <span style={{ color: 'var(--muted)' }}>Job liên kết:</span>
                         <CopyableId value={entry.job_id} prefix="Job" />
                         <Link
-                          to={`/jobs?campaign_id=${effectiveCampaignId}&job_id=${entry.job_id}`}
+                          to={`${campaignPath(projectId, campaignId, 'jobs')}?job_id=${entry.job_id}`}
                           className="btn btn-sm"
                           style={{ whiteSpace: 'nowrap' }}
                         >

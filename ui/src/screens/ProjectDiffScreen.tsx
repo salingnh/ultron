@@ -1,14 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { ChevronLeft, GitCompare, AlertTriangle } from 'lucide-react';
+import { GitCompare, AlertTriangle } from 'lucide-react';
 import { apiClient, toUiError } from '../api/client';
 import type { CampaignSummary, ProjectDiff, UiError } from '../api/types';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { SeverityChip, StatusChip } from '../components/StatusChip';
 import { formatIsoDateTime } from '../utils/projectFormat';
+import { projectPath } from '../utils/routes';
 
 export const ProjectDiffScreen: React.FC = () => {
-  const { id } = useParams<{ id: string }>();
+  const { pid: id = '' } = useParams<{ pid: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const [campaigns, setCampaigns] = useState<CampaignSummary[]>([]);
@@ -49,7 +50,6 @@ export const ProjectDiffScreen: React.FC = () => {
   );
 
   useEffect(() => {
-    if (!id) return;
     void loadRunsAndDiff(
       id,
       searchParams.get('campaign_id') ?? undefined,
@@ -69,18 +69,9 @@ export const ProjectDiffScreen: React.FC = () => {
     <div>
       <div className="filter-bar">
         <div>
-          <div style={{ marginBottom: 8 }}>
-            <Link
-              to={id ? `/projects/${id}` : '/projects'}
-              className="btn btn-sm"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
-            >
-              <ChevronLeft size={14} /> Quay lại chi tiết dự án
-            </Link>
-          </div>
-          <h1 style={{ fontSize: 'var(--text-xl)', fontWeight: 700, color: 'var(--ink)' }}>
+          <h2 style={{ fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--ink)' }}>
             So sánh lượt chạy (Project Diff)
-          </h1>
+          </h2>
           <p style={{ fontSize: 'var(--text-sm)', color: 'var(--muted)', marginTop: 2 }}>
             Đối chiếu độ phủ, tài sản, dịch vụ, phiên bản và phát hiện giữa hai lượt chạy của dự án.
           </p>
@@ -262,7 +253,7 @@ export const ProjectDiffScreen: React.FC = () => {
                       >
                         <SeverityChip severity={f.severity} size="sm" />
                         <StatusChip status={f.status} kind="finding" size="sm" />
-                        <Link to={`/findings/${f.finding_id}`} style={{ fontWeight: 600 }}>
+                        <Link to={`${projectPath(id, 'findings')}?finding_id=${f.finding_id}`} style={{ fontWeight: 600 }}>
                           {f.title || f.rule_id}
                         </Link>
                         <span className="mono" style={{ color: 'var(--muted)' }}>

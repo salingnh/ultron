@@ -1289,11 +1289,11 @@ paths:
       tags:
       - graph
       operationId: listAssets
-      x-aegis-status: deferred
-      x-aegis-reason: 'Truy vấn asset/cursor chưa khóa; graph/history theo asset_id đã khóa.'
-      x-aegis-owner: G1.4a
-      summary: Tìm tài sản theo chiến dịch, kind hoặc tiền tố khóa (điểm vào màn hình
-        đồ thị)
+      summary: Tìm tài sản theo dự án, chiến dịch, kind hoặc tiền tố khóa
+      description: Các bộ lọc không bắt buộc. Nếu truyền cả campaign_id và project_id,
+        tài sản phải thuộc chiến dịch đó trong dự án đã chọn. Phân trang theo asset_id tăng dần.
+      security:
+      - operatorToken: []
       parameters:
       - name: campaign_id
         in: query
@@ -1328,6 +1328,10 @@ paths:
                       $ref: '#/components/schemas/Asset'
                   next_cursor:
                     type: string
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
   /assets/{asset_id}/graph:
     parameters:
     - $ref: '#/components/parameters/AssetId'
@@ -1529,6 +1533,8 @@ paths:
       - findings
       operationId: listFindings
       summary: Lọc và xuất findings
+      description: Các bộ lọc không bắt buộc. Lọc theo chiến dịch hoặc dự án dựa trên
+        tài sản của finding. Nếu truyền cả hai, chiến dịch phải thuộc dự án đã chọn.
       security:
       - operatorToken: []
       parameters:
@@ -2091,7 +2097,9 @@ paths:
         sánh. Cột của `asset` là bộ đệm hiện hành; lịch sử nằm ở finding/transition.
 
         `counts` tổng hợp theo trạng thái và mức nghiêm trọng của chính ảnh chụp. Không phân
-        trang: đây là bản xuất, không phải màn hình danh sách. Cần operator token.
+        trang: đây là bản xuất, không phải màn hình danh sách. Lọc theo chiến dịch hoặc dự án
+        dựa trên tài sản của finding. Nếu truyền cả hai, chiến dịch phải thuộc dự án đã chọn.
+        Cần operator token.
 
         '
       security:
@@ -2172,7 +2180,8 @@ paths:
       - reports
       operationId: getDeltaReport
       summary: Báo cáo thay đổi giữa hai thời điểm
-      description: 'So sánh hai ảnh chụp của `/reports/snapshot` (cùng `campaign_id`), nên mọi
+      description: 'So sánh hai ảnh chụp của /reports/snapshot với cùng bộ lọc chiến dịch
+        và dự án, nên mọi
         danh sách là một phép so sánh tập hợp từ dữ liệu đã lưu, không phải một truy vấn khác
         nhau cho từng mục. Mỗi finding nằm trong đúng một danh sách: `findings_fixed` khi trạng
         thái tại `to` là FIXED và tại `from` chưa FIXED; `findings_regressed` khi REGRESSED và

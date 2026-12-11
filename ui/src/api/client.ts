@@ -39,6 +39,7 @@ import type {
   VerificationRequest,
   PlatformLimits,
   ListVerificationsParams,
+  IntelStatus,
 } from './types';
 import {
   recordCampaignEventId,
@@ -522,24 +523,24 @@ export const apiClient = {
     });
   },
 
-  async listAssets(params?: { campaign_id?: string; kind?: string; q?: string; cursor?: string; limit?: number }) {
+  async listAssets(params?: {
+    project_id?: string;
+    campaign_id?: string;
+    kind?: string;
+    q?: string;
+    cursor?: string;
+    limit?: number;
+  }) {
     if (this.isMock) return (await getMockHandlers()).listAssets(params);
     const query = new URLSearchParams();
+    if (params?.project_id) query.set('project_id', params.project_id);
     if (params?.campaign_id) query.set('campaign_id', params.campaign_id);
     if (params?.kind) query.set('kind', params.kind);
     if (params?.q) query.set('q', params.q);
     if (params?.cursor) query.set('cursor', params.cursor);
     if (params?.limit) query.set('limit', String(params.limit));
     const qs = query.toString() ? `?${query.toString()}` : '';
-    try {
-      return await request<{ items: Asset[]; next_cursor?: string }>(`/assets${qs}`);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 404) {
-        // GET /assets is marked deferred in contract (x-aegis-status: deferred)
-        return { items: [] };
-      }
-      throw err;
-    }
+    return request<{ items: Asset[]; next_cursor?: string }>(`/assets${qs}`);
   },
 
   async getAssetHistory(
@@ -613,6 +614,7 @@ export const apiClient = {
     if (this.isMock) return (await getMockHandlers()).listFindings(params);
     const query = new URLSearchParams();
     if (params?.campaign_id) query.set('campaign_id', params.campaign_id);
+    if (params?.project_id) query.set('project_id', params.project_id);
     if (params?.asset_id) query.set('asset_id', params.asset_id);
     if (params?.status && params.status.length > 0) query.set('status', params.status.join(','));
     if (params?.severity && params.severity.length > 0) query.set('severity', params.severity.join(','));
@@ -753,6 +755,11 @@ export const apiClient = {
     }
 
     return null;
+  },
+
+  async getIntelStatus(): Promise<IntelStatus> {
+    if (this.isMock) return (await getMockHandlers()).getIntelStatus();
+    return request<IntelStatus>('/intel/status');
   },
 
   async getPlatformLimits(): Promise<PlatformLimits> {

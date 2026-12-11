@@ -7,25 +7,28 @@ import { TruncatedBanner } from '../components/TruncatedBanner';
 import { ProvenancePanel } from '../components/ProvenancePanel';
 import { VulnerabilityPanel } from '../components/VulnerabilityPanel';
 import { ServiceTable } from '../components/ServiceTable';
-import GraphExplorer from '../screens/GraphExplorer';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { JobLimitsAndCoverage } from '../components/JobLimitsAndCoverage';
 import { TokenConfigModal } from '../components/TokenConfigModal';
-import { Layout } from '../components/Layout';
 import { App } from '../App';
-import { CampaignListScreen } from '../screens/CampaignListScreen';
 import { ProjectCreateScreen } from '../screens/ProjectCreateScreen';
-import { CampaignDetailScreen } from '../screens/CampaignDetailScreen';
-import { ActivityScreen } from '../screens/ActivityScreen';
-import { JobTableFlowScreen } from '../screens/JobTableFlowScreen';
 import { buildExecutionFlowModel } from '../utils/executionFlow';
-import { FindingsScreen } from '../screens/FindingsScreen';
 import { FindingDetailPanel } from '../components/FindingDetailPanel';
 import { ApiError, apiClient, getOperatorToken, setOperatorToken } from '../api/client';
 import type { SSEOptions } from '../api/sse';
 import type { ActivityEntry, Campaign, ScanJob } from '../api/types';
 import { resetMockData } from '../mock/handlers';
 import { formatResultSummaryLine, getResultSummaryBadges } from '../utils/resultSummary';
+
+const hexId = (suffix: string) => `01934f6a-0000-7000-8000-00000000${suffix}`;
+const projectUrl = (n: 1 | 2 | 3, tab: string) => `/projects/${hexId(`100${n}`)}/${tab}`;
+const runUrl = (n: 1 | 2 | 3, tab: string) => projectUrl(n, `campaigns/${hexId(`000${n}`)}/${tab}`);
+const renderApp = (path: string) =>
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <App />
+    </MemoryRouter>
+  );
 
 describe('Ultron UI Reusable Components', () => {
   beforeEach(() => {
@@ -156,19 +159,14 @@ describe('Ultron UI Reusable Components', () => {
   it('renders "Chưa có dữ liệu ngân sách" when campaign has no budget data', async () => {
     vi.spyOn(apiClient, 'getCampaign').mockResolvedValueOnce({
       campaign_id: 'campaign-no-budget',
+      project_id: 'project-no-budget',
       name: 'Chiến dịch không có ngân sách',
       status: 'RUNNING',
       policy_version: 'roe-1',
       created_at: '2026-11-20T08:00:00Z',
     } as unknown as import('../api/types').Campaign);
 
-    render(
-      <MemoryRouter initialEntries={['/campaigns/campaign-no-budget']}>
-        <Routes>
-          <Route path="/campaigns/:id" element={<CampaignDetailScreen />} />
-        </Routes>
-      </MemoryRouter>
-    );
+    renderApp('/projects/project-no-budget/campaigns/campaign-no-budget/policy');
 
     expect(await screen.findByText('Chưa có dữ liệu ngân sách')).toBeInTheDocument();
   });
@@ -270,11 +268,7 @@ describe('Ultron UI Reusable Components', () => {
     const history = vi.spyOn(apiClient, 'getAssetHistory');
     const candidates = vi.spyOn(apiClient, 'listAssetVulnerabilities');
     try {
-      render(
-        <MemoryRouter initialEntries={['/graph?view=services&campaign_id=01934f6a-0000-7000-8000-000000000001']}>
-          <GraphExplorer />
-        </MemoryRouter>
-      );
+      renderApp(`${projectUrl(1, 'assets')}?view=services`);
       expect(await screen.findByRole('table', { name: 'Bảng dịch vụ' })).toBeInTheDocument();
       expect(screen.getByText('http_server')).toBeInTheDocument();
       expect(screen.getByText('2.4.49')).toBeInTheDocument();
@@ -296,15 +290,7 @@ describe('Ultron UI Reusable Components', () => {
 
   it('shows first-run token help banner when operator token is not set', () => {
     setOperatorToken('');
-    render(
-      <MemoryRouter initialEntries={['/campaigns']}>
-        <Routes>
-          <Route path="/" element={<Layout />}>
-            <Route path="campaigns" element={<CampaignListScreen />} />
-          </Route>
-        </Routes>
-      </MemoryRouter>
-    );
+    renderApp('/projects');
 
     expect(screen.getByRole('region', { name: 'Hướng dẫn cấu hình Operator Token lần đầu' })).toBeInTheDocument();
     expect(screen.getByText(/\.local\/operator-token/)).toBeInTheDocument();
@@ -312,27 +298,6 @@ describe('Ultron UI Reusable Components', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Cấu hình Operator Token/ }));
     expect(screen.getByText('Cấu hình Operator Bearer Token')).toBeInTheDocument();
-  });
-
-  it('offers no campaign creation: no button on the list, and /campaigns/new is an unknown campaign', async () => {
-    resetMockData();
-    const list = render(
-      <MemoryRouter initialEntries={['/campaigns']}>
-        <App />
-      </MemoryRouter>
-    );
-    expect(await screen.findByRole('table', { name: 'Bảng danh sách chiến dịch' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /Tạo chiến dịch/ })).not.toBeInTheDocument();
-    list.unmount();
-
-    render(
-      <MemoryRouter initialEntries={['/campaigns/new']}>
-        <App />
-      </MemoryRouter>
-    );
-    expect(await screen.findByRole('link', { name: /Quay lại danh sách/ })).toBeInTheDocument();
-    expect(screen.getByText(/không tồn tại \(404\)/)).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: /Tạo/ })).not.toBeInTheDocument();
   });
 
   it('uses project wording throughout the project create form', async () => {
@@ -357,7 +322,7 @@ describe('Ultron UI Reusable Components', () => {
       <MemoryRouter initialEntries={['/projects/new']}>
         <Routes>
           <Route path="/projects/new" element={<ProjectCreateScreen />} />
-          <Route path="/projects/:id" element={<div>Created Detail Screen</div>} />
+          <Route path="/projects/:id/overview" element={<div>Created Detail Screen</div>} />
         </Routes>
       </MemoryRouter>
     );
@@ -426,13 +391,7 @@ describe('Ultron UI Reusable Components', () => {
 
   it('allows adopting a new RoE policy snapshot on active campaign in CampaignDetailScreen', async () => {
     resetMockData();
-    render(
-      <MemoryRouter initialEntries={['/campaigns/01934f6a-0000-7000-8000-000000000001']}>
-        <Routes>
-          <Route path="/campaigns/:id" element={<CampaignDetailScreen />} />
-        </Routes>
-      </MemoryRouter>
-    );
+    renderApp(runUrl(1, 'policy'));
 
     const editBtn = await screen.findByRole('button', { name: /Tạo bản chụp RoE mới/ });
     fireEvent.click(editBtn);
@@ -450,13 +409,7 @@ describe('Ultron UI Reusable Components', () => {
 
   it('disables policy adoption on terminal COMPLETED campaign in CampaignDetailScreen', async () => {
     resetMockData();
-    render(
-      <MemoryRouter initialEntries={['/campaigns/01934f6a-0000-7000-8000-000000000003']}>
-        <Routes>
-          <Route path="/campaigns/:id" element={<CampaignDetailScreen />} />
-        </Routes>
-      </MemoryRouter>
-    );
+    renderApp(runUrl(3, 'policy'));
 
     expect(
       await screen.findByText(/Chiến dịch đã kết thúc \(COMPLETED\) — API chỉ cho phép tạo bản chụp RoE mới/)
@@ -471,11 +424,7 @@ describe('Ultron UI Reusable Components', () => {
       }, 'graph read failed', '/graph')
     );
     try {
-      render(
-        <MemoryRouter initialEntries={['/graph?campaign_id=01934f6a-0000-7000-8000-000000000001']}>
-          <GraphExplorer />
-        </MemoryRouter>
-      );
+      renderApp(projectUrl(1, 'assets'));
       expect(await screen.findByText('HTTP 500')).toBeInTheDocument();
       expect(screen.getByText(/Đường dẫn \(path\): \/graph/)).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Bảng Dịch vụ' }));
@@ -563,22 +512,18 @@ describe('Ultron UI Reusable Components', () => {
 
   it('renders ActivityScreen with decisions, reasons, linked jobs, sessions, budget, and filters', async () => {
     resetMockData();
-    render(
-      <MemoryRouter initialEntries={['/activity?campaign_id=01934f6a-0000-7000-8000-000000000001']}>
-        <Routes>
-          <Route path="/activity" element={<ActivityScreen />} />
-        </Routes>
-      </MemoryRouter>
-    );
+    renderApp(runUrl(1, 'progress'));
 
-    expect(await screen.findByText('Nhật ký Hoạt động Agent (Activity)')).toBeInTheDocument();
-    expect(await screen.findByText('network.discover_services')).toBeInTheDocument();
+    expect(await screen.findByText('Tiến trình lượt chạy')).toBeInTheDocument();
+    expect((await screen.findAllByText('network.discover_services')).length).toBeGreaterThan(0);
+    // Jobs are merged into the same timeline, each linking to the jobs tab
+    expect(screen.getAllByRole('link', { name: /Chi tiết job/ }).length).toBeGreaterThan(0);
     expect(screen.getByText(/Lý do từ chối: OUT_OF_SCOPE/)).toBeInTheDocument();
     expect(screen.getByText(/Luật: target_denied/)).toBeInTheDocument();
-    expect(screen.getByText('dns.resolve')).toBeInTheDocument();
+    expect(screen.getAllByText('dns.resolve').length).toBeGreaterThan(0);
     expect(screen.getByRole('link', { name: /Xem Job/ })).toHaveAttribute(
       'href',
-      '/jobs?campaign_id=01934f6a-0000-7000-8000-000000000001&job_id=01934f6a-0000-7000-8000-00000000d002'
+      `${runUrl(1, 'jobs')}?job_id=01934f6a-0000-7000-8000-00000000d002`
     );
     expect(screen.getByText(/Bị chặn \(Blocker\): DEPENDENCY_MISSING/)).toBeInTheDocument();
     expect(screen.getByText(/4,250 tokens/)).toBeInTheDocument();
@@ -589,35 +534,13 @@ describe('Ultron UI Reusable Components', () => {
     });
     expect(screen.getByText('network.discover_services')).toBeInTheDocument();
     expect(screen.queryByText('dns.resolve')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Chi tiết job/ })).not.toBeInTheDocument();
   });
 
-  it('renders contract budget {limits,used,remaining} and counters {jobs_by_status,assets_by_kind} on list and detail (F2)', async () => {
+  it('renders contract budget {limits,used,remaining} and counters {jobs_by_status,assets_by_kind} on the policy tab (F2)', async () => {
     resetMockData();
-    const { unmount } = render(
-      <MemoryRouter initialEntries={['/campaigns']}>
-        <Routes>
-          <Route path="/campaigns" element={<CampaignListScreen />} />
-        </Routes>
-      </MemoryRouter>
-    );
-
-    expect(await screen.findByText('Chiến dịch Recon Hạ tầng Vận hành Q4')).toBeInTheDocument();
-    expect(screen.getByText(/Còn 36\.5h \/ 48h/)).toBeInTheDocument();
-    expect(screen.getByText(/\$7\.50 \/ \$150\.00/)).toBeInTheDocument();
-    expect(screen.getByText(/12\/50 jobs · 3\/20 phiên/)).toBeInTheDocument();
-    expect(screen.getAllByTitle('Tổng số job')[0]).toHaveTextContent(/12\s+jobs/);
-    expect(screen.getByText(/28\s+tài sản/)).toBeInTheDocument();
-    expect(screen.getByText(/domain: 12 · IP: 8 · service: 6 · app: 2/)).toBeInTheDocument();
-    unmount();
-
     // Detail screen with partial/uncapped budget (01934f6a-...-0002 only caps max_duration_hours)
-    render(
-      <MemoryRouter initialEntries={['/campaigns/01934f6a-0000-7000-8000-000000000002']}>
-        <Routes>
-          <Route path="/campaigns/:id" element={<CampaignDetailScreen />} />
-        </Routes>
-      </MemoryRouter>
-    );
+    renderApp(runUrl(2, 'policy'));
 
     expect(await screen.findByText('Ngân sách & Bộ đếm Tác chiến')).toBeInTheDocument();
     expect(screen.getByText('Ngân sách thực thi (Đã dùng / Giới hạn & Còn lại)')).toBeInTheDocument();
@@ -670,12 +593,8 @@ describe('Ultron UI Reusable Components', () => {
     };
     const detailSpy = vi.spyOn(apiClient, 'getCampaign').mockResolvedValueOnce(completedCampaign);
 
-    render(
-      <MemoryRouter initialEntries={['/campaigns/01934f6a-0000-7000-8000-000000000088']}>
-        <Routes>
-          <Route path="/campaigns/:id" element={<CampaignDetailScreen />} />
-        </Routes>
-      </MemoryRouter>
+    renderApp(
+      '/projects/01934f6a-0000-7000-8000-000000001088/campaigns/01934f6a-0000-7000-8000-000000000088/policy'
     );
 
     expect(await screen.findByText('Ngân sách thực thi (Đã dùng / Giới hạn)')).toBeInTheDocument();
@@ -718,30 +637,10 @@ describe('Ultron UI Reusable Components', () => {
         },
       },
     };
-    const listSpy = vi.spyOn(apiClient, 'listCampaigns').mockResolvedValueOnce({
-      items: [partialCampaign],
-      next_cursor: undefined,
-    });
     const detailSpy = vi.spyOn(apiClient, 'getCampaign').mockResolvedValueOnce(partialCampaign);
 
-    const { unmount } = render(
-      <MemoryRouter initialEntries={['/campaigns']}>
-        <Routes>
-          <Route path="/campaigns" element={<CampaignListScreen />} />
-        </Routes>
-      </MemoryRouter>
-    );
-
-    expect(await screen.findByText('Chiến dịch thiếu trường ngân sách')).toBeInTheDocument();
-    expect(screen.getByText('Chưa có bộ đếm')).toBeInTheDocument();
-    unmount();
-
-    render(
-      <MemoryRouter initialEntries={['/campaigns/01934f6a-0000-7000-8000-000000000099']}>
-        <Routes>
-          <Route path="/campaigns/:id" element={<CampaignDetailScreen />} />
-        </Routes>
-      </MemoryRouter>
+    renderApp(
+      '/projects/01934f6a-0000-7000-8000-000000001099/campaigns/01934f6a-0000-7000-8000-000000000099/policy'
     );
 
     expect(await screen.findByText('Chiến dịch thiếu trường ngân sách')).toBeInTheDocument();
@@ -749,7 +648,6 @@ describe('Ultron UI Reusable Components', () => {
     expect(screen.getByText('Còn lại: —')).toBeInTheDocument();
     expect(screen.queryByText('$0.00')).not.toBeInTheDocument();
 
-    listSpy.mockRestore();
     detailSpy.mockRestore();
   });
 
@@ -798,7 +696,7 @@ describe('Ultron UI Reusable Components', () => {
         <MemoryRouter initialEntries={['/projects/new']}>
           <Routes>
             <Route path="/projects/new" element={<ProjectCreateScreen />} />
-            <Route path="/projects/:id" element={<div>Created Detail Screen</div>} />
+            <Route path="/projects/:id/overview" element={<div>Created Detail Screen</div>} />
           </Routes>
         </MemoryRouter>
       );
@@ -840,7 +738,6 @@ describe('Ultron UI Reusable Components', () => {
     resetMockData();
     vi.useFakeTimers();
 
-    const campaignId = '01934f6a-0000-7000-8000-000000000003';
     const getCampaignSpy = vi.spyOn(apiClient, 'getCampaign');
     const getActivitySpy = vi.spyOn(apiClient, 'getCampaignActivity');
     const listJobsSpy = vi.spyOn(apiClient, 'listJobs');
@@ -868,14 +765,8 @@ describe('Ultron UI Reusable Components', () => {
     };
 
     try {
-      // 1. CampaignDetailScreen
-      const detailView = render(
-        <MemoryRouter initialEntries={[`/campaigns/${campaignId}`]}>
-          <Routes>
-            <Route path="/campaigns/:id" element={<CampaignDetailScreen />} />
-          </Routes>
-        </MemoryRouter>
-      );
+      // 1. Campaign layout (policy tab)
+      const detailView = renderApp(runUrl(3, 'policy'));
       await vi.advanceTimersByTimeAsync(50);
       expect(getCampaignSpy).toHaveBeenCalledTimes(1);
       emitBurst(355);
@@ -884,13 +775,7 @@ describe('Ultron UI Reusable Components', () => {
       detailView.unmount();
 
       // 2. ActivityScreen
-      const activityView = render(
-        <MemoryRouter initialEntries={[`/activity?campaign_id=${campaignId}`]}>
-          <Routes>
-            <Route path="/activity" element={<ActivityScreen />} />
-          </Routes>
-        </MemoryRouter>
-      );
+      const activityView = renderApp(runUrl(3, 'progress'));
       await vi.advanceTimersByTimeAsync(50);
       expect(getActivitySpy).toHaveBeenCalledTimes(1);
       emitBurst(355);
@@ -899,13 +784,8 @@ describe('Ultron UI Reusable Components', () => {
       activityView.unmount();
 
       // 3. JobTableFlowScreen (also verify irrelevant observation events trigger 0 extra GETs and filter change does not reopen SSE)
-      const jobsView = render(
-        <MemoryRouter initialEntries={[`/jobs?campaign_id=${campaignId}`]}>
-          <Routes>
-            <Route path="/jobs" element={<JobTableFlowScreen />} />
-          </Routes>
-        </MemoryRouter>
-      );
+      listJobsSpy.mockClear(); // the progress tab lists jobs too
+      const jobsView = renderApp(runUrl(3, 'jobs'));
       await vi.advanceTimersByTimeAsync(50);
       const subCallsBeforeFilter = subSpy.mock.calls.length;
       expect(listJobsSpy).toHaveBeenCalledTimes(1);
@@ -959,16 +839,7 @@ describe('Ultron UI Reusable Components', () => {
     }
 
     try {
-      render(
-        <MemoryRouter initialEntries={['/jobs?campaign_id=01934f6a-0000-7000-8000-000000000001']}>
-          <Routes>
-            <Route path="/jobs" element={<JobTableFlowScreen />} />
-          </Routes>
-        </MemoryRouter>
-      );
-
-      const flowBtn = await screen.findByRole('button', { name: /Đồ thị Luồng \(React Flow\)/ });
-      fireEvent.click(flowBtn);
+      renderApp(runUrl(1, 'flow'));
 
       const minimap = await screen.findByTestId('rf__minimap');
       expect(minimap).toBeInTheDocument();
@@ -1273,13 +1144,7 @@ describe('Ultron UI Reusable Components', () => {
 
   it('renders FindingsScreen with filters, finding detail, UNRATED fallback, SHA-256 download, and no-longer-seen timeline', async () => {
     resetMockData();
-    render(
-      <MemoryRouter initialEntries={['/findings']}>
-        <Routes>
-          <Route path="/findings" element={<FindingsScreen />} />
-        </Routes>
-      </MemoryRouter>
-    );
+    renderApp('/triage');
 
     expect(await screen.findByText('Apache HTTP Server 2.4.49 Path Traversal (CVE-2021-41773)')).toBeInTheDocument();
 
@@ -1505,81 +1370,6 @@ describe('Ultron UI Reusable Components', () => {
     fireEvent.click(screen.getByDisplayValue('config.http.version-header'));
     fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu xác minh' }));
     expect(await screen.findByText(/POLICY_DENIED/)).toBeInTheDocument();
-  });
-
-  it('FindingsScreen refreshes campaign dropdown status when SSE event or status poll runs', async () => {
-    resetMockData();
-    vi.useFakeTimers();
-    let currentStatus: Campaign['status'] = 'CREATED';
-    const campaignId = '01934f6a-0000-7000-8000-000000000001';
-    const listSpy = vi.spyOn(apiClient, 'listCampaigns').mockImplementation(async () => ({
-      items: [
-        {
-          campaign_id: campaignId,
-          name: 'Demo Campaign',
-          status: currentStatus,
-          policy_version: 'v1',
-          scope_id: '01934f6a-0000-7000-8000-000000000000',
-          created_at: '2026-01-01T00:00:00Z',
-          updated_at: '2026-01-01T00:00:00Z',
-        } as unknown as Campaign,
-      ],
-      next_cursor: undefined,
-    }));
-    const listFindingsSpy = vi
-      .spyOn(apiClient, 'listFindings')
-      .mockResolvedValue({ items: [], next_cursor: undefined });
-
-    const capturedSubs: SSEOptions[] = [];
-    const subSpy = vi
-      .spyOn(apiClient, 'subscribeCampaignEvents')
-      .mockImplementation((opts: SSEOptions) => {
-        capturedSubs.push(opts);
-        opts.onStatusChange?.('connected');
-        return { close: vi.fn(), getLastEventId: () => '1' };
-      });
-
-    try {
-      render(
-        <MemoryRouter initialEntries={[`/findings?campaign_id=${campaignId}`]}>
-          <Routes>
-            <Route path="/findings" element={<FindingsScreen />} />
-          </Routes>
-        </MemoryRouter>
-      );
-
-      await vi.advanceTimersByTimeAsync(50);
-      expect(screen.getByRole('option', { name: 'Demo Campaign (CREATED)' })).toBeInTheDocument();
-
-      currentStatus = 'RUNNING';
-      capturedSubs[capturedSubs.length - 1]?.onEvent({
-        id: '2',
-        type: 'job.completed.v2',
-        data: { event_id: 'ev-status-1', type: 'job.completed.v2', payload: { status: 'SUCCEEDED' } },
-        raw: '{}',
-        timestamp: Date.now(),
-      });
-
-      await vi.advanceTimersByTimeAsync(400);
-      expect(screen.getByRole('option', { name: 'Demo Campaign (RUNNING)' })).toBeInTheDocument();
-
-      // When tab is hidden, 3s status poll must pause (no extra listCampaigns calls)
-      const callsBeforeHidden = listSpy.mock.calls.length;
-      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
-      document.dispatchEvent(new Event('visibilitychange'));
-      await vi.advanceTimersByTimeAsync(6500);
-      expect(listSpy).toHaveBeenCalledTimes(callsBeforeHidden);
-
-      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
-      document.dispatchEvent(new Event('visibilitychange'));
-      expect(listSpy.mock.calls.length).toBeGreaterThan(callsBeforeHidden);
-    } finally {
-      Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
-      listSpy.mockRestore();
-      listFindingsSpy.mockRestore();
-      subSpy.mockRestore();
-      vi.useRealTimers();
-    }
   });
 
   it('VerificationSection disables request button up front on CAMPAIGN_NOT_ACTIVE with Vietnamese explanation', async () => {
@@ -1931,22 +1721,16 @@ describe('Ultron UI Reusable Components', () => {
         disconnect() {}
       };
     }
-    const listCampSpy = vi.spyOn(apiClient, 'listCampaigns').mockResolvedValue({ items: [campaign] });
+    const getCampSpy = vi.spyOn(apiClient, 'getCampaign').mockResolvedValue(campaign);
     const listJobsSpy = vi.spyOn(apiClient, 'listJobs').mockResolvedValue({ items: [jobWithSummary] });
     const flowSpy = vi.spyOn(apiClient, 'getCampaignFlow').mockResolvedValue({ revision: 1, nodes: [], edges: [] });
     const actSpy = vi.spyOn(apiClient, 'getCampaignActivity').mockResolvedValue({ items: [], truncated: false });
     const findSpy = vi.spyOn(apiClient, 'listFindings').mockResolvedValue({ items: [] });
 
     try {
-      render(
-        <MemoryRouter initialEntries={[`/jobs?campaign=${campaign.campaign_id}`]}>
-          <Routes>
-            <Route path="/jobs" element={<JobTableFlowScreen />} />
-          </Routes>
-        </MemoryRouter>
-      );
+      const base = `/projects/${campaign.project_id}/campaigns/${campaign.campaign_id}`;
+      const tableView = renderApp(`${base}/jobs`);
 
-      fireEvent.click(await screen.findByRole('button', { name: /Danh sách Bảng/i }));
       expect(await screen.findByText('3 dịch vụ mở · 2 công nghệ · 1 chứng chỉ TLS')).toBeInTheDocument();
       expect(screen.getByText('Phủ sóng chưa đầy đủ (2)')).toBeInTheDocument();
       expect(screen.getByText('4 mục bị cách ly')).toBeInTheDocument();
@@ -1956,12 +1740,13 @@ describe('Ultron UI Reusable Components', () => {
       expect(jobsTable.querySelector('td[data-label="Trạng thái"]')).not.toBeNull();
       expect(jobsTable.querySelector('td[data-label="Job & Công cụ"]')).not.toBeNull();
 
-      fireEvent.click(screen.getByRole('button', { name: /Đồ thị Luồng/i }));
+      tableView.unmount();
+      renderApp(`${base}/flow`);
       expect(await screen.findByText('3 dịch vụ mở · 2 công nghệ · 1 chứng chỉ TLS')).toBeInTheDocument();
       expect(screen.getByText('Phủ sóng chưa đầy đủ')).toBeInTheDocument();
       expect(screen.getByText('4 mục bị cách ly')).toBeInTheDocument();
     } finally {
-      listCampSpy.mockRestore();
+      getCampSpy.mockRestore();
       listJobsSpy.mockRestore();
       flowSpy.mockRestore();
       actSpy.mockRestore();
@@ -2098,8 +1883,8 @@ describe('Ultron UI Reusable Components', () => {
     expect(screen.getByText('wildcard_dns')).toBeInTheDocument();
   });
 
-  it('renders campaign.status_limit on CampaignDetailScreen and blocker numbers on ActivityScreen', async () => {
-    const campSpy = vi.spyOn(apiClient, 'getCampaign').mockResolvedValueOnce({
+  it('renders campaign.status_limit on the run header and blocker numbers on the progress tab', async () => {
+    const campSpy = vi.spyOn(apiClient, 'getCampaign').mockResolvedValue({
       campaign_id: '01934f6a-0000-7000-8000-00000000c802',
       project_id: '01934f6a-0000-7000-8000-000000001802',
       project_target_version: 1,
@@ -2121,23 +1906,19 @@ describe('Ultron UI Reusable Components', () => {
     });
     const jobsSpy = vi.spyOn(apiClient, 'listJobs').mockResolvedValueOnce({ items: [] });
 
-    render(
-      <MemoryRouter initialEntries={['/campaigns/01934f6a-0000-7000-8000-00000000c802']}>
-        <Routes>
-          <Route path="/campaigns/:id" element={<CampaignDetailScreen />} />
-        </Routes>
-      </MemoryRouter>
+    const limitView = renderApp(
+      '/projects/01934f6a-0000-7000-8000-000000001802/campaigns/01934f6a-0000-7000-8000-00000000c802/progress'
     );
 
     expect(await screen.findByText('CAMPAIGN_ADDRESS_BUDGET')).toBeInTheDocument();
     expect(screen.getByText('65/64')).toBeInTheDocument();
     expect(screen.getByText('2/16')).toBeInTheDocument();
 
+    limitView.unmount();
     campSpy.mockRestore();
     jobsSpy.mockRestore();
 
-    const listCampSpy = vi.spyOn(apiClient, 'listCampaigns').mockResolvedValueOnce({
-      items: [
+    const blockerCampSpy = vi.spyOn(apiClient, 'getCampaign').mockResolvedValue(
         {
           campaign_id: '01934f6a-0000-7000-8000-00000000c803',
           project_id: '01934f6a-0000-7000-8000-000000001803',
@@ -2149,9 +1930,8 @@ describe('Ultron UI Reusable Components', () => {
           policy_version: 'roe-1',
           scope_id: '01934f6a-0000-7000-8000-00000000a803',
           created_at: '2026-12-02T00:00:00Z',
-        },
-      ],
-    });
+        }
+    );
     const actSpy = vi.spyOn(apiClient, 'getCampaignActivity').mockResolvedValueOnce({
       items: [
         {
@@ -2180,19 +1960,15 @@ describe('Ultron UI Reusable Components', () => {
       truncated: false,
     });
 
-    render(
-      <MemoryRouter initialEntries={['/campaigns/01934f6a-0000-7000-8000-00000000c803/activity']}>
-        <Routes>
-          <Route path="/campaigns/:id/activity" element={<ActivityScreen />} />
-        </Routes>
-      </MemoryRouter>
+    renderApp(
+      '/projects/01934f6a-0000-7000-8000-000000001803/campaigns/01934f6a-0000-7000-8000-00000000c803/progress'
     );
 
     expect(await screen.findByText(/Cắt ngữ cảnh \(CONTEXT_TRUNCATED\)/)).toBeInTheDocument();
     expect(screen.getByText(/Đạt giới hạn bước phiên \(STEP_LIMIT_REACHED\)/)).toBeInTheDocument();
     expect(screen.getByText('30/30')).toBeInTheDocument();
 
-    listCampSpy.mockRestore();
+    blockerCampSpy.mockRestore();
     actSpy.mockRestore();
   });
 

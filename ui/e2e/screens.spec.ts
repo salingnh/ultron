@@ -66,285 +66,191 @@ async function assertNoHorizontalOverflow(page: Page) {
   expect(metrics.lastActionRight).toBeLessThanOrEqual(metrics.innerWidth + 1);
 }
 
-for (const theme of ['light', 'dark'] as const) {
-  test.describe(`Ultron Operations UI - 1440px (${theme})`, () => {
-    test.use({ viewport: { width: 1440, height: 900 } });
+const isRealMode = process.env.VITE_USE_MOCK === 'false';
 
-    test(`Capture all screens and verify FE defects (${theme})`, async ({ page }) => {
-      const isRealMode = process.env.VITE_USE_MOCK === 'false';
-      const token = resolveTestToken();
+const serverErrors: string[] = [];
 
-      // Set theme and token in localStorage before navigating
-      await page.addInitScript(({ t, tok }) => {
-        window.localStorage.setItem('ultron-theme', t);
-        if (tok) {
-          window.localStorage.setItem('ultron-operator-token', tok);
-        }
-        document.documentElement?.setAttribute('data-theme', t);
-      }, { t: theme, tok: token });
-
-      // 1. Campaign List Screen + F3 single-line "Chi tiết" + F6 Token modal Escape & focus
-      await page.goto('/campaigns');
-      if (token) {
-        await page.evaluate((tok) => {
-          window.localStorage.setItem('ultron-operator-token', tok);
-          window.dispatchEvent(new CustomEvent('ultron-token-changed', { detail: { token: tok } }));
-        }, token);
-      }
-      await expect(page.getByText('Quản lý Chiến dịch (Campaigns)')).toBeVisible();
-      await expect(
-        page.getByRole('table', { name: 'Bảng danh sách chiến dịch' }).or(page.getByText('Chưa có chiến dịch nào'))
-      ).toBeVisible();
-      if (isRealMode) {
-        await expect(page.getByText('REAL API')).toBeVisible();
-        await expect(page.getByText('Token: Đã cấu hình')).toBeVisible();
-      }
-      await assertNoHorizontalOverflow(page);
-
-      // F3: verify "Chi tiết" button does not wrap onto 2 lines
-      const firstDetailBtn = page.locator('table a[href^="/campaigns/"]').first();
-      if ((await firstDetailBtn.count()) > 0) {
-        const box = await firstDetailBtn.boundingBox();
-        expect(box?.height ?? 0).toBeLessThan(36);
-      }
-
-      // F2: verify contract budget & counters render on list
-      if ((await firstDetailBtn.count()) > 0) {
-        await expect(page.locator('table[aria-label="Bảng danh sách chiến dịch"]')).toContainText('tài sản');
-        await expect(page.getByText('Chưa có dữ liệu ngân sách')).toBeHidden();
-        await expect(page.getByText('Chưa có bộ đếm')).toBeHidden();
-      }
-
-      // F6: verify TokenConfigModal focuses input and closes on Escape
-      await page.getByRole('button', { name: 'Cấu hình Operator Bearer Token' }).click();
-      const tokenInput = page.getByLabel('Nhập Operator Token');
-      await expect(tokenInput).toBeVisible();
-      await expect(tokenInput).toBeFocused();
-      await page.keyboard.press('Escape');
-      await expect(tokenInput).toBeHidden();
-
-      await captureScreen(page, `01-campaign-list-${theme}.png`);
-
-      // Resolve campaign ID: prefer explicit env var or G1.6c/vulnlab campaign in real mode
-      let campaignId = process.env.AEGIS_SCREENSHOT_CAMPAIGN_ID || '01934f6a-0000-7000-8000-000000000001';
-      if (!process.env.AEGIS_SCREENSHOT_CAMPAIGN_ID) {
-        const preferredLink = page
-          .locator('table tr', { hasText: /G1\.6c|vulnlab-lab-httpd/ })
-          .locator('a[href^="/campaigns/"]')
-          .first();
-        const detailLink = page.locator('table a[href^="/campaigns/"]').first();
-        try {
-          await detailLink.waitFor({ state: 'visible', timeout: 6000 });
-          const targetLink = (await preferredLink.count()) > 0 ? preferredLink : detailLink;
-          const href = await targetLink.getAttribute('href');
-          if (href) {
-            campaignId = href.replace('/campaigns/', '');
-          }
-        } catch {
-          // fallback to default id if not rendered in time
-        }
-      }
-
-      // 2. Campaign Detail Screen
-      await page.goto(`/campaigns/${campaignId}`);
-      await expect(page.getByText('Mục tiêu đầu vào (Target Seeds)')).toBeVisible();
-      await expect(page.getByText('Chính sách Thực thi RoE (Policy)')).toBeVisible();
-      await expect(page.getByText('Ngân sách thực thi (Đã dùng / Giới hạn & Còn lại)')).toBeVisible();
-      await expect(page.getByText('Bộ đếm Job & Tài sản')).toBeVisible();
-      await assertNoHorizontalOverflow(page);
-      await captureScreen(page, `02-campaign-detail-${theme}.png`);
-
-      // 3. Job Table View Screen (showing status, priority, and wait/block reasons)
-      await page.goto(`/jobs?campaign_id=${campaignId}`);
-      await expect(page.getByText('Kế hoạch & Luồng thực thi Job')).toBeVisible();
-      await expect(page.getByRole('table', { name: 'Bảng chi tiết Job' })).toBeVisible();
-      await assertNoHorizontalOverflow(page);
-      await captureScreen(page, `03-job-table-${theme}.png`);
-
-      // 4. Job React Flow View Screen + F7 fitView no horizontal overflow
-      await page.getByRole('button', { name: 'Đồ thị Luồng (React Flow)' }).click();
-      await expect(page.locator('.react-flow__renderer')).toBeVisible();
-      await expect(page.locator('.react-flow__node').first()).toBeVisible();
-      const rfOverflow = await page.locator('.react-flow').evaluate((el) => ({
-        scrollWidth: el.scrollWidth,
-        clientWidth: el.clientWidth,
-      }));
-      expect(rfOverflow.scrollWidth).toBeLessThanOrEqual(rfOverflow.clientWidth + 2);
-      await assertNoHorizontalOverflow(page);
-      await captureScreen(page, `04-job-flow-reactflow-${theme}.png`);
-
-      // 4b. Agent Activity Screen
-      await page.goto(`/activity?campaign_id=${campaignId}`);
-      await expect(page.getByText('Nhật ký Hoạt động Agent (Activity)')).toBeVisible();
-      await assertNoHorizontalOverflow(page);
-      await captureScreen(page, `04b-activity-${theme}.png`);
-
-      // 5. Project knowledge graph and its shared overview tables
-      await page.goto(`/graph?campaign_id=${campaignId}`);
-      await expect(page.getByRole('heading', { name: 'Đồ thị tri thức' })).toBeVisible();
-      await expect(page.locator('.graph-canvas canvas').first().or(
-        page.getByText('Chưa có tài sản phù hợp.', { exact: false })
-      )).toBeVisible({ timeout: 15000 });
-      await assertNoHorizontalOverflow(page);
-      await captureScreen(page, `05-asset-graph-provenance-${theme}.png`);
-
-      await page.getByRole('button', { name: 'Bảng Dịch vụ' }).click();
-      const serviceTable = page.getByRole('table', { name: 'Bảng dịch vụ' });
-      await expect(serviceTable.or(page.getByText('Không tìm thấy dịch vụ hoặc ứng dụng phù hợp.'))).toBeVisible();
-      if (!isRealMode) {
-        await expect(serviceTable.getByText('http_server', { exact: true })).toBeVisible();
-        await expect(serviceTable.getByText('2.4.49', { exact: true })).toBeVisible();
-        await serviceTable.getByRole('button', { name: 'Version' }).click();
-        await expect(serviceTable.getByRole('columnheader', { name: 'Version' })).toHaveAttribute('aria-sort', 'ascending');
-        await page.getByRole('searchbox', { name: 'Lọc dữ liệu đã tải' }).fill('2.4.49');
-        await expect(serviceTable.locator('tbody tr')).toHaveCount(1);
-        await page.getByRole('searchbox', { name: 'Lọc dữ liệu đã tải' }).clear();
-      }
-      await assertNoHorizontalOverflow(page);
-      await captureScreen(page, `05b-service-table-${theme}.png`);
-
-      const candidateBadge = serviceTable.getByRole('button', { name: /^[0-9]+ ứng viên$/ }).first();
-      if (await candidateBadge.count()) {
-        await candidateBadge.click();
-        await expect(page.getByLabel('Bảng chi tiết ứng viên CVE')).toBeVisible();
-        await captureScreen(page, `05c-vulnerability-panel-${theme}.png`);
-      }
-
-      await page.getByRole('button', { name: 'Bảng Tài sản' }).click();
-      await expect(
-        page.getByRole('table', { name: 'Bảng tài sản số' }).or(page.getByText('Không tìm thấy tài sản nào phù hợp.'))
-      ).toBeVisible();
-      await assertNoHorizontalOverflow(page);
-      await captureScreen(page, `05d-asset-table-${theme}.png`);
-
-      // 6. Tool Catalogue Screen (Wired to real GET /capabilities)
-      await page.goto('/tools');
-      await expect(page.getByText('Danh mục Công cụ & Bộ điều hợp (Tool Catalogue)')).toBeVisible();
-      await expect(page.getByText('dns.enumerate_subdomains')).toBeVisible();
-      await expect(page.getByText('subfinder', { exact: true })).toBeVisible();
-      if (isRealMode) {
-        await expect(page.getByText('Khớp Manifest (Healthy)').first()).toBeVisible();
-      }
-      await assertNoHorizontalOverflow(page);
-      await captureScreen(page, `06-tool-catalogue-${theme}.png`);
-
-      // 7. Findings Screen (list, filters, detail panel, evidence SHA-256, provenance, timeline)
-      await page.goto('/findings');
-      await expect(page.getByText('Quản lý Findings & Bằng chứng')).toBeVisible();
-      const findingsTable = page.getByRole('table', { name: 'Bảng danh sách findings' });
-      const emptyFindings = page.getByText('Chưa có finding nào được ghi nhận');
-      await expect(findingsTable.or(emptyFindings)).toBeVisible();
-      if ((await findingsTable.locator('tbody tr').count()) > 0) {
-        await findingsTable.getByRole('button', { name: /Chi tiết/ }).first().click();
-        const detailPanel = page.getByLabel('Bảng chi tiết Finding');
-        await expect(detailPanel).toBeVisible();
-        await expect(detailPanel.getByText(/Bằng chứng \(Evidence/)).toBeVisible();
-        await expect(detailPanel.getByText(/Nguồn gốc \(Provenance\)/)).toBeVisible();
-        await expect(detailPanel.getByText(/Dòng thời gian trạng thái/)).toBeVisible();
-        if (!isRealMode) {
-          await expect(detailPanel.getByText('Không còn thấy (no longer seen)')).toBeVisible();
-        }
-        const tableOverflow = await findingsTable.locator('..').evaluate((el) => ({
-          scrollWidth: el.scrollWidth,
-          clientWidth: el.clientWidth,
-        }));
-        expect(tableOverflow.scrollWidth).toBeLessThanOrEqual(tableOverflow.clientWidth + 2);
-      }
-      await assertNoHorizontalOverflow(page);
-      await captureScreen(page, `10-findings-list-detail-${theme}.png`);
-    });
+test.beforeEach(({ page }) => {
+  serverErrors.length = 0;
+  page.on('response', (response) => {
+    if (response.status() >= 500) serverErrors.push(`${response.status()} ${response.url()}`);
   });
+});
+
+test.afterEach(() => {
+  expect(serverErrors).toEqual([]);
+});
+
+async function signIn(page: Page, theme: 'light' | 'dark') {
+  await page.addInitScript(({ t, tok }) => {
+    window.localStorage.setItem('ultron-theme', t);
+    window.localStorage.setItem('ultron-operator-token', tok);
+    document.documentElement?.setAttribute('data-theme', t);
+  }, { t: theme, tok: resolveTestToken() });
 }
 
-test.describe('Ultron Operations UI - 390px Responsive Verification', () => {
-  test.use({ viewport: { width: 390, height: 844 } });
+/** The project and run the tab tests open: from the env, else the first project card that has a run. */
+async function resolveRun(page: Page): Promise<{ projectId: string; campaignId: string }> {
+  const projectId = process.env.AEGIS_SCREENSHOT_PROJECT_ID;
+  const campaignId = process.env.AEGIS_SCREENSHOT_CAMPAIGN_ID;
+  if (projectId && campaignId) return { projectId, campaignId };
+  await page.goto('/projects');
+  const runLink = page.locator('article a[href*="/campaigns/"]').first();
+  await expect(runLink).toBeVisible();
+  const match = (await runLink.getAttribute('href'))?.match(/\/projects\/([^/]+)\/campaigns\/([^/]+)\//);
+  expect(match).toBeTruthy();
+  return { projectId: match![1], campaignId: match![2] };
+}
 
+const FINDINGS_OR_EMPTY = (page: Page) =>
+  page.getByRole('table', { name: 'Bảng danh sách findings' }).or(page.getByText('Chưa có finding nào được ghi nhận'));
+
+async function openFirstFinding(page: Page) {
+  await expect(FINDINGS_OR_EMPTY(page)).toBeVisible();
+  const table = page.getByRole('table', { name: 'Bảng danh sách findings' });
+  if ((await table.locator('tbody tr').count()) === 0) return;
+  await table.locator('tbody tr').first().getByRole('button', { name: /Chi tiết/ }).click();
+  const panel = page.getByLabel('Bảng chi tiết Finding');
+  await expect(panel).toBeVisible();
+  await expect(panel.getByText(/Bằng chứng \(Evidence/)).toBeVisible();
+  await expect(panel.getByText(/Dòng thời gian trạng thái/)).toBeVisible();
+}
+
+const GRAPH_OR_EMPTY = (page: Page) =>
+  page.locator('.graph-canvas canvas').first().or(page.getByText('Chưa có tài sản phù hợp.', { exact: false }));
+
+for (const width of [1440, 390] as const) {
   for (const theme of ['light', 'dark'] as const) {
-    test(`Renders all main routes without horizontal overflow at 390px (${theme})`, async ({ page }) => {
-      const token = resolveTestToken();
-      await page.addInitScript(({ t, tok }) => {
-        window.localStorage.setItem('ultron-theme', t);
-        if (tok) {
-          window.localStorage.setItem('ultron-operator-token', tok);
+    test.describe(`Ultron UI - ${width}px (${theme})`, () => {
+      test.use({ viewport: { width, height: width === 390 ? 844 : 900 } });
+      const shot = (name: string) => `${name}-${width}-${theme}.png`;
+
+      test(`top-level routes (${width}, ${theme})`, async ({ page }) => {
+        await signIn(page, theme);
+
+        await page.goto('/');
+        await page.waitForURL(/\/projects$/);
+        await expect(page.locator('article').first()).toBeVisible();
+        if (isRealMode) await expect(page.getByText('REAL API')).toBeVisible();
+        await assertNoHorizontalOverflow(page);
+        await captureScreen(page, shot('01-project-list'));
+
+        await page.goto('/projects/new');
+        await expect(page.getByText('Tạo dự án mới (Create Project)')).toBeVisible();
+        await assertNoHorizontalOverflow(page);
+
+        await page.goto('/triage');
+        await expect(page.getByRole('heading', { name: 'Hàng đợi xác nhận' })).toBeVisible();
+        await openFirstFinding(page);
+        await assertNoHorizontalOverflow(page);
+        await captureScreen(page, shot('06-triage'));
+
+        await page.goto('/tools');
+        await expect(page.getByText('Danh mục Công cụ & Bộ điều hợp (Tool Catalogue)')).toBeVisible();
+        await expect(page.getByText('dns.enumerate_subdomains')).toBeVisible();
+        await assertNoHorizontalOverflow(page);
+
+        await page.goto('/intel');
+        await expect(page.getByRole('heading', { name: 'Tình báo CVE' })).toBeVisible();
+        await expect(page.getByRole('region', { name: /^Feed / }).first()).toBeVisible();
+        await assertNoHorizontalOverflow(page);
+        await captureScreen(page, shot('07-intel'));
+
+        for (const removed of ['/campaigns', '/jobs', '/activity', '/graph', '/findings', '/assets']) {
+          await page.goto(removed);
+          await expect(page.getByRole('heading', { name: 'Không tìm thấy trang' })).toBeVisible();
         }
-        document.documentElement?.setAttribute('data-theme', t);
-      }, { t: theme, tok: token });
+      });
 
-      await page.goto('/campaigns');
-      await expect(page.getByText('Quản lý Chiến dịch (Campaigns)')).toBeVisible();
-      await assertNoHorizontalOverflow(page);
-      await captureScreen(page, `09-mobile-390-campaigns-${theme}.png`);
+      test(`every project tab (${width}, ${theme})`, async ({ page }) => {
+        await signIn(page, theme);
+        const { projectId } = await resolveRun(page);
+        const base = `/projects/${projectId}`;
 
-      const firstLink = page.locator('table a[href^="/campaigns/"]').first();
-      let campaignId = process.env.AEGIS_SCREENSHOT_CAMPAIGN_ID || '01934f6a-0000-7000-8000-000000000001';
-      if ((await firstLink.count()) > 0) {
-        const href = await firstLink.getAttribute('href');
-        if (href) campaignId = href.replace('/campaigns/', '');
-      }
+        await page.goto(`${base}/overview`);
+        await expect(page.getByRole('navigation', { name: 'Đường dẫn phân cấp' })).toContainText('Dự án');
+        await expect(page.getByRole('region', { name: 'Thông tin dự án' })).toBeVisible();
+        await expect(page.getByRole('region', { name: 'Thống kê rủi ro' })).toBeVisible();
+        await assertNoHorizontalOverflow(page);
+        await captureScreen(page, shot('02-project-overview'));
 
-      await page.goto(`/campaigns/${campaignId}`);
-      await expect(page.getByText('Chính sách Thực thi RoE (Policy)')).toBeVisible();
-      await expect(page.getByText('Ngân sách & Bộ đếm Tác chiến')).toBeVisible();
-      await assertNoHorizontalOverflow(page);
-      await captureScreen(page, `09e-mobile-390-campaign-detail-${theme}.png`);
+        const tabs = page.getByRole('navigation', { name: /dự án/i }).last();
+        await tabs.getByRole('link', { name: 'Lượt chạy', exact: true }).click();
+        await page.waitForURL(`**${base}/campaigns`);
+        await expect(page.getByText('Lịch sử lượt chạy & Lần kích hoạt bỏ qua')).toBeVisible();
+        await assertNoHorizontalOverflow(page);
 
-      await page.goto(`/jobs?campaign_id=${campaignId}`);
-      await expect(page.getByText('Kế hoạch & Luồng thực thi Job')).toBeVisible();
-      await page.getByRole('button', { name: /Danh sách Bảng/ }).click();
-      const mobileJobsTable = page.getByRole('table', { name: 'Bảng chi tiết Job' });
-      await expect(mobileJobsTable).toBeVisible();
-      const mobileJobsOverflow = await mobileJobsTable.locator('..').evaluate((el) => ({
-        scrollWidth: el.scrollWidth,
-        clientWidth: el.clientWidth,
-      }));
-      expect(mobileJobsOverflow.scrollWidth).toBeLessThanOrEqual(mobileJobsOverflow.clientWidth + 2);
-      await assertNoHorizontalOverflow(page);
-      await page.getByRole('button', { name: 'Đồ thị Luồng (React Flow)' }).click();
-      await expect(page.locator('.react-flow__renderer')).toBeVisible();
-      await assertNoHorizontalOverflow(page);
-      await captureScreen(page, `09b-mobile-390-jobs-flow-${theme}.png`);
+        await page.goto(`${base}/assets`);
+        await expect(page.getByRole('heading', { name: 'Tài sản & dịch vụ' })).toBeVisible();
+        await expect(
+          page.getByRole('table', { name: 'Bảng tài sản số' }).or(page.getByText('Không tìm thấy tài sản nào phù hợp.'))
+        ).toBeVisible({ timeout: 15000 });
+        await page.getByRole('button', { name: 'Bảng Dịch vụ' }).click();
+        await expect(
+          page.getByRole('table', { name: 'Bảng dịch vụ' }).or(page.getByText('Không tìm thấy dịch vụ hoặc ứng dụng phù hợp.'))
+        ).toBeVisible();
+        await assertNoHorizontalOverflow(page);
 
-      await page.goto(`/activity?campaign_id=${campaignId}`);
-      await expect(page.getByText('Nhật ký Hoạt động Agent (Activity)')).toBeVisible();
-      await assertNoHorizontalOverflow(page);
-      await captureScreen(page, `09c-mobile-390-activity-${theme}.png`);
+        await page.goto(`${base}/graph`);
+        await expect(page.getByRole('heading', { name: 'Đồ thị tri thức' })).toBeVisible();
+        await expect(GRAPH_OR_EMPTY(page)).toBeVisible({ timeout: 15000 });
+        await assertNoHorizontalOverflow(page);
 
-      await page.goto(`/graph?campaign_id=${campaignId}`);
-      await expect(page.getByRole('heading', { name: 'Đồ thị tri thức' })).toBeVisible();
-      await expect(page.locator('.graph-canvas canvas').first().or(
-        page.getByText('Chưa có tài sản phù hợp.', { exact: false })
-      )).toBeVisible({ timeout: 15000 });
-      await assertNoHorizontalOverflow(page);
-      await captureScreen(page, `09d-mobile-390-assets-${theme}.png`);
+        await page.goto(`${base}/findings`);
+        await expect(page.getByRole('heading', { name: 'Findings của dự án' })).toBeVisible();
+        await expect(FINDINGS_OR_EMPTY(page)).toBeVisible();
+        await assertNoHorizontalOverflow(page);
 
-      await page.getByRole('button', { name: 'Bảng Dịch vụ' }).click();
-      const mobileServiceTable = page.getByRole('table', { name: 'Bảng dịch vụ' });
-      await expect(mobileServiceTable.or(page.getByText('Không tìm thấy dịch vụ hoặc ứng dụng phù hợp.'))).toBeVisible();
-      await assertNoHorizontalOverflow(page);
+        await page.goto(`${base}/diff`);
+        await expect(page.getByRole('heading', { name: 'So sánh lượt chạy (Project Diff)' })).toBeVisible();
+        await assertNoHorizontalOverflow(page);
 
-      await page.goto('/tools');
-      await expect(page.getByText('Danh mục Công cụ & Bộ điều hợp (Tool Catalogue)')).toBeVisible();
-      await assertNoHorizontalOverflow(page);
+        await page.goto(`${base}/settings`);
+        await expect(page.getByText('Vòng đời dự án')).toBeVisible();
+        // The preview button exists only on a project that has a schedule.
+        const preview = page.getByRole('button', { name: 'Xem 5 lượt kế' });
+        if (await preview.count()) {
+          await preview.click();
+          await expect(page.getByText(/lượt dự kiến:/)).toBeVisible();
+        }
+        await assertNoHorizontalOverflow(page);
+        await captureScreen(page, shot('03-project-settings'));
+      });
 
-      await page.goto('/findings');
-      await expect(page.getByText('Quản lý Findings & Bằng chứng')).toBeVisible();
-      const mobileFindingsTable = page.getByRole('table', { name: 'Bảng danh sách findings' });
-      const mobileEmptyFindings = page.getByText('Chưa có finding nào được ghi nhận');
-      await expect(mobileFindingsTable.or(mobileEmptyFindings)).toBeVisible();
-      if ((await mobileFindingsTable.locator('tbody tr').count()) > 0) {
-        const mobileTableOverflow = await mobileFindingsTable.locator('..').evaluate((el) => ({
-          scrollWidth: el.scrollWidth,
-          clientWidth: el.clientWidth,
-        }));
-        expect(mobileTableOverflow.scrollWidth).toBeLessThanOrEqual(mobileTableOverflow.clientWidth + 2);
-        await mobileFindingsTable.locator('tbody tr').first().getByRole('button').first().click();
-        await expect(page.getByLabel('Bảng chi tiết Finding')).toBeVisible();
-      }
-      await assertNoHorizontalOverflow(page);
-      await captureScreen(page, `10b-mobile-390-findings-${theme}.png`);
+      test(`every run tab (${width}, ${theme})`, async ({ page }) => {
+        await signIn(page, theme);
+        const { projectId, campaignId } = await resolveRun(page);
+        const base = `/projects/${projectId}/campaigns/${campaignId}`;
+
+        await page.goto(`${base}/progress`);
+        await expect(page.getByRole('navigation', { name: 'Đường dẫn phân cấp' })).toContainText('Lượt #');
+        await expect(page.getByRole('heading', { name: 'Tiến trình lượt chạy' })).toBeVisible();
+        await expect(page.getByText(/^Đang nạp/)).toHaveCount(0);
+        await assertNoHorizontalOverflow(page);
+        await captureScreen(page, shot('04-run-progress'));
+
+        await page.goto(`${base}/flow`);
+        await expect(page.getByRole('heading', { name: 'Luồng agent: hành động và lý do' })).toBeVisible();
+        await assertNoHorizontalOverflow(page);
+
+        await page.goto(`${base}/jobs`);
+        await expect(page.getByRole('heading', { name: 'Kế hoạch & Job' })).toBeVisible();
+        await assertNoHorizontalOverflow(page);
+
+        await page.goto(`${base}/results`);
+        await expect(page.getByRole('heading', { name: 'Kết quả & xác nhận' })).toBeVisible();
+        await openFirstFinding(page);
+        await assertNoHorizontalOverflow(page);
+        await captureScreen(page, shot('05-run-results'));
+
+        await page.goto(`${base}/policy`);
+        await expect(page.getByText('Chính sách Thực thi RoE (Policy)')).toBeVisible();
+        await expect(page.getByText('Ngân sách & Bộ đếm Tác chiến')).toBeVisible();
+        await assertNoHorizontalOverflow(page);
+      });
     });
   }
-});
+}
 
 test.describe('Ultron Operations UI - Create & Live Flows', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
@@ -366,7 +272,7 @@ test.describe('Ultron Operations UI - Create & Live Flows', () => {
       document.documentElement?.setAttribute('data-theme', t);
     }, { t: theme });
 
-    await page.goto('/campaigns');
+    await page.goto('/projects');
     await expect(
       page.getByRole('region', { name: 'Hướng dẫn cấu hình Operator Token lần đầu' })
     ).toBeVisible();
@@ -382,19 +288,6 @@ test.describe('Ultron Operations UI - Create & Live Flows', () => {
       await expect(page.getByText('Token: Đã cấu hình')).toBeVisible();
     }
 
-    await expect(
-      page
-        .getByRole('table', { name: 'Bảng danh sách chiến dịch' })
-        .or(page.getByText('Chưa có chiến dịch nào'))
-    ).toBeVisible();
-    if (isRealMode) {
-      await expect(page.getByText('REAL API')).toBeVisible();
-      await captureScreen(page, `01-campaign-list-real-${theme}.png`);
-    }
-
-    // Creating work goes through projects only (no alert)
-    await expect(page.getByRole('link', { name: /Tạo chiến dịch/ })).toHaveCount(0);
-    await page.getByRole('link', { name: 'Dự án', exact: true }).click();
     await page.getByRole('link', { name: 'Tạo dự án', exact: true }).click();
     await expect(page.getByText('Tạo dự án mới (Create Project)')).toBeVisible();
     await expect(page.getByLabel(/lab \(Mặc định an toàn\)/)).toBeChecked();
@@ -434,13 +327,15 @@ test.describe('Ultron Operations UI - Create & Live Flows', () => {
     await page.getByLabel(/lab \(Mặc định an toàn\)/).click();
     await page.getByRole('button', { name: /Tạo dự án/ }).click();
 
-    await page.waitForURL(/\/projects\/[0-9a-f-]+$/);
+    await page.waitForURL(/\/projects\/[0-9a-f-]+\/overview$/);
     await expect(page.getByRole('heading', { name: `UI Ops Lab Scan ${uniqueSuffix}` })).toBeVisible();
 
-    // Open the first run from the project's run history
-    await page.locator('a[href^="/campaigns/"]', { hasText: `UI Ops Lab Scan ${uniqueSuffix}` }).first().click();
-    await page.waitForURL(/\/campaigns\/[0-9a-f-]+$/);
+    // Open the first run from the project's run history, then its policy tab
+    await page.getByRole('link', { name: 'Lượt chạy', exact: true }).click();
+    await page.locator('a[href*="/campaigns/"]', { hasText: `UI Ops Lab Scan ${uniqueSuffix}` }).first().click();
+    await page.waitForURL(/\/campaigns\/[0-9a-f-]+\/progress$/);
     await expect(page.getByText(`UI Ops Lab Scan ${uniqueSuffix}`).first()).toBeVisible();
+    await page.getByRole('link', { name: 'Chính sách & ngân sách' }).click();
     await expect(page.getByText('Chính sách Thực thi RoE (Policy)')).toBeVisible();
 
     // Adopt a new RoE snapshot while campaign is active (CREATED/RUNNING/WAITING)
@@ -480,19 +375,7 @@ test.describe('Ultron Operations UI - Create & Live Flows', () => {
       document.documentElement?.setAttribute('data-theme', 'light');
     }, token);
 
-    // Navigate to campaigns and get the active campaign
-    await page.goto('/campaigns');
-    if (token) {
-      await page.evaluate((tok) => {
-        window.localStorage.setItem('ultron-operator-token', tok);
-        window.dispatchEvent(new CustomEvent('ultron-token-changed', { detail: { token: tok } }));
-      }, token);
-    }
-    const detailLink = page.locator('table a[href^="/campaigns/"]').first();
-    await detailLink.waitFor({ state: 'visible', timeout: 6000 });
-    const href = await detailLink.getAttribute('href');
-    const campaignId = href ? href.replace('/campaigns/', '') : '';
-    expect(campaignId).toBeTruthy();
+    const { projectId, campaignId } = await resolveRun(page);
 
     // Prepare a fresh RUNNING job in this campaign via real M05 submission & runner dispatch
     let targetJobId = '';
@@ -513,8 +396,8 @@ test.describe('Ultron Operations UI - Create & Live Flows', () => {
     expect(targetJobId).toBeTruthy();
 
     // Navigate to jobs table
-    await page.goto(`/jobs?campaign_id=${campaignId}`);
-    await expect(page.getByText('Kế hoạch & Luồng thực thi Job')).toBeVisible();
+    await page.goto(`/projects/${projectId}/campaigns/${campaignId}/jobs`);
+    await expect(page.getByRole('heading', { name: 'Kế hoạch & Job' })).toBeVisible();
     await expect(page.getByText('SSE Live')).toBeVisible();
 
     // Target job row must initially show RUNNING status

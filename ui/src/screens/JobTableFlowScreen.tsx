@@ -1,8 +1,6 @@
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  GitBranch,
-  Table,
   Filter,
   Clock,
   XCircle,
@@ -10,14 +8,14 @@ import {
 } from 'lucide-react';
 import { apiClient, toUiError } from '../api/client';
 import { createCoalescedRefresh } from '../api/sse';
-import { useCampaignStatusPoll } from '../hooks/useCampaignStatusPoll';
-import type { ActivityEntry, ScanJob, JobStatus, CampaignFlow, Campaign, UiError } from '../api/types';
+import type { ActivityEntry, ScanJob, JobStatus, CampaignFlow, UiError } from '../api/types';
 import { StatusChip } from '../components/StatusChip';
 import { CopyableId } from '../components/CopyableId';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { ExecutionFlowGraph } from '../components/ExecutionFlowGraph';
 import { JobLimitsAndCoverage } from '../components/JobLimitsAndCoverage';
 import { buildExecutionFlowModel } from '../utils/executionFlow';
+import { useCampaignContext } from '../utils/outlet';
 import { formatResultSummaryLine, getResultSummaryBadges } from '../utils/resultSummary';
 
 // Human readable translations for WaitReason codes
@@ -35,15 +33,13 @@ const waitReasonLabels: Record<string, string> = {
 const JOB_FLOW_SSE_TYPES = ['job.started.v2', 'job.completed.v2', 'policy.denied.v2'];
 const JOB_FLOW_SSE_TYPE_SET = new Set(JOB_FLOW_SSE_TYPES);
 
-export const JobTableFlowScreen: React.FC = () => {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const urlCampaignId = searchParams.get('campaign_id');
+/** The campaign's jobs tab (`table`) and agent flow tab (`flow`). */
+export const JobTableFlowScreen: React.FC<{ view: 'table' | 'flow' }> = ({ view: viewMode }) => {
+  const { campaign, reload } = useCampaignContext();
+  const campaignId = campaign.campaign_id;
+  const [searchParams] = useSearchParams();
   const urlJobId = searchParams.get('job_id');
 
-  const [campaignList, setCampaignList] = useState<Campaign[]>([]);
-  const [activeCampaignId, setActiveCampaignId] = useState<string>(urlCampaignId || '');
-
-  const [viewMode, setViewMode] = useState<'table' | 'flow'>('table');
   const [jobs, setJobs] = useState<ScanJob[]>([]);
   const [flowData, setFlowData] = useState<CampaignFlow | null>(null);
   const [activityItems, setActivityItems] = useState<ActivityEntry[]>([]);
@@ -58,44 +54,20 @@ export const JobTableFlowScreen: React.FC = () => {
   const [sseConnected, setSseConnected] = useState(false);
   const [lastLiveEvent, setLastLiveEvent] = useState<{ type: string; time: string; id: string } | null>(null);
 
-  // Fetch campaigns to resolve default campaign ID and provide campaign switcher
-  useEffect(() => {
-    apiClient.listCampaigns().then((res) => {
-      setCampaignList(res.items);
-      if (!urlCampaignId) {
-        if (res.items.length > 0) {
-          setActiveCampaignId(res.items[0].campaign_id);
-        } else if (apiClient.isMock) {
-          setActiveCampaignId('01934f6a-0000-7000-8000-000000000001');
-        }
-      }
-    }).catch(() => {
-      if (!urlCampaignId && apiClient.isMock) {
-        setActiveCampaignId('01934f6a-0000-7000-8000-000000000001');
-      }
-    });
-  }, [urlCampaignId]);
-
-  const effectiveCampaignId = activeCampaignId || urlCampaignId || (apiClient.isMock ? '01934f6a-0000-7000-8000-000000000001' : '');
-
   const loadData = useCallback(async (showLoading: boolean = true) => {
-    if (!effectiveCampaignId) {
-      setLoading(false);
-      return;
-    }
     try {
       if (showLoading) setLoading(true);
       setJobsError(null);
       setFlowError(null);
       const params = {
-        campaign_id: effectiveCampaignId,
+        campaign_id: campaignId,
         status: statusFilter !== 'ALL' ? (statusFilter as JobStatus) : undefined,
       };
       const [jobsResult, flowResult, activityResult, findingsResult] = await Promise.allSettled([
         apiClient.listJobs(params),
-        apiClient.getCampaignFlow(effectiveCampaignId),
-        apiClient.getCampaignActivity(effectiveCampaignId, { limit: 100 }),
-        apiClient.listFindings({ campaign_id: effectiveCampaignId, limit: 100 }),
+        apiClient.getCampaignFlow(campaignId),
+        apiClient.getCampaignActivity(campaignId, { limit: 100 }),
+        apiClient.listFindings({ campaign_id: campaignId, limit: 100 }),
       ]);
       if (jobsResult.status === 'fulfilled') {
         setJobs(jobsResult.value.items);
@@ -104,12 +76,12 @@ export const JobTableFlowScreen: React.FC = () => {
           if (matched) setSelectedJob(matched);
         }
       } else {
-        setJobsError(toUiError(jobsResult.reason, `/jobs?campaign_id=${effectiveCampaignId}`));
+        setJobsError(toUiError(jobsResult.reason, `/jobs?campaign_id=${campaignId}`));
       }
       if (flowResult.status === 'fulfilled') {
         setFlowData(flowResult.value);
       } else {
-        setFlowError(toUiError(flowResult.reason, `/campaigns/${effectiveCampaignId}/flow`));
+        setFlowError(toUiError(flowResult.reason, `/campaigns/${campaignId}/flow`));
       }
       if (activityResult.status === 'fulfilled') {
         setActivityItems(activityResult.value.items);
@@ -120,35 +92,25 @@ export const JobTableFlowScreen: React.FC = () => {
     } finally {
       if (showLoading) setLoading(false);
     }
-  }, [effectiveCampaignId, statusFilter, urlJobId]);
+  }, [campaignId, statusFilter, urlJobId]);
 
   const loadDataRef = useRef(loadData);
   loadDataRef.current = loadData;
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
 
   useEffect(() => {
     loadData(true);
   }, [loadData]);
 
-  useCampaignStatusPoll(campaignList, () => {
-    apiClient
-      .listCampaigns()
-      .then((res) => setCampaignList(res.items))
-      .catch(() => {});
-  });
-
   // Subscribe to SSE events for real-time live updates (<2s), coalescing bursts into O(1) GETs
   useEffect(() => {
-    if (!effectiveCampaignId) return;
-
     const refresher = createCoalescedRefresh(() => {
       void loadDataRef.current(false);
-      apiClient
-        .listCampaigns()
-        .then((res) => setCampaignList(res.items))
-        .catch(() => {});
+      void reloadRef.current();
     }, 250);
     const sub = apiClient.subscribeCampaignEvents({
-      campaignId: effectiveCampaignId,
+      campaignId: campaignId,
       types: JOB_FLOW_SSE_TYPES,
       onEvent: (event) => {
         setLastLiveEvent({
@@ -209,7 +171,7 @@ export const JobTableFlowScreen: React.FC = () => {
       refresher.cancel();
       sub.close();
     };
-  }, [effectiveCampaignId]);
+  }, [campaignId]);
 
   const handleCancelJob = async (jobId: string) => {
     const reason = prompt('Nhập lý do hủy job:', 'Hủy thủ công qua giao diện');
@@ -231,35 +193,17 @@ export const JobTableFlowScreen: React.FC = () => {
     <div>
       <div className="filter-bar">
         <div>
-          <h1 style={{ fontSize: 'var(--text-xl)', fontWeight: 700, color: 'var(--ink)' }}>
-            Kế hoạch & Luồng thực thi Job
-          </h1>
+          <h2 style={{ fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--ink)' }}>
+            {viewMode === 'table' ? 'Kế hoạch & Job' : 'Luồng agent: hành động và lý do'}
+          </h2>
           <p style={{ fontSize: 'var(--text-sm)', color: 'var(--muted)', marginTop: 2 }}>
-            Theo dõi trạng thái, chuỗi phụ thuộc (depends_on), lý do chờ (wait_reason) và cập nhật trực tiếp qua SSE.
+            {viewMode === 'table'
+              ? 'Trạng thái, chuỗi phụ thuộc (depends_on), lý do chờ (wait_reason), cập nhật trực tiếp qua SSE.'
+              : 'Agent chọn công cụ nào, vì sao và kết quả của từng bước.'}
           </p>
         </div>
 
         <div className="filter-group">
-          {/* Campaign Selector if multiple campaigns available */}
-          {campaignList.length > 0 && (
-            <select
-              className="input-search"
-              style={{ minWidth: 200 }}
-              value={effectiveCampaignId}
-              onChange={(e) => {
-                setActiveCampaignId(e.target.value);
-                setSearchParams({ campaign_id: e.target.value });
-              }}
-              aria-label="Chọn chiến dịch"
-            >
-              {campaignList.map((c) => (
-                <option key={c.campaign_id} value={c.campaign_id}>
-                  {c.name} ({c.status})
-                </option>
-              ))}
-            </select>
-          )}
-
           {/* SSE Live Status indicator */}
           <div
             style={{
@@ -283,34 +227,7 @@ export const JobTableFlowScreen: React.FC = () => {
             )}
           </div>
 
-          {/* View switcher */}
-          <div
-            style={{
-              display: 'flex',
-              backgroundColor: 'var(--subtle)',
-              padding: 2,
-              borderRadius: 'var(--radius-md)',
-              border: '1px solid var(--line)',
-            }}
-          >
-            <button
-              type="button"
-              className={`btn btn-sm ${viewMode === 'table' ? 'btn-primary' : ''}`}
-              style={{ border: 'none' }}
-              onClick={() => setViewMode('table')}
-            >
-              <Table size={14} /> Danh sách Bảng
-            </button>
-            <button
-              type="button"
-              className={`btn btn-sm ${viewMode === 'flow' ? 'btn-primary' : ''}`}
-              style={{ border: 'none' }}
-              onClick={() => setViewMode('flow')}
-            >
-              <GitBranch size={14} /> Đồ thị Luồng (React Flow)
-            </button>
-          </div>
-
+          {viewMode === 'table' && <>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--text-xs)', color: 'var(--muted)' }}>
             <Filter size={14} />
             <span>Lọc:</span>
@@ -329,6 +246,7 @@ export const JobTableFlowScreen: React.FC = () => {
             <option value="FAILED">Thất bại (FAILED)</option>
             <option value="CANCELLED">Đã hủy (CANCELLED)</option>
           </select>
+          </>}
         </div>
       </div>
 
@@ -346,11 +264,6 @@ export const JobTableFlowScreen: React.FC = () => {
       {loading ? (
         <div className="state-box">
           <div className="state-title">Đang nạp danh sách job...</div>
-        </div>
-      ) : !effectiveCampaignId ? (
-        <div className="state-box">
-          <div className="state-title">Chưa chọn chiến dịch</div>
-          <div className="state-desc">Vui lòng tạo hoặc chọn một chiến dịch để theo dõi danh sách job.</div>
         </div>
       ) : viewMode === 'flow' ? (
         <ExecutionFlowGraph model={executionFlowModel} />
