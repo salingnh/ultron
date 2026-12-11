@@ -121,7 +121,4 @@ class ScopeExclusions:
             return self.excludes_host(body)
         if kind in {"domain", "ip", "cidr"} or (kind is None and namespace == value):
             return self.excludes_host(value)
-        if kind is None and ":" in value:
-            # Planner callers can also hand us a bare IPv6 seed.
-            return self.excludes_host(value) if self.networks else False
         return False

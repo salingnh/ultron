@@ -9,7 +9,7 @@ from aegis import validation
 from aegis.common.scope_exclusions import TARGET_EXCLUDED, ScopeExclusions
 from aegis.m05_registry.errors import M05Error
 from aegis.m05_registry.manifest import admit_manifest
-from aegis.m05_registry.scope import check_scope
+from aegis.m05_registry.scope import check_scope, check_scope_destinations
 from aegis.m05_registry.targets import ResolvedTargets, resolve_targets
 
 FIXTURES = Path(__file__).resolve().parents[1] / "contracts/fixtures/valid"
@@ -124,3 +124,17 @@ def test_resolving_a_url_seed_preserves_the_case_sensitive_path() -> None:
     )
     assert target.refs == ({"seed_id": "upper"},)
     assert target.raw == ("https://a.test/Private",)
+
+
+def test_repository_name_is_not_a_host_or_ip_address() -> None:
+    exclusions = ScopeExclusions.from_policy(
+        {"scope_exclusions": {"hosts": ["*.example.test", "192.0.2.0/24"]}}
+    )
+    assert not exclusions.excludes("repo:git.example.org/team/tools.example.test")
+
+
+def test_bound_ipv6_address_uses_the_host_exclusions() -> None:
+    exclusions = ScopeExclusions.from_policy({"scope_exclusions": {"hosts": ["2001:db8::/32"]}})
+    with pytest.raises(M05Error) as failure:
+        check_scope_destinations(exclusions, ("2001:db8::1",), field="/input/targets")
+    assert failure.value.refusal.rule == TARGET_EXCLUDED

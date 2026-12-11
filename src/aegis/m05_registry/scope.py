@@ -46,7 +46,7 @@ def check_scope(
 def check_scope_destinations(
     exclusions: ScopeExclusions, values: Sequence[str], *, field: str
 ) -> None:
-    if any(exclusions.excludes(value) for value in values):
+    if any(exclusions.excludes_host(value.removeprefix("dns:")) for value in values):
         raise M05Error.out_of_scope(
             TARGET_EXCLUDED, "a network destination matches a campaign host exclusion", field=field
         )
