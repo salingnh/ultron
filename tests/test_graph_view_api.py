@@ -293,3 +293,54 @@ def test_timeout_drops_the_page_and_reports_the_limit(project_runs: dict[str, An
     assert body["limits_applied"]["timeout_ms"] == 3000
     assert (body["nodes"], body["edges"], body["next_cursor"]) == ([], [], None)
     assert get_graph(project_runs["client"], project_id=project_runs["project"])["nodes"]
+
+
+@requires_postgres
+def test_dense_page_returns_the_edge_cap_before_the_sql_timeout() -> None:
+    with pipeline_database(jobs=1) as (dsn, jobs):
+        with connect(dsn) as db:
+            db.execute(
+                """
+                INSERT INTO asset (asset_id, canonical_key, kind, first_seen, last_seen,
+                                   first_job_id, normalization_version)
+                SELECT uuidv7(), format(%s, n), 'domain', now(), now(), %s, 'aegis-norm/1'
+                  FROM generate_series(1, 105) n
+                """,
+                ("dns:host%s.example.test", jobs[0]),
+            )
+            db.execute(
+                """
+                INSERT INTO asset_campaign (asset_id, campaign_id, first_seen, first_job_id)
+                SELECT asset_id, %s, first_seen, first_job_id FROM asset
+                 WHERE canonical_key LIKE %s
+                """,
+                (CAMPAIGN_ID, "dns:host%"),
+            )
+            db.execute(
+                """
+                WITH new_edges AS (
+                    INSERT INTO relationship (
+                        relationship_id, type, from_asset_id, to_asset_id, observed_at,
+                        valid_from, source_job_id, confidence, campaign_id
+                    )
+                    SELECT uuidv7(), 'ALIAS_OF', a.asset_id, b.asset_id,
+                           now(), now(), %s, .9, %s
+                      FROM asset a CROSS JOIN asset b
+                     WHERE a.asset_id < b.asset_id
+                       AND a.canonical_key LIKE %s AND b.canonical_key LIKE %s
+                     LIMIT 5201
+                    RETURNING relationship_id, observed_at, source_job_id, confidence
+                )
+                INSERT INTO relationship_sighting
+                    (relationship_id, scan_id, observed_at, confidence)
+                SELECT relationship_id, source_job_id, observed_at, confidence FROM new_edges
+                """,
+                (jobs[0], CAMPAIGN_ID, "dns:host%", "dns:host%"),
+            )
+        page = get_graph(client_for(dsn), campaign_id=CAMPAIGN_ID)
+    assert page["truncated"]
+    assert page["truncation_reasons"] == ["edges"]
+    assert page["next_cursor"] is None
+    assert page["limits_applied"]["max_edges"] == len(page["edges"]) == 5000
+    ids = {node["id"] for node in page["nodes"]}
+    assert all(edge["from"] in ids and edge["to"] in ids for edge in page["edges"])

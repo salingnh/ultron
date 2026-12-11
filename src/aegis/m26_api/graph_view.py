@@ -252,7 +252,7 @@ OVERVIEW = (
      WHERE pos > after_pos ORDER BY pos LIMIT %(limit)s + 1
 ), page_assets AS (
     SELECT (data->>'asset_id')::uuid AS asset_id, id FROM page_nodes WHERE data->>'type' = 'asset'
-), asset_last_seen AS (
+), asset_last_seen AS MATERIALIZED (
     SELECT seen.asset_id, max(seen.at) AS at
       FROM (
         SELECT a.asset_id, p.observed_at AS at FROM page_assets a
@@ -264,7 +264,10 @@ OVERVIEW = (
          WHERE o.polarity = 'present' AND o.observed_at <= %(at)s
         UNION ALL
         SELECT a.asset_id, s.observed_at FROM page_assets a
-          JOIN scoped_sightings s ON a.asset_id IN (s.from_asset_id, s.to_asset_id)
+          JOIN scoped_sightings s ON a.asset_id = s.from_asset_id
+        UNION ALL
+        SELECT a.asset_id, s.observed_at FROM page_assets a
+          JOIN scoped_sightings s ON a.asset_id = s.to_asset_id
       ) seen GROUP BY seen.asset_id
 ), edge_candidates AS (
     SELECT s.*
@@ -275,20 +278,29 @@ OVERVIEW = (
      WHERE greatest(a.pos, b.pos) > after_pos AND greatest(a.pos,b.pos) <= after_pos + %(limit)s
        AND s.valid_from <= %(at)s AND (s.valid_to IS NULL OR s.valid_to > %(at)s)
        AND (%(types)s::text[] IS NULL OR s.type = ANY(%(types)s))
+
+-- Aggregate the ranked sightings once per relationship.
+), ranked_sightings AS (
+    SELECT *, row_number() OVER (
+               PARTITION BY relationship_id ORDER BY observed_at DESC, scan_id DESC
+           ) AS newest
+      FROM edge_candidates
 ), scoped_edges AS (
-    SELECT DISTINCT ON (relationship_id) *
-      FROM edge_candidates ORDER BY relationship_id, observed_at DESC, scan_id DESC
-), edge_membership AS (
-    SELECT relationship_id, array_agg(DISTINCT campaign_id ORDER BY campaign_id) AS campaigns
-      FROM edge_candidates GROUP BY relationship_id
+    SELECT relationship_id, type, from_asset_id, to_asset_id, valid_from, valid_to,
+           array_agg(DISTINCT campaign_id ORDER BY campaign_id) AS campaigns,
+           (array_agg(scan_id) FILTER (WHERE newest = 1))[1] AS scan_id,
+           max(observed_at) AS observed_at,
+           max(confidence) FILTER (WHERE newest = 1) AS confidence
+      FROM ranked_sightings
+     GROUP BY relationship_id, type, from_asset_id, to_asset_id, valid_from, valid_to
 ), page_edges AS (
     SELECT 'rel:' || s.relationship_id AS id,
            jsonb_build_object('type', s.type, 'from', 'asset:' || s.from_asset_id,
-              'to', 'asset:' || s.to_asset_id, 'campaign_ids', m.campaigns,
+              'to', 'asset:' || s.to_asset_id, 'campaign_ids', s.campaigns,
               'observed_at', s.observed_at, 'source_job_id', s.scan_id,
               'valid_from', s.valid_from, 'valid_to', s.valid_to, 'confidence', s.confidence)
              AS data
-      FROM scoped_edges s JOIN edge_membership m USING (relationship_id)
+      FROM scoped_edges s
     UNION ALL
     SELECT 'aggregate:' || b.id, jsonb_build_object(
               'type', CASE WHEN b.kind = 'cve_cluster' THEN 'AFFECTED_BY' ELSE 'HAS_FINDING' END,
