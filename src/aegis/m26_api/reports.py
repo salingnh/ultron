@@ -70,9 +70,11 @@ SNAPSHOT_QUERY = (
     "           f.last_seen, a.canonical_key AS asset_key, a.kind AS asset_kind,"
     "           a.owner, a.exposure, a.criticality"
     "      FROM finding f JOIN asset a ON a.asset_id = f.asset_id"
-    "     WHERE (%(campaign)s::uuid IS NULL OR EXISTS ("
-    "             SELECT 1 FROM asset_campaign ac"
-    "              WHERE ac.asset_id = f.asset_id AND ac.campaign_id = %(campaign)s::uuid))"
+    "     WHERE ((%(campaign)s::uuid IS NULL AND %(project)s::uuid IS NULL) OR EXISTS ("
+    "             SELECT 1 FROM asset_campaign ac JOIN campaign c USING (campaign_id)"
+    "              WHERE ac.asset_id = f.asset_id"
+    "                AND (%(campaign)s::uuid IS NULL OR ac.campaign_id = %(campaign)s::uuid)"
+    "                AND (%(project)s::uuid IS NULL OR c.project_id = %(project)s::uuid)))"
     "), status_at AS ("
     "    SELECT DISTINCT ON (ft.finding_id) ft.finding_id, ft.to_status AS status"
     "      FROM finding_transition ft"
@@ -213,11 +215,18 @@ def _ordered_findings(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def snapshot_report(
-    db: psycopg.Connection[Any], *, as_of: datetime, campaign_id: str | None
+    db: psycopg.Connection[Any],
+    *,
+    as_of: datetime,
+    campaign_id: str | None,
+    project_id: str | None = None,
 ) -> dict[str, Any]:
     """The report document at `as_of`; both operations read through this one function."""
     rows = [
-        dict(row) for row in db.execute(SNAPSHOT_QUERY, {"as_of": as_of, "campaign": campaign_id})
+        dict(row)
+        for row in db.execute(
+            SNAPSHOT_QUERY, {"as_of": as_of, "campaign": campaign_id, "project": project_id}
+        )
     ]
     evidence = _evidence(db, [str(row["finding_id"]) for row in rows], as_of)
     findings = _ordered_findings(
@@ -271,10 +280,11 @@ def delta_report(
     start: datetime,
     end: datetime,
     campaign_id: str | None,
+    project_id: str | None = None,
 ) -> dict[str, Any]:
     """Two snapshots compared; each item appears in at most one list and no list repeats an id."""
-    before = snapshot_report(db, as_of=start, campaign_id=campaign_id)
-    after = snapshot_report(db, as_of=end, campaign_id=campaign_id)
+    before = snapshot_report(db, as_of=start, campaign_id=campaign_id, project_id=project_id)
+    after = snapshot_report(db, as_of=end, campaign_id=campaign_id, project_id=project_id)
     old_findings = _indexed(before["findings"], "finding_id")
     new_findings = _indexed(after["findings"], "finding_id")
     old_assets = _indexed(before["assets"], "asset_id")
@@ -335,12 +345,9 @@ def _bad_request(message: str, field: str) -> ApiError:
     )
 
 
-def _check_id(campaign_id: str | None) -> str | None:
-    if campaign_id is not None and validation.errors(
-        "common/ids.v2.schema.json#/$defs/Id", campaign_id
-    ):
-        raise _bad_request("campaign_id is not a valid id", "/campaign_id")
-    return campaign_id
+def _check_id(name: str, value: str | None) -> None:
+    if value is not None and validation.errors("common/ids.v2.schema.json#/$defs/Id", value):
+        raise _bad_request(f"{name} is not a valid id", f"/{name}")
 
 
 @router.get(
@@ -356,12 +363,14 @@ def get_snapshot(
     db: ConnectionDep,
     as_of: Annotated[datetime | None, Query()] = None,
     campaign_id: Annotated[str | None, Query()] = None,
+    project_id: Annotated[str | None, Query()] = None,
 ) -> dict[str, Any]:
     _trace(request, response)
     del principal
-    _check_id(campaign_id)
+    _check_id("campaign_id", campaign_id)
+    _check_id("project_id", project_id)
     moment = _aware("as_of", as_of) if as_of is not None else datetime.now(UTC)
-    document = snapshot_report(db, as_of=moment, campaign_id=campaign_id)
+    document = snapshot_report(db, as_of=moment, campaign_id=campaign_id, project_id=project_id)
     return _validated(document, SNAPSHOT_PATH, "a report snapshot")
 
 
@@ -379,15 +388,19 @@ def get_delta(
     start: Annotated[datetime, Query(alias="from")],
     end: Annotated[datetime, Query(alias="to")],
     campaign_id: Annotated[str | None, Query()] = None,
+    project_id: Annotated[str | None, Query()] = None,
 ) -> dict[str, Any]:
     _trace(request, response)
     del principal
-    _check_id(campaign_id)
+    _check_id("campaign_id", campaign_id)
+    _check_id("project_id", project_id)
     moment_from = _aware("from", start)
     moment_to = _aware("to", end)
     if moment_from >= moment_to:
         raise _bad_request("from must be earlier than to", "/from")
-    document = delta_report(db, start=moment_from, end=moment_to, campaign_id=campaign_id)
+    document = delta_report(
+        db, start=moment_from, end=moment_to, campaign_id=campaign_id, project_id=project_id
+    )
     return _validated(document, DELTA_PATH, "a report delta")
 
 

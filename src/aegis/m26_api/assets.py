@@ -1,24 +1,8 @@
-"""M26 asset graph REST (card G1.4b): `getAssetGraph` and `getAssetHistory`.
+"""M26 operator reads for asset inventory, graph neighbourhoods and history.
 
-Contract: `contracts/api/openapi.v2.yaml` operations `getAssetGraph` and `getAssetHistory`, plus the
-output schema of `contracts/mcp/graph-queries.v2.schema.json#/$defs/get_asset_neighbors` (the REST
-graph endpoint returns exactly that document — "Dùng chung cho Web UI qua REST") and the inline
-`Asset` component of the OpenAPI document.
-
-Deliberate choices:
-
-* `GET /assets` stays `deferred` in the contract (`x-aegis-status: deferred`, "asset/cursor query
-  not locked"), so this module does **not** implement it: an endpoint the contract forbids writing
-  code against is not a gap to fill here.
-* These two operations document only `200` in the contract; a malformed id/parameter and an unknown
-  asset still answer the contract's `error.v2` (`400 INPUT_INVALID`, `404`), because a UI cannot
-  render a missing asset as an empty graph. That deviation is reported, not hidden.
-* The graph endpoint is read-only and operator-authenticated like every other operator call; the
-  contract lists `security` only on the campaign/job operations, so the guard here follows the
-  general convention in the OpenAPI description ("Người vận hành xác thực bằng bearer token riêng
-  của mình"), not a per-operation entry.
-* Output is validated with `aegis.validation` before it leaves the process, so a projector/query
-  change that breaks the wire shape fails loudly instead of shipping.
+The inventory uses PostgreSQL asset membership and a stable asset ID keyset. The graph
+neighbourhood uses the MCP get_asset_neighbors projection. Response shapes are published in
+contracts/api/openapi.v2.yaml.
 """
 
 from __future__ import annotations
@@ -62,7 +46,12 @@ ID_REFERENCE = "common/ids.v2.schema.json#/$defs/Id"
 NEIGHBORS_OUTPUT = "mcp/graph-queries.v2.schema.json#/$defs/get_asset_neighbors/properties/output"
 
 #: Operations this router implements; the conformance test compares it with the contract.
-ASSET_OPERATIONS = ("getAssetGraph", "getAssetHistory", "getOperatorAssetEvidenceHistory")
+ASSET_OPERATIONS = (
+    "listAssets",
+    "getAssetGraph",
+    "getAssetHistory",
+    "getOperatorAssetEvidenceHistory",
+)
 
 _ERROR_400 = {"description": "Lỗi chuẩn (error.v2): tham số sai"}
 _ERROR_401 = {"description": "Lỗi chuẩn (error.v2): thiếu hoặc sai operator token"}
@@ -71,6 +60,24 @@ _ERROR_404 = {"description": "Lỗi chuẩn (error.v2): tài sản không tồn 
 router = APIRouter(tags=["graph"])
 
 ALIAS_LIMIT = 50
+
+_ASSET_LIST_QUERY = """
+    SELECT a.asset_id, a.canonical_key, a.kind, a.owner, a.exposure, a.criticality,
+           a.first_seen, a.last_seen
+      FROM asset a
+     WHERE ((%(campaign)s::uuid IS NULL AND %(project)s::uuid IS NULL) OR EXISTS (
+             SELECT 1 FROM asset_campaign ac JOIN campaign c USING (campaign_id)
+              WHERE ac.asset_id = a.asset_id
+                AND (%(campaign)s::uuid IS NULL OR ac.campaign_id = %(campaign)s::uuid)
+                AND (%(project)s::uuid IS NULL OR c.project_id = %(project)s::uuid)))
+       AND (%(kind)s::text IS NULL OR a.kind = %(kind)s)
+       AND (%(q)s::text IS NULL OR starts_with(lower(a.canonical_key), lower(%(q)s))
+            OR EXISTS (SELECT 1 FROM asset_alias aa WHERE aa.asset_id = a.asset_id
+                        AND starts_with(lower(aa.alias_value), lower(%(q)s))))
+       AND (%(after)s::uuid IS NULL OR a.asset_id > %(after)s::uuid)
+     ORDER BY a.asset_id
+     LIMIT %(count)s
+"""
 
 
 def _is_id(value: str) -> bool:
@@ -157,7 +164,17 @@ def _asset_view(db: psycopg.Connection[Any], row: dict[str, Any]) -> dict[str, A
         (asset_id,),
     ).fetchall()
     return {
-        "asset_id": asset_id,
+        **_asset_summary(row),
+        "aliases": [
+            {"namespace": alias["namespace"], "value": alias["alias_value"]} for alias in aliases
+        ],
+        "discovered_from": sorted(str(origin["canonical_key"]) for origin in origins),
+    }
+
+
+def _asset_summary(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "asset_id": str(row["asset_id"]),
         "canonical_key": row["canonical_key"],
         "kind": row["kind"],
         "owner": row["owner"],
@@ -165,11 +182,52 @@ def _asset_view(db: psycopg.Connection[Any], row: dict[str, Any]) -> dict[str, A
         "criticality": row["criticality"],
         "first_seen": queries.iso_z(row["first_seen"]),
         "last_seen": queries.iso_z(row["last_seen"]),
-        "aliases": [
-            {"namespace": alias["namespace"], "value": alias["alias_value"]} for alias in aliases
-        ],
-        "discovered_from": sorted(str(origin["canonical_key"]) for origin in origins),
     }
+
+
+@router.get(
+    "/assets",
+    operation_id="listAssets",
+    summary="Tìm tài sản theo dự án, chiến dịch, kind hoặc tiền tố khóa",
+    responses={400: _ERROR_400, 401: _ERROR_401},
+)
+def list_assets(
+    request: Request,
+    response: Response,
+    principal: Annotated[Principal, Depends(require_principal)],
+    db: ConnectionDep,
+    campaign_id: Annotated[str | None, Query()] = None,
+    project_id: Annotated[str | None, Query()] = None,
+    kind: Annotated[str | None, Query()] = None,
+    q: Annotated[str | None, Query(max_length=256)] = None,
+    cursor: Annotated[str | None, Query(max_length=512)] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> dict[str, Any]:
+    _trace(request, response)
+    del principal
+    for name, value in (("campaign_id", campaign_id), ("project_id", project_id)):
+        if value is not None and not _is_id(value):
+            raise _bad_request(f"{name} is not a valid id", f"/{name}")
+    if kind is not None and validation.errors("common/ids.v2.schema.json#/$defs/AssetKind", kind):
+        raise _bad_request("kind is not a valid asset kind", "/kind")
+    if cursor is not None and not _is_id(cursor):
+        raise _bad_request("cursor is not one this endpoint issued", "/cursor")
+    rows = db.execute(
+        _ASSET_LIST_QUERY,
+        {
+            "campaign": campaign_id,
+            "project": project_id,
+            "kind": kind,
+            "q": q,
+            "after": cursor,
+            "count": limit + 1,
+        },
+    ).fetchall()
+    items = [_asset_summary(row) for row in rows[:limit]]
+    body: dict[str, Any] = {"items": items}
+    if len(rows) > limit:
+        body["next_cursor"] = items[-1]["asset_id"]
+    return body
 
 
 @router.get(
