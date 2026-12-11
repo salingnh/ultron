@@ -645,6 +645,9 @@ describe('Ultron UI Reusable Components', () => {
     const completedCampaign: Campaign = {
       campaign_id: '01934f6a-0000-7000-8000-000000000088',
       project_id: '01934f6a-0000-7000-8000-000000001088',
+      project_target_version: 1,
+      run_no: 1,
+      trigger: 'manual',
       name: 'Chiến dịch đã hoàn thành',
       status: 'COMPLETED',
       policy_version: 'roe-1',
@@ -699,6 +702,9 @@ describe('Ultron UI Reusable Components', () => {
     const partialCampaign: Campaign = {
       campaign_id: '01934f6a-0000-7000-8000-000000000099',
       project_id: '01934f6a-0000-7000-8000-000000001099',
+      project_target_version: 1,
+      run_no: 1,
+      trigger: 'manual',
       name: 'Chiến dịch thiếu trường ngân sách',
       status: 'CREATED',
       policy_version: 'roe-1',
@@ -1879,6 +1885,9 @@ describe('Ultron UI Reusable Components', () => {
     const campaign: Campaign = {
       campaign_id: '01934f6a-0000-7000-8000-000000000777',
       project_id: '01934f6a-0000-7000-8000-000000001777',
+      project_target_version: 1,
+      run_no: 1,
+      trigger: 'manual',
       name: 'Chiến dịch có result_summary',
       status: 'COMPLETED',
       policy_version: 'roe-1',
@@ -2100,6 +2109,10 @@ describe('Ultron UI Reusable Components', () => {
   it('renders campaign.status_limit on CampaignDetailScreen and blocker numbers on ActivityScreen', async () => {
     const campSpy = vi.spyOn(apiClient, 'getCampaign').mockResolvedValueOnce({
       campaign_id: '01934f6a-0000-7000-8000-00000000c802',
+      project_id: '01934f6a-0000-7000-8000-000000001802',
+      project_target_version: 1,
+      run_no: 1,
+      trigger: 'manual',
       name: 'Auto-paused campaign',
       status: 'PAUSED',
       status_reason: 'Reached address budget',
@@ -2113,7 +2126,7 @@ describe('Ultron UI Reusable Components', () => {
       policy_version: 'roe-1',
       scope_id: '01934f6a-0000-7000-8000-00000000a802',
       created_at: '2026-12-02T00:00:00Z',
-    } as Campaign);
+    });
     const jobsSpy = vi.spyOn(apiClient, 'listJobs').mockResolvedValueOnce({ items: [] });
 
     render(
@@ -2136,6 +2149,9 @@ describe('Ultron UI Reusable Components', () => {
         {
           campaign_id: '01934f6a-0000-7000-8000-00000000c803',
           project_id: '01934f6a-0000-7000-8000-000000001803',
+          project_target_version: 1,
+          run_no: 1,
+          trigger: 'manual',
           name: 'Blocker activity campaign',
           status: 'RUNNING',
           policy_version: 'roe-1',

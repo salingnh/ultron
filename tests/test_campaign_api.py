@@ -44,7 +44,6 @@ def client(dsn: str) -> TestClient:
 
 
 def _assert_created(payload: dict[str, Any], *, status: str = "CREATED") -> None:
-    assert set(payload) == {"campaign_id", "status", "policy_version", "scope_id"}
     assert payload["status"] == status
     validation.validate(ID_REFERENCE, payload["campaign_id"])
     validation.validate(ID_REFERENCE, payload["scope_id"])
@@ -62,8 +61,8 @@ def _assert_error(response: Any, status_code: int, code: str) -> dict[str, Any]:
 
 def _create(client: TestClient, key: str, **overrides: Any) -> dict[str, Any]:
     response = support.create_campaign(client, key=key, body=support.campaign_body(**overrides))
-    assert response.status_code == 202, response.text
-    payload: dict[str, Any] = response.json()
+    assert response.status_code == 201, response.text
+    payload = support.open_campaign_from_project(client, response)
     _assert_created(payload)
     return payload
 
@@ -76,8 +75,8 @@ def test_create_campaign_writes_the_whole_aggregate(dsn: str, client: TestClient
     body = support.campaign_body()
     response = support.create_campaign(client, key="aggregate-1", body=body)
 
-    assert response.status_code == 202, response.text
-    payload = response.json()
+    assert response.status_code == 201, response.text
+    payload = support.open_campaign_from_project(client, response)
     _assert_created(payload)
     campaign_id, scope_id = payload["campaign_id"], payload["scope_id"]
 
@@ -604,8 +603,8 @@ def test_the_seed_targets_become_assets(dsn: str, client: TestClient) -> None:
     )
     before = support.count(dsn, "asset")
     first = support.create_campaign(client, key="seed-assets-1", body=body)
-    assert first.status_code == 202, first.text
-    campaign_id = first.json()["campaign_id"]
+    assert first.status_code == 201, first.text
+    campaign_id = first.json()["open_campaign"]["campaign_id"]
     assert support.count(dsn, "asset") == before + 2, "a keyword seed has no identity and no asset"
 
     assets = support.fetch_all(
@@ -625,12 +624,12 @@ def test_the_seed_targets_become_assets(dsn: str, client: TestClient) -> None:
 
     after = support.count(dsn, "asset")
     second = support.create_campaign(client, key="seed-assets-2", body=body)
-    assert second.status_code == 202, second.text
+    assert second.status_code == 201, second.text
     assert support.count(dsn, "asset") == after, "a second campaign must reuse the asset rows"
     campaign_two = support.fetch_all(
         dsn,
         "SELECT asset_id FROM aegis.asset_campaign WHERE campaign_id = %s",
-        (second.json()["campaign_id"],),
+        (second.json()["open_campaign"]["campaign_id"],),
     )
     assert len(campaign_two) == 2
 
@@ -823,8 +822,8 @@ def test_an_image_seed_is_an_oci_image_target(dsn: str, client: TestClient) -> N
     digest = "sha256:" + "9a" * 32
     body = support.campaign_body(targets={"images": [digest]})
     response = support.create_campaign(client, key="artifact-seed", body=body)
-    assert response.status_code == 202, response.text
-    campaign_id = response.json()["campaign_id"]
+    assert response.status_code == 201, response.text
+    campaign_id = response.json()["open_campaign"]["campaign_id"]
     seeds = support.fetch_all(
         dsn,
         "SELECT kind, raw_value, canonical_key FROM aegis.campaign_target"
@@ -855,8 +854,8 @@ def test_a_pause_caused_by_a_platform_limit_is_read_as_numbers_until_the_next_tr
 ) -> None:
     """Item 265: campaign.v2 `status_limit` through the real write path and migration 0018."""
     created = support.create_campaign(client, key="status-limit", body=support.campaign_body())
-    assert created.status_code == 202, created.text
-    campaign_id = created.json()["campaign_id"]
+    assert created.status_code == 201, created.text
+    campaign_id = created.json()["open_campaign"]["campaign_id"]
     limit = {
         "code": "CAMPAIGN_ADDRESS_BUDGET",
         "addresses": 65,

@@ -79,7 +79,7 @@ def _seed_campaign_rows(
         connection.execute(
             "INSERT INTO project_policy (project_id, version, policy, policy_hash, created_by)"
             " VALUES (%s, 1, %s, %s, %s) ON CONFLICT (project_id, version) DO NOTHING",
-            (project_id, Jsonb(policy or POLICY), "1" * 64, Jsonb(ACTOR)),
+            (project_id, policy or POLICY, "1" * 64, Jsonb(ACTOR)),
         )
         connection.execute(
             "INSERT INTO campaign (campaign_id, name, objective, current_policy_version, scope_id,"

@@ -32,13 +32,19 @@ DECLARE
                      "discriminating": true, "reason": "0014 fixture"}'::jsonb;
   refused int := 0;
 BEGIN
+  INSERT INTO project (project_id, name, objective, status, on_expiry, created_by)
+    VALUES (camp, 'Verification run', '0014 fixture', 'ACTIVE', 'skip_new_runs', '{"kind":"operator","id":"fixture"}');
+  INSERT INTO project_target_version (project_id, version, targets, targets_hash, created_by)
+    VALUES (camp, 1, '{"domains":["verify.example"]}', repeat('7', 64), '{"kind":"operator","id":"fixture"}');
+  INSERT INTO project_policy (project_id, version, policy, policy_hash, created_by)
+    VALUES (camp, 1, '{"network_profile":"lab","max_parallel_jobs":10,"max_duration_hours":168}', repeat('7', 64), '{"kind":"operator","id":"fixture"}');
   INSERT INTO policy_snapshot
     VALUES ('roe-14', camp, '{"network_profile":"lab","max_parallel_jobs":10,"max_duration_hours":168}',
             repeat('7', 64), '{"kind":"operator","id":"fixture"}');
   INSERT INTO scope_snapshot VALUES (scope, camp, '{"domains":["verify.example"]}');
-  INSERT INTO campaign (campaign_id, name, objective, current_policy_version, scope_id, created_by)
+  INSERT INTO campaign (campaign_id, name, objective, current_policy_version, scope_id, created_by, project_id, project_target_version, trigger)
     VALUES (camp, 'Verification run', '0014 fixture', 'roe-14', scope,
-            '{"kind":"operator","id":"fixture"}');
+            '{"kind":"operator","id":"fixture"}', camp, 1, 'manual');
   INSERT INTO campaign_target VALUES (seed, scope, 'ip', '10.114.60.31', 'ip:10.114.60.31');
   INSERT INTO asset (asset_id, canonical_key, kind, first_seen, last_seen, normalization_version)
     VALUES (asset, 'service:10.114.60.31:80/tcp', 'service', now(), now(), 'aegis-norm/1');

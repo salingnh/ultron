@@ -486,6 +486,7 @@ class FakeContext:
         policy: Mapping[str, Any] | None = None,
         spent_tokens: int = 0,
         spent_cost_usd: float = 0.0,
+        idle_cycles: int = 0,
         graph_revision: int = 0,
         campaign_id: str = CAMPAIGN_ID,
         objective_text: str = "Discover the lab domain's subdomains and resolve them",
@@ -509,6 +510,7 @@ class FakeContext:
         )
         self.spent_tokens = spent_tokens
         self.spent_cost_usd = spent_cost_usd
+        self.idle_cycles = idle_cycles
         self.graph_revision = graph_revision
         self.cursors: list[int] = []
 
@@ -528,8 +530,8 @@ class FakeContext:
             surface_total=self.surface_total,
             jobs=self.jobs,
             spent_tokens=self.spent_tokens,
+            idle_cycles=self.idle_cycles,
             spent_cost_usd=self.spent_cost_usd,
-            idle_cycles=0,
         )
 
 

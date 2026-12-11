@@ -7,6 +7,9 @@
   "required": [
     "campaign_id",
     "project_id",
+    "project_target_version",
+    "trigger",
+    "run_no",
     "name",
     "status",
     "policy_version",
