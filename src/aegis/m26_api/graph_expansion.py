@@ -44,12 +44,11 @@ _CANDIDATES = (
                       coalesce((e.epss->>'score')::double precision, -1) DESC, l.vulnerability_id
            ) AS pos
       FROM latest l
-      LEFT JOIN vulnerability_current n ON n.vulnerability_id = l.vulnerability_id
-           AND n.source = 'nvd' AND NOT n.withdrawn
-      LEFT JOIN vulnerability_current k ON k.vulnerability_id = l.vulnerability_id
-           AND k.source = 'kev' AND NOT k.withdrawn
-      LEFT JOIN vulnerability_current e ON e.vulnerability_id = l.vulnerability_id
-           AND e.source = 'epss' AND NOT e.withdrawn
+    """
+    + view.current_intel_join("l", "n", "nvd", "cvss")
+    + view.current_intel_join("l", "k", "kev", "kev")
+    + view.current_intel_join("l", "e", "epss", "epss")
+    + """
      WHERE l.package_asset_id = %(asset)s::uuid AND l.matched
 )
 SELECT (SELECT count(*) FROM ranked) AS total,

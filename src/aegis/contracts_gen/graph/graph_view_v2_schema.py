@@ -48,6 +48,7 @@ class EdgeType(StrEnum):
     ALIAS_OF = "ALIAS_OF"
     AFFECTED_BY = "AFFECTED_BY"
     HAS_FINDING = "HAS_FINDING"
+    SEED = "SEED"
 
 
 class Severity(StrEnum):
@@ -316,9 +317,9 @@ class GraphView(BaseModel):
         | GraphFindingCluster
         | GraphVulnerabilityNode
     ] = Field(..., max_length=2000)
-    edges: list[GraphRelationship | GraphAggregateEdge | GraphCandidateEdge] = Field(
-        ..., max_length=5000
-    )
+    edges: list[
+        GraphRelationship | GraphAggregateEdge | GraphCandidateEdge | GraphSeedEdge
+    ] = Field(..., max_length=5000)
     truncated: bool
     truncation_reasons: list[TruncationReason]
     limits_applied: GraphViewLimits

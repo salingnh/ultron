@@ -2607,7 +2607,7 @@ export interface components {
         /** @enum {string} */
         NodeKind: "domain" | "ip" | "service" | "application" | "url" | "email" | "oci_image" | "repo" | "repo_snapshot" | "artifact" | "package" | "cloud_resource" | "k8s_workload" | "target" | "cve_cluster" | "finding_cluster";
         /** @enum {string} */
-        EdgeType: "SUBDOMAIN_OF" | "RESOLVES_TO" | "EXPOSES" | "SERVES" | "HAS_ENDPOINT" | "HAS_ARTIFACT" | "CONTAINS_PACKAGE" | "DISCOVERED_FROM" | "SNAPSHOT_OF" | "ALIAS_OF" | "AFFECTED_BY" | "HAS_FINDING";
+        EdgeType: "SUBDOMAIN_OF" | "RESOLVES_TO" | "EXPOSES" | "SERVES" | "HAS_ENDPOINT" | "HAS_ARTIFACT" | "CONTAINS_PACKAGE" | "DISCOVERED_FROM" | "SNAPSHOT_OF" | "ALIAS_OF" | "AFFECTED_BY" | "HAS_FINDING" | "SEED";
         /** @enum {string} */
         "$defs-Severity": "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO" | "UNRATED" | "NONE";
         CveCounts: {
@@ -2767,7 +2767,7 @@ export interface components {
             as_of: components["schemas"]["Timestamp"] | null;
             revision: number;
             nodes: (components["schemas"]["GraphAssetNode"] | components["schemas"]["GraphTargetNode"] | components["schemas"]["GraphCveCluster"] | components["schemas"]["GraphFindingCluster"] | components["schemas"]["GraphVulnerabilityNode"])[];
-            edges: (components["schemas"]["GraphRelationship"] | components["schemas"]["GraphAggregateEdge"] | components["schemas"]["GraphCandidateEdge"])[];
+            edges: (components["schemas"]["GraphRelationship"] | components["schemas"]["GraphAggregateEdge"] | components["schemas"]["GraphCandidateEdge"] | components["schemas"]["GraphSeedEdge"])[];
             truncated: boolean;
             truncation_reasons: ("nodes" | "edges" | "timeout")[];
             limits_applied: components["schemas"]["GraphViewLimits"];
@@ -2777,7 +2777,7 @@ export interface components {
                 /** @enum {string} */
                 NodeKind: "domain" | "ip" | "service" | "application" | "url" | "email" | "oci_image" | "repo" | "repo_snapshot" | "artifact" | "package" | "cloud_resource" | "k8s_workload" | "target" | "cve_cluster" | "finding_cluster";
                 /** @enum {string} */
-                EdgeType: "SUBDOMAIN_OF" | "RESOLVES_TO" | "EXPOSES" | "SERVES" | "HAS_ENDPOINT" | "HAS_ARTIFACT" | "CONTAINS_PACKAGE" | "DISCOVERED_FROM" | "SNAPSHOT_OF" | "ALIAS_OF" | "AFFECTED_BY" | "HAS_FINDING";
+                EdgeType: "SUBDOMAIN_OF" | "RESOLVES_TO" | "EXPOSES" | "SERVES" | "HAS_ENDPOINT" | "HAS_ARTIFACT" | "CONTAINS_PACKAGE" | "DISCOVERED_FROM" | "SNAPSHOT_OF" | "ALIAS_OF" | "AFFECTED_BY" | "HAS_FINDING" | "SEED";
                 /** @enum {string} */
                 Severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO" | "UNRATED" | "NONE";
                 CveCounts: {

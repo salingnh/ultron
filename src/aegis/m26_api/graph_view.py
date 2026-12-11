@@ -125,6 +125,18 @@ scope AS (
 )
 """
 
+
+def current_intel_join(candidate: str, alias: str, source: str, column: str) -> str:
+    """Join the latest revision first, then suppress withdrawals, as the current view does."""
+    return f"""
+      LEFT JOIN LATERAL (
+          SELECT {column}, withdrawn FROM vulnerability_revision
+           WHERE vulnerability_id = {candidate}.vulnerability_id AND source = '{source}'
+           ORDER BY created_at DESC LIMIT 1
+      ) {alias} ON NOT {alias}.withdrawn
+    """
+
+
 OVERVIEW = (
     "WITH "
     + SCOPED_CTES
@@ -133,15 +145,15 @@ OVERVIEW = (
     + r"""
 , candidate_ids AS (
     SELECT DISTINCT vulnerability_id FROM latest WHERE matched
-), intel AS (
+), intel AS MATERIALIZED (
     SELECT r.vulnerability_id,
            coalesce(upper(nvd.cvss->>'base_severity'), 'NONE') AS severity,
            kev.kev IS NOT NULL AS kev
       FROM candidate_ids r
-      LEFT JOIN vulnerability_current nvd ON nvd.vulnerability_id = r.vulnerability_id
-           AND nvd.source = 'nvd' AND NOT nvd.withdrawn
-      LEFT JOIN vulnerability_current kev ON kev.vulnerability_id = r.vulnerability_id
-           AND kev.source = 'kev' AND NOT kev.withdrawn
+    """
+    + current_intel_join("r", "nvd", "nvd", "cvss")
+    + current_intel_join("r", "kev", "kev", "kev")
+    + r"""
 ), candidates AS MATERIALIZED (
     SELECT l.package_asset_id AS asset_id, l.vulnerability_id, i.severity, i.kev
       FROM latest l JOIN intel i USING (vulnerability_id)
@@ -169,9 +181,11 @@ OVERVIEW = (
      WHERE (%(severity)s::text[] IS NULL OR f.severity = ANY(%(severity)s))
        AND (%(statuses)s::text[] IS NULL OR coalesce(t.to_status, f.status) = ANY(%(statuses)s))
        AND (%(kev)s::boolean IS NULL OR %(kev)s = EXISTS (
-           SELECT 1 FROM vulnerability_current k
-            WHERE k.source = 'kev' AND NOT k.withdrawn AND k.kev IS NOT NULL
-              AND k.vulnerability_id = ANY(f.vulnerability_ids)
+           SELECT 1 FROM unnest(f.vulnerability_ids) AS id(vulnerability_id)
+    """
+    + current_intel_join("id", "k", "kev", "kev")
+    + r"""
+            WHERE k.kev IS NOT NULL
        ))
      GROUP BY f.asset_id, coalesce(t.to_status, f.status)
 ), findings AS MATERIALIZED (
@@ -213,6 +227,15 @@ OVERVIEW = (
         'kev', count(*) FILTER (WHERE kev)
     ) AS counts
       FROM cve_anchors GROUP BY anchor
+), scoped_targets AS MATERIALIZED (
+    SELECT t.*, c.campaign_id
+      FROM scope JOIN campaign c USING (campaign_id)
+      JOIN campaign_target t USING (scope_id)
+     WHERE %(asset_ids)s::uuid[] IS NULL AND %(root)s::uuid IS NULL
+       AND %(group_key)s::text IS NULL AND t.created_at <= %(at)s
+       AND %(statuses)s::text[] IS NULL
+       AND %(severity)s::text[] IS NULL AND %(kev)s::boolean IS NULL
+       AND (%(q)s::text IS NULL OR coalesce(t.canonical_key, t.raw_value) ILIKE %(q)s)
 ), node_rows AS (
     SELECT 'asset:' || a.asset_id AS id, a.kind, a.canonical_key AS sort_key, jsonb_strip_nulls(
         jsonb_build_object('type', 'asset', 'kind', a.kind, 'asset_id', a.asset_id,
@@ -227,14 +250,10 @@ OVERVIEW = (
            jsonb_strip_nulls(jsonb_build_object(
              'type','target', 'kind','target', 'label', t.raw_value, 'target_id', t.target_id,
              'canonical_key', t.canonical_key, 'target_kind', t.kind,
-             'campaign_ids', ARRAY[c.campaign_id], 'first_seen', t.created_at))
-      FROM scope JOIN campaign c USING (campaign_id)
-      JOIN campaign_target t USING (scope_id)
-     WHERE %(asset_ids)s::uuid[] IS NULL AND %(root)s::uuid IS NULL
-       AND %(group_key)s::text IS NULL AND t.created_at <= %(at)s
-       AND %(statuses)s::text[] IS NULL
-       AND %(severity)s::text[] IS NULL AND %(kev)s::boolean IS NULL
-       AND (%(q)s::text IS NULL OR coalesce(t.canonical_key, t.raw_value) ILIKE %(q)s)
+             'campaign_ids', array_agg(t.campaign_id ORDER BY t.campaign_id),
+             'first_seen', t.created_at))
+      FROM scoped_targets t
+     GROUP BY t.target_id, t.canonical_key, t.raw_value, t.kind, t.created_at
     UNION ALL
     SELECT 'cve-cluster:' || a.asset_id, 'cve_cluster', a.canonical_key,
            jsonb_build_object('type','cve_cluster', 'kind','cve_cluster',
@@ -268,7 +287,7 @@ OVERVIEW = (
     SELECT o.* FROM ordered o CROSS JOIN page_start
      WHERE pos > after_pos ORDER BY pos LIMIT %(limit)s + 1
 ), page_assets AS (
-    SELECT (data->>'asset_id')::uuid AS asset_id, id, kind
+    SELECT (data->>'asset_id')::uuid AS asset_id, id, kind, pos
       FROM page_nodes WHERE data->>'type' = 'asset'
 ), latest_fingerprints AS MATERIALIZED (
     SELECT DISTINCT ON (o.subject_asset_id, o.predicate)
@@ -326,6 +345,35 @@ OVERVIEW = (
            max(confidence) FILTER (WHERE newest = 1) AS confidence
       FROM ranked_sightings
      GROUP BY relationship_id, type, from_asset_id, to_asset_id, valid_from, valid_to
+), seed_links AS (
+    -- Paths also accept explicit target provenance or the declared canonical asset.
+    SELECT t.target_id, a.asset_id, t.campaign_id, t.created_at AS observed_at,
+           NULL::uuid AS provenance_id, NULL::uuid AS source_job_id
+      FROM page_assets pa JOIN asset a USING (asset_id)
+      JOIN scoped_targets t ON t.canonical_key = a.canonical_key
+    UNION ALL
+    SELECT p.from_target_id, p.asset_id, p.campaign_id, p.observed_at,
+           p.provenance_id, p.source_job_id
+      FROM page_assets pa JOIN asset_provenance p USING (asset_id)
+      JOIN scoped_targets t ON t.target_id = p.from_target_id AND t.campaign_id = p.campaign_id
+     WHERE p.observed_at <= %(at)s
+), page_seeds AS (
+    SELECT s.target_id, s.asset_id,
+           array_agg(DISTINCT s.campaign_id ORDER BY s.campaign_id) AS campaigns,
+           (array_agg(s.observed_at ORDER BY s.provenance_id IS NOT NULL DESC,
+                     s.observed_at DESC, s.provenance_id DESC, s.campaign_id DESC))[1]
+               AS observed_at,
+           (array_agg(s.source_job_id ORDER BY s.provenance_id IS NOT NULL DESC,
+                     s.observed_at DESC, s.provenance_id DESC, s.campaign_id DESC))[1]
+               AS source_job_id
+      FROM seed_links s
+      JOIN ordered t ON t.id = 'target:' || s.target_id
+      JOIN page_assets a USING (asset_id)
+      JOIN asset_campaign ac ON ac.asset_id = s.asset_id AND ac.campaign_id = s.campaign_id
+      CROSS JOIN page_start
+     WHERE a.pos <= after_pos + %(limit)s AND ac.first_seen <= %(at)s
+       AND (%(types)s::text[] IS NULL OR 'SEED' = ANY(%(types)s))
+     GROUP BY s.target_id, s.asset_id
 ), page_edges AS (
     SELECT 'rel:' || s.relationship_id AS id,
            jsonb_build_object('type', s.type, 'from', 'asset:' || s.from_asset_id,
@@ -334,6 +382,12 @@ OVERVIEW = (
               'valid_from', s.valid_from, 'valid_to', s.valid_to, 'confidence', s.confidence)
              AS data
       FROM scoped_edges s
+    UNION ALL
+    SELECT 'seed:' || target_id || ':' || asset_id, jsonb_strip_nulls(jsonb_build_object(
+              'type', 'SEED', 'from', 'target:' || target_id, 'to', 'asset:' || asset_id,
+              'campaign_ids', campaigns, 'observed_at', observed_at,
+              'source_job_id', source_job_id))
+      FROM page_seeds
     UNION ALL
     SELECT 'aggregate:' || b.id, jsonb_build_object(
               'type', CASE WHEN b.kind = 'cve_cluster' THEN 'AFFECTED_BY' ELSE 'HAS_FINDING' END,
