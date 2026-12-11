@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
+from typing import Any
 from uuid import uuid4
 
 import psycopg
@@ -185,15 +186,19 @@ def _seed_job(conn: psycopg.Connection[tuple[object, ...]], campaign_id: str) ->
 
 
 def _seed_finding(
-    conn: psycopg.Connection[tuple[object, ...]], rule_id: str, campaign_id: str, job_id: str
+    conn: psycopg.Connection[tuple[object, ...]],
+    rule_id: str,
+    campaign_id: str,
+    job_id: str,
+    asset_key: str = "dns:findings.lab.aegis.test",
 ) -> str:
     finding_id = str(uuid7())
     conn.execute(
         "INSERT INTO aegis.finding (finding_id, fingerprint, asset_id, rule_id, category, title,"
         " status, first_seen, last_seen, first_job_id, first_campaign_id)"
         " SELECT %s, %s, asset_id, %s, 'exposure', %s, 'CANDIDATE', now(), now(), %s, %s"
-        "   FROM aegis.asset WHERE canonical_key = 'dns:findings.lab.aegis.test'",
-        (finding_id, uuid4().hex * 2, rule_id, rule_id, job_id, campaign_id),
+        "   FROM aegis.asset WHERE canonical_key = %s",
+        (finding_id, uuid4().hex * 2, rule_id, rule_id, job_id, campaign_id, asset_key),
     )
     return finding_id
 
@@ -235,6 +240,7 @@ def test_project_diff_reads_finding_runs_through_the_campaign_jobs(
     c1 = created.json()["open_campaign"]["campaign_id"]
     with psycopg.connect(dsn) as conn:
         base_job = _seed_job(conn, c1)
+        _cover(conn, base_job[0], "dns:findings.lab.aegis.test")
         gone = _seed_finding(conn, "rule.gone", c1, base_job[0])
         not_rechecked = _seed_finding(conn, "rule.not-rechecked", c1, base_job[0])
         _seed_finding_run(conn, gone, base_job, seen=True, minute=0)
@@ -291,6 +297,128 @@ def test_project_diff_reads_finding_runs_through_the_campaign_jobs(
         "regressed": 0,
         "unverified": 3,
     }
+
+
+def _cover(conn: psycopg.Connection[tuple[object, ...]], job_id: str, *subjects: str) -> None:
+    """Give a seeded job the evidence that it completely checked `subjects`."""
+    conn.execute(
+        "INSERT INTO aegis.ingestion_inbox (event_id, dedup_key, job_id, payload_hash, status,"
+        " hash_version, coverage) VALUES (%s, %s, %s, %s, 'accepted', 'aegis-c14n/1', %s)",
+        (
+            job_id,
+            f"diff:{job_id}",
+            job_id,
+            "0" * 64,
+            Jsonb({"subjects": list(subjects), "complete": True}),
+        ),
+    )
+    conn.execute(
+        "UPDATE aegis.scan_job SET status = 'SUCCEEDED', envelope_event_id = %s WHERE job_id = %s",
+        (job_id, job_id),
+    )
+
+
+def _observe_version(
+    conn: psycopg.Connection[tuple[object, ...]], campaign_id: str, job_id: str, version: str
+) -> None:
+    row = conn.execute(
+        "INSERT INTO aegis.graph_revision (campaign_id, causal_job_id, envelope_event_id)"
+        " VALUES (%s, %s, %s) RETURNING revision",
+        (campaign_id, job_id, job_id),
+    ).fetchone()
+    assert row is not None
+    conn.execute(
+        "INSERT INTO aegis.observation (observation_id, campaign_id, scan_id, envelope_event_id,"
+        " revision, subject_asset_id, predicate, value, value_hash, provider, provider_version,"
+        " observed_at) SELECT %s, %s, %s, %s, %s, asset_id, 'service.product', %s, %s, 'dnsx',"
+        " '1.0.0', now() FROM aegis.asset WHERE canonical_key = 'dns:evidence.lab.aegis.test'",
+        (str(uuid7()), campaign_id, job_id, job_id, row[0], Jsonb(version), uuid4().hex * 2),
+    )
+
+
+@requires_postgres
+def test_project_diff_needs_base_coverage_and_tags_returned_by_finding(
+    dsn: str, client: TestClient
+) -> None:
+    key = "dns:evidence.lab.aegis.test"
+    created = client.post(
+        f"{support.API}/projects",
+        json={
+            **support.campaign_body(
+                name="Evidence Diff", targets={"domains": ["evidence.lab.aegis.test"]}
+            ),
+            "start_now": True,
+        },
+        headers={**support.auth(), "Idempotency-Key": "diff-evidence-1"},
+    )
+    assert created.status_code == 201, created.text
+    pid = created.json()["project_id"]
+    runs = [created.json()["open_campaign"]["campaign_id"]]
+
+    def next_run() -> str:
+        cancelled = client.post(
+            f"{support.API}/campaigns/{runs[-1]}/cancel",
+            json={"reason": "done"},
+            headers=support.auth(),
+        )
+        assert cancelled.status_code == 200, cancelled.text
+        started = client.post(
+            f"{support.API}/projects/{pid}/campaigns",
+            headers={**support.auth(), "Idempotency-Key": f"diff-evidence-{len(runs) + 1}"},
+        )
+        assert started.status_code == 202, started.text
+        campaign_id = str(started.json()["campaign_id"])
+        runs.append(campaign_id)
+        return campaign_id
+
+    # Run 1 sees one finding and checks another without seeing it.
+    with psycopg.connect(dsn) as conn:
+        job1 = _seed_job(conn, runs[0])
+        returned = _seed_finding(conn, "rule.returned", runs[0], job1[0], key)
+        checked_only = _seed_finding(conn, "rule.checked-only", runs[0], job1[0], key)
+        _seed_finding_run(conn, returned, job1, seen=True, minute=0)
+        _seed_finding_run(conn, checked_only, job1, seen=False, minute=0)
+
+    # Run 2, the base, reports neither of them and has no coverage evidence at all.
+    base = next_run()
+    with psycopg.connect(dsn) as conn:
+        base_job = _seed_job(conn, base)
+
+    current = next_run()
+    with psycopg.connect(dsn) as conn:
+        job3 = _seed_job(conn, current)
+        _cover(conn, job3[0], key)
+        _observe_version(conn, current, job3[0], "2.0")
+        first = _seed_finding(conn, "rule.first", current, job3[0], key)
+        for finding_id in (returned, checked_only, first):
+            _seed_finding_run(conn, finding_id, job3, seen=True, minute=2)
+
+    def diff() -> dict[str, Any]:
+        response = client.get(f"{support.API}/projects/{pid}/diff", headers=support.auth())
+        assert response.status_code == 200, response.text
+        body: dict[str, Any] = response.json()
+        assert body["base"]["campaign_id"] == base
+        return body
+
+    def tags(items: list[dict[str, Any]]) -> dict[str, str]:
+        return {item["finding_id"]: item["tag"] for item in items}
+
+    expected_tags = {returned: "returned", checked_only: "first_time", first: "first_time"}
+
+    # No coverage evidence in the base: nothing can be called new or changed.
+    uncovered = diff()
+    assert uncovered["findings"]["new"] == []
+    assert tags(uncovered["findings"]["base_uncovered"]) == expected_tags
+    assert uncovered["versions"]["changed"] == []
+    assert [item["canonical_key"] for item in uncovered["versions"]["base_uncovered"]] == [key]
+
+    with psycopg.connect(dsn) as conn:
+        _cover(conn, base_job[0], key)
+    covered = diff()
+    assert covered["findings"]["base_uncovered"] == []
+    assert tags(covered["findings"]["new"]) == expected_tags
+    assert covered["versions"]["base_uncovered"] == []
+    assert [item["canonical_key"] for item in covered["versions"]["changed"]] == [key]
 
 
 def test_every_contract_finding_status_is_open_fixed_or_operator_closed() -> None:

@@ -5,12 +5,14 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import psycopg
 import pytest
 from psycopg.rows import dict_row
 
-from aegis.m01_campaign.projects import create_project
+from aegis.m01_campaign.projects import create_project, start_project_campaign
+from aegis.m02_orchestrator import project_scheduler
 from aegis.m02_orchestrator.project_scheduler import tick_project_scheduler
 from tests import campaign_support as support
 
@@ -160,3 +162,71 @@ def test_scheduler_on_expiry_cancel_active_and_skip_new_runs(dsn: str) -> None:
         "skipped",
         "authorization_expired",
     )
+
+
+@requires_postgres
+def test_scheduler_failing_project_never_blocks_another(
+    dsn: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def create(conn: psycopg.Connection[Any], name: str) -> str:
+        proj = create_project(
+            conn,
+            body={
+                **support.campaign_body(name=name),
+                "schedule": {"kind": "interval", "every_minutes": 15},
+                "start_now": False,
+            },
+            actor=ACTOR,
+            trace_id="d" * 32,
+        )
+        return str(proj["project_id"])
+
+    with psycopg.connect(dsn, row_factory=dict_row) as conn:
+        # Separate transactions: the failing project is older, so every tick reaches it first.
+        with conn.transaction():
+            broken = create(conn, "Broken")
+        with conn.transaction():
+            healthy = create(conn, "Healthy")
+        row = conn.execute("SELECT max(created_at) AS at FROM aegis.project_schedule").fetchone()
+        assert row is not None
+        created_at = row["at"]
+
+    real_start = start_project_campaign
+
+    def start(conn: psycopg.Connection[Any], **kwargs: Any) -> dict[str, Any]:
+        campaign = real_start(conn, **kwargs)
+        if kwargs["project_id"] == broken:
+            conn.execute("SELECT 1 / 0")  # a database error after this project's writes
+        return campaign
+
+    monkeypatch.setattr(project_scheduler, "start_project_campaign", start)
+
+    def written(project_id: str) -> tuple[list[str], int]:
+        with psycopg.connect(dsn, row_factory=dict_row) as conn:
+            fires = conn.execute(
+                "SELECT outcome, reason FROM aegis.project_fire WHERE project_id = %s"
+                " ORDER BY scheduled_for",
+                (project_id,),
+            ).fetchall()
+            runs = conn.execute(
+                "SELECT count(*) AS n FROM aegis.campaign WHERE project_id = %s", (project_id,)
+            ).fetchone()
+        assert runs is not None
+        return [f["reason"] or f["outcome"] for f in fires], runs["n"]
+
+    first = tick_project_scheduler(dsn, now=created_at + timedelta(minutes=35))
+    assert (first.projects_failed, first.campaigns_started, first.fires_skipped) == (1, 1, 1)
+    assert written(healthy) == (["missed", "created"], 1)
+    assert written(broken) == ([], 0)  # its whole transaction rolled back
+    assert broken in caplog.text
+
+    second = tick_project_scheduler(dsn, now=created_at + timedelta(minutes=50))
+    assert (second.projects_failed, second.fires_skipped) == (1, 1)
+    assert written(healthy) == (["missed", "created", "overlap"], 1)
+    assert written(broken) == ([], 0)
+
+    # The slots stayed due: once the cause is gone the project catches up.
+    monkeypatch.setattr(project_scheduler, "start_project_campaign", real_start)
+    third = tick_project_scheduler(dsn, now=created_at + timedelta(minutes=50))
+    assert (third.projects_failed, third.campaigns_started) == (0, 1)
+    assert written(broken) == (["missed", "missed", "created"], 1)
