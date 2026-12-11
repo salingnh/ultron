@@ -79,7 +79,11 @@ function GraphDetails({ node, edge, allNodes, allEdges, expansion, activeCluster
         {Object.entries(node.finding_counts).map(([status, count]) => <p key={status}>{status} · {count}</p>)}
       </>}
       {node?.type === 'finding' && <Link to={'/findings/' + encodeURIComponent(node.finding_id)}>Xem finding</Link>}
-      {node?.type === 'target' && <CopyableId value={node.canonical_key || node.label} />}
+      {node?.type === 'target' && <>
+        <CopyableId value={node.canonical_key || node.label} />
+        <p>{kinds[node.kind]} · {node.campaign_ids.length} lượt chạy</p>
+        <p>Phiên bản mục tiêu {node.project_target_versions.join(', ')}</p>
+      </>}
       {node?.type === 'finding_cluster' && Object.entries(node.counts).map(([status, count]) => <p key={status}>{status} · {count}</p>)}
       {node?.type === 'cve_cluster' &&
         <p>{node.counts.critical} Nghiêm trọng · {node.counts.high} Cao · {node.counts.kev} KEV</p>}
@@ -217,7 +221,12 @@ export default function GraphExplorer() {
       if (id.startsWith('cve-cluster:')) add(entry.pages[entry.index]);
       else for (const page of entry.pages.slice(0, entry.index + 1)) add(page);
     }
-    if (highlighted) add(highlighted);
+    if (highlighted) {
+      add({
+        nodes: highlighted.nodes.filter((node) => node.type !== 'target' || !nodeMap.has(node.id)),
+        edges: highlighted.edges.filter((edge) => edge.type !== 'SEED' || !edgeMap.has(edge.id)),
+      });
+    }
     return { nodes: [...nodeMap.values()], edges: [...edgeMap.values()] };
   }, [data, highlighted, interactions.pages]);
   const allElements = useMemo(() => buildGraph(nodes, edges, collapsed, grouping), [nodes, edges, collapsed, grouping]);

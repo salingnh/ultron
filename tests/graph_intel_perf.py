@@ -126,6 +126,7 @@ def test_graph_intel_lookups_scale_with_candidates() -> None:
         asset = _seed_catalogue(dsn, runs)
         common = {
             "at": datetime.now(UTC),
+            "project": project,
             "asset": asset,
             "asset_ids": None,
             "host": True,

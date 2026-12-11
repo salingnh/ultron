@@ -1,0 +1,67 @@
+{
+  "project_id": "019a0000-0000-7000-8000-000000000001",
+  "campaign_ids": [
+    "019a0000-0000-7000-8000-000000000002",
+    "019a0000-0000-7000-8000-000000000003"
+  ],
+  "as_of": null,
+  "revision": 1,
+  "nodes": [
+    {
+      "id": "target:38a297ca89643cdcceb7b68e55b76bb6c01a1683f65c4d49c2439d9a6cbeee28",
+      "type": "target",
+      "kind": "target",
+      "label": "seed.example.test",
+      "canonical_key": "dns:seed.example.test",
+      "target_kind": "domain",
+      "campaign_ids": [
+        "019a0000-0000-7000-8000-000000000002",
+        "019a0000-0000-7000-8000-000000000003"
+      ],
+      "first_seen": "2026-01-01T12:00:00Z",
+      "project_target_versions": [
+        1,
+        2
+      ]
+    },
+    {
+      "id": "asset:019a0000-0000-7000-8000-000000000004",
+      "type": "asset",
+      "kind": "domain",
+      "label": "seed.example.test",
+      "asset_id": "019a0000-0000-7000-8000-000000000004",
+      "canonical_key": "dns:seed.example.test",
+      "campaign_ids": [
+        "019a0000-0000-7000-8000-000000000002",
+        "019a0000-0000-7000-8000-000000000003"
+      ],
+      "first_seen": "2026-01-01T12:00:00Z",
+      "last_seen": "2026-01-01T12:00:00Z",
+      "stale": false,
+      "finding_counts": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "seed:38a297ca89643cdcceb7b68e55b76bb6c01a1683f65c4d49c2439d9a6cbeee28:019a0000-0000-7000-8000-000000000004",
+      "type": "SEED",
+      "from": "target:38a297ca89643cdcceb7b68e55b76bb6c01a1683f65c4d49c2439d9a6cbeee28",
+      "to": "asset:019a0000-0000-7000-8000-000000000004",
+      "campaign_ids": [
+        "019a0000-0000-7000-8000-000000000002",
+        "019a0000-0000-7000-8000-000000000003"
+      ],
+      "observed_at": "2026-01-01T12:00:00Z",
+      "provenance_id": "019a0000-0000-7000-8000-000000000005"
+    }
+  ],
+  "truncated": false,
+  "truncation_reasons": [],
+  "limits_applied": {
+    "max_nodes": 2000,
+    "max_edges": 5000,
+    "timeout_ms": 3000,
+    "page_size": 1000
+  },
+  "next_cursor": null
+}

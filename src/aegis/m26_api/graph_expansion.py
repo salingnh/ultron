@@ -80,6 +80,8 @@ SELECT (SELECT count(*) FROM ranked) AS total,
 _PATHS = (
     "WITH RECURSIVE "
     + view.SCOPED_CTES
+    + ", "
+    + view.SCOPED_TARGETS
     + """
 , discovery AS MATERIALIZED (
     SELECT DISTINCT ON (s.campaign_id, s.from_asset_id, s.to_asset_id) s.*
@@ -108,11 +110,11 @@ _PATHS = (
 ), seeds AS (
     SELECT DISTINCT ON (w.campaign_id, t.target_id, w.assets)
            w.campaign_id::text, w.assets, w.depth, w.edges, t.target_id::text,
-           t.kind, t.raw_value, t.canonical_key, t.created_at,
+           t.target_key, t.project_target_version, t.kind, t.raw_value,
+           t.canonical_key, t.created_at,
            p.provenance_id::text, p.observed_at, p.source_job_id::text
       FROM walked w
-      JOIN campaign c USING (campaign_id)
-      JOIN campaign_target t USING (scope_id)
+      JOIN scoped_targets t USING (campaign_id)
       LEFT JOIN LATERAL (
           SELECT p.provenance_id, p.observed_at, p.source_job_id
             FROM asset_provenance p
@@ -121,8 +123,7 @@ _PATHS = (
            ORDER BY p.observed_at DESC, p.provenance_id DESC LIMIT 1
       ) p ON true
       JOIN asset a ON a.asset_id = w.asset_id
-     WHERE t.created_at <= %(at)s
-       AND (p.provenance_id IS NOT NULL OR t.canonical_key = a.canonical_key)
+     WHERE p.provenance_id IS NOT NULL OR t.canonical_key = a.canonical_key
      ORDER BY w.campaign_id, t.target_id, w.assets
 )
 SELECT ARRAY(SELECT to_jsonb(s) FROM seeds s ORDER BY depth, campaign_id, target_id, assets
@@ -143,6 +144,7 @@ def _setup(
     project, rows = view.resolve_scope(db, project, campaigns)
     moment = datetime.fromisoformat(as_of) if as_of else datetime.now(UTC)
     return project, {
+        "project": project,
         "campaigns": [row["campaign_id"] for row in rows if row["visible_at"] <= moment],
         "at": moment,
         "host": True,
@@ -158,8 +160,9 @@ def _anchor(raw: str, field: str) -> tuple[str, str]:
         "cve-cluster",
         "finding-cluster",
         "finding",
-        "target",
     } and not validation.errors(view.ID, key):
+        return kind, key
+    if kind == "target" and len(key) == 64 and all(ch in "0123456789abcdef" for ch in key):
         return kind, key
     raise view._bad(field, "node id does not identify a graph asset, cluster, seed or finding")
 
@@ -450,7 +453,7 @@ def _assemble_paths(
         ids = ["asset:" + value for value in row["assets"]]
         if not all(value in nodes for value in ids):
             continue
-        target_id = "target:" + row["target_id"]
+        target_id = "target:" + row["target_key"]
         target = {
             "id": target_id,
             "kind": "target",
@@ -459,18 +462,21 @@ def _assemble_paths(
             "target_id": row["target_id"],
             "target_kind": row["kind"],
             "campaign_ids": [row["campaign_id"]],
+            "project_target_versions": [row["project_target_version"]],
             "first_seen": iso_z(datetime.fromisoformat(row["created_at"])),
         }
         if row["canonical_key"]:
             target["canonical_key"] = row["canonical_key"]
         seed = {
-            "id": "seed:" + row["target_id"] + ":" + row["assets"][0],
+            "id": "seed:" + row["target_key"] + ":" + row["assets"][0],
             "type": "SEED",
             "from": target_id,
             "to": ids[0],
             "campaign_ids": [row["campaign_id"]],
             "observed_at": iso_z(datetime.fromisoformat(row["observed_at"] or row["created_at"])),
         }
+        if row["provenance_id"]:
+            seed["provenance_id"] = row["provenance_id"]
         if row["source_job_id"]:
             seed["source_job_id"] = row["source_job_id"]
         path_nodes = [target, *(nodes[value] for value in ids)]

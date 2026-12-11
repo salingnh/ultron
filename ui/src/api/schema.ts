@@ -2645,7 +2645,9 @@ export interface components {
             /** @enum {string} */
             criticality?: "high" | "medium" | "low" | "unknown";
         };
+        /** @description One node per project and declared target identity. Overview membership contains the selected runs; paths retain one run’s lineage. */
         GraphTargetNode: {
+            /** @description target: followed by the lowercase SHA-256 of the UTF-8 PostgreSQL JSONB array text [project_id, target_kind, identity_value]. The value is canonical_key when present; otherwise it is the normalized CIDR network or lowercase, trimmed, whitespace-collapsed keyword, with trimmed raw text for legacy values. Filters, pagination and the run target row ID do not enter the digest. */
             id: string;
             /** @constant */
             type: "target";
@@ -2653,10 +2655,13 @@ export interface components {
             kind: "target";
             label: string;
             target_kind: string;
-            target_id: components["schemas"]["Id"];
+            /** @description Run-specific campaign target row ID, present only on a path. */
+            target_id?: components["schemas"]["Id"];
             campaign_ids: components["schemas"]["Id"][];
             first_seen: components["schemas"]["Timestamp"];
             canonical_key?: string;
+            /** @description Ascending project target versions that contain the identity and are visible as of the query. A path contains its run’s declared version. */
+            project_target_versions: number[];
         };
         GraphCveCluster: {
             id: string;
@@ -2688,14 +2693,18 @@ export interface components {
             finding_id: components["schemas"]["Id"];
         };
         GraphSeedEdge: {
+            /** @description seed:<target digest>:<asset ID>, shared with the per-run edge in each path. */
             id: string;
             /** @constant */
             type: "SEED";
             from: string;
             to: string;
+            /** @description Sorted IDs of runs in scope with recorded target-to-asset evidence. */
             campaign_ids: components["schemas"]["Id"][];
             observed_at: components["schemas"]["Timestamp"];
             source_job_id?: components["schemas"]["Id"];
+            /** @description Latest matching explicit seed link in scope, when recorded. */
+            provenance_id?: components["schemas"]["Id"];
         };
         GraphRelationship: {
             id: string;
@@ -2815,7 +2824,9 @@ export interface components {
                     /** @enum {string} */
                     criticality?: "high" | "medium" | "low" | "unknown";
                 };
+                /** @description One node per project and declared target identity. Overview membership contains the selected runs; paths retain one run’s lineage. */
                 GraphTargetNode: {
+                    /** @description target: followed by the lowercase SHA-256 of the UTF-8 PostgreSQL JSONB array text [project_id, target_kind, identity_value]. The value is canonical_key when present; otherwise it is the normalized CIDR network or lowercase, trimmed, whitespace-collapsed keyword, with trimmed raw text for legacy values. Filters, pagination and the run target row ID do not enter the digest. */
                     id: string;
                     /** @constant */
                     type: "target";
@@ -2823,10 +2834,13 @@ export interface components {
                     kind: "target";
                     label: string;
                     target_kind: string;
-                    target_id: components["schemas"]["Id"];
+                    /** @description Run-specific campaign target row ID, present only on a path. */
+                    target_id?: components["schemas"]["Id"];
                     campaign_ids: components["schemas"]["Id"][];
                     first_seen: components["schemas"]["Timestamp"];
                     canonical_key?: string;
+                    /** @description Ascending project target versions that contain the identity and are visible as of the query. A path contains its run’s declared version. */
+                    project_target_versions: number[];
                 };
                 GraphCveCluster: {
                     id: string;
@@ -2900,14 +2914,18 @@ export interface components {
                     snapshot_id?: components["schemas"]["Id"];
                 };
                 GraphSeedEdge: {
+                    /** @description seed:<target digest>:<asset ID>, shared with the per-run edge in each path. */
                     id: string;
                     /** @constant */
                     type: "SEED";
                     from: string;
                     to: string;
+                    /** @description Sorted IDs of runs in scope with recorded target-to-asset evidence. */
                     campaign_ids: components["schemas"]["Id"][];
                     observed_at: components["schemas"]["Timestamp"];
                     source_job_id?: components["schemas"]["Id"];
+                    /** @description Latest matching explicit seed link in scope, when recorded. */
+                    provenance_id?: components["schemas"]["Id"];
                 };
                 GraphFindingPointer: {
                     id: string;
