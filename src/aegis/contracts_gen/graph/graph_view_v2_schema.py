@@ -4,7 +4,7 @@
 from enum import Enum, StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, confloat, conint, constr
+from pydantic import BaseModel, ConfigDict, Field, RootModel, confloat, conint, constr
 
 from ..common import ids_v2_schema
 from ..finding import finding_status_v2_schema
@@ -127,19 +127,33 @@ class GraphAssetNode(BaseModel):
     criticality: Criticality | None = None
 
 
+class ProjectTargetVersion(RootModel[conint(ge=1)]):
+    root: conint(ge=1)
+
+
 class GraphTargetNode(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    id: constr(min_length=1, max_length=80)
+    id: constr(pattern=r"^target:[0-9a-f]{64}$") = Field(
+        ...,
+        description="target: followed by the lowercase SHA-256 of the UTF-8 PostgreSQL JSONB array text [project_id, target_kind, identity_value]. The value is canonical_key when present; otherwise it is the normalized CIDR network or lowercase, trimmed, whitespace-collapsed keyword, with trimmed raw text for legacy values. Filters, pagination and the run target row ID do not enter the digest.",
+    )
     type: Literal["target"]
     kind: Literal["target"]
     label: str
     target_kind: str
-    target_id: ids_v2_schema.Id
+    target_id: ids_v2_schema.Id | None = Field(
+        None, description="Run-specific campaign target row ID, present only on a path."
+    )
     campaign_ids: list[ids_v2_schema.Id]
     first_seen: ids_v2_schema.Timestamp
     canonical_key: str | None = None
+    project_target_versions: list[ProjectTargetVersion] = Field(
+        ...,
+        description="Ascending project target versions that contain the identity and are visible as of the query. A path contains its run’s declared version.",
+        min_length=1,
+    )
 
 
 class GraphCveCluster(BaseModel):
@@ -252,13 +266,23 @@ class GraphSeedEdge(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    id: str
+    id: constr(pattern=r"^seed:[0-9a-f]{64}:[0-9a-f-]{36}$") = Field(
+        ...,
+        description="seed:<target digest>:<asset ID>, shared with the per-run edge in each path.",
+    )
     type: Literal["SEED"]
-    from_: str = Field(..., alias="from")
-    to: str
-    campaign_ids: list[ids_v2_schema.Id]
+    from_: constr(pattern=r"^target:[0-9a-f]{64}$") = Field(..., alias="from")
+    to: constr(pattern=r"^asset:[0-9a-f-]{36}$")
+    campaign_ids: list[ids_v2_schema.Id] = Field(
+        ...,
+        description="Sorted IDs of runs in scope with recorded target-to-asset evidence.",
+        min_length=1,
+    )
     observed_at: ids_v2_schema.Timestamp
     source_job_id: ids_v2_schema.Id | None = None
+    provenance_id: ids_v2_schema.Id | None = Field(
+        None, description="Latest matching explicit seed link in scope, when recorded."
+    )
 
 
 class GraphFindingPointer(BaseModel):

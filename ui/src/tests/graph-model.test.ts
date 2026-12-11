@@ -18,8 +18,8 @@ const edges: GraphEdge[] = [
 describe('knowledge graph grouping', () => {
   it('distinguishes a declared target from a discovered asset with the same label', () => {
     const target: GraphNode = {
-      id: 'target:one', type: 'target', kind: 'target', label: 'seed.example', target_kind: 'domain',
-      target_id: 'one', campaign_ids: [], first_seen: '2026-12-11T00:00:00Z',
+      id: 'target:' + 'a'.repeat(64), type: 'target', kind: 'target', label: 'seed.example', target_kind: 'domain',
+      project_target_versions: [1], campaign_ids: [], first_seen: '2026-12-11T00:00:00Z',
     };
     expect(graphLabel(target)).toBe('Mục tiêu: seed.example');
     expect(graphLabel(asset(target.label))).toBe('seed.example');

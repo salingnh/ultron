@@ -193,6 +193,185 @@ def test_paging_keeps_edges_on_the_page_of_the_later_endpoint(project_runs: dict
 
 
 @requires_postgres
+def test_project_targets_merge_nine_runs_and_keep_seed_lineage() -> None:
+    with migrated_database() as dsn:
+        admin, _ = support.build_app(dsn)
+        domains = [f"seed-{i}.lab.aegis.test" for i in range(7)]
+        targets = {"domains": domains}
+        created = admin.post(
+            f"{support.API}/projects",
+            json={**support.campaign_body(targets=targets), "start_now": True},
+            headers={**support.auth(), "Idempotency-Key": "merged-project"},
+        )
+        assert created.status_code == 201, created.text
+        project = created.json()["project_id"]
+        runs = [created.json()["open_campaign"]["campaign_id"]]
+
+        def publish_targets(version: int) -> None:
+            response = admin.post(
+                f"{support.API}/projects/{project}/targets",
+                json={
+                    "targets": {
+                        "domains": domains[:6]
+                        + [domains[6].upper() if version == 2 else domains[6] + "."]
+                    }
+                },
+                headers={**support.auth(), "Idempotency-Key": f"merged-targets-{version}"},
+            )
+            assert response.status_code == 200, response.text
+            assert response.json()["target_version"] == version
+
+        for run_no in range(2, 10):
+            cancelled = admin.post(
+                f"{support.API}/campaigns/{runs[-1]}/cancel",
+                headers=support.auth(),
+                json={"reason": "done"},
+            )
+            assert cancelled.status_code == 200, cancelled.text
+            if run_no == 5:
+                publish_targets(2)
+            started = admin.post(
+                f"{support.API}/projects/{project}/campaigns",
+                headers={**support.auth(), "Idempotency-Key": f"merged-run-{run_no}"},
+            )
+            assert started.status_code == 202, started.text
+            runs.append(started.json()["campaign_id"])
+
+        with connect(dsn) as db:
+            declared = db.execute(
+                "SELECT count(DISTINCT t.target_id) AS n FROM campaign_target t "
+                "JOIN campaign c USING (scope_id) WHERE c.project_id = %s",
+                (project,),
+            ).fetchone()
+            assert declared is not None and declared["n"] == 63
+            for run, key in ((runs[0], "first"), (runs[-1], "last")):
+                row = db.execute(
+                    """
+                    INSERT INTO asset_provenance
+                      (provenance_id, asset_id, campaign_id, from_target_id, observed_at)
+                    SELECT uuidv7(), a.asset_id, c.campaign_id, t.target_id, clock_timestamp()
+                      FROM campaign c JOIN campaign_target t USING (scope_id)
+                      JOIN asset a ON a.canonical_key = t.canonical_key
+                     WHERE c.campaign_id = %s AND t.canonical_key = %s
+                    RETURNING provenance_id::text, observed_at
+                    """,
+                    (run, f"dns:{domains[0]}"),
+                ).fetchone()
+                assert row
+                if key == "first":
+                    first_link = row
+                else:
+                    last_link = row
+            db.execute(
+                """
+                INSERT INTO asset_provenance
+                  (provenance_id, asset_id, campaign_id, from_target_id, observed_at)
+                SELECT uuidv7(), a.asset_id, c.campaign_id, t.target_id, clock_timestamp()
+                  FROM campaign c JOIN campaign_target t USING (scope_id)
+                  JOIN asset a ON a.canonical_key = %s
+                 WHERE c.campaign_id = %s AND t.canonical_key = %s
+                """,
+                (f"dns:{domains[1]}", runs[-1], f"dns:{domains[0]}"),
+            )
+        # The project can publish a version before any run adopts it.
+        before_v3 = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+        publish_targets(3)
+
+        client = client_for(dsn)
+        complete = get_graph(client, project_id=project)
+        target_nodes = [node for node in complete["nodes"] if node["type"] == "target"]
+        assert len(target_nodes) == 7
+        assert all(node["campaign_ids"] == sorted(runs) for node in target_nodes)
+        assert all(node["project_target_versions"] == [1, 2, 3] for node in target_nodes)
+        assert all("target_id" not in node for node in target_nodes)
+        assert all(
+            node["project_target_versions"] == [1, 2]
+            for node in get_graph(client, project_id=project, as_of=before_v3)["nodes"]
+            if node["type"] == "target"
+        )
+
+        target = next(node for node in target_nodes if node["canonical_key"] == f"dns:{domains[0]}")
+        seeds = [edge for edge in complete["edges"] if edge["type"] == "SEED"]
+        assert len(seeds) == 8
+        direct = next(
+            edge
+            for edge in seeds
+            if edge["campaign_ids"] == sorted(runs) and edge["from"] == target["id"]
+        )
+        extra = next(edge for edge in seeds if edge["campaign_ids"] == [runs[-1]])
+        assert extra["from"] == target["id"] and extra["to"] != direct["to"]
+        assert direct["provenance_id"] == last_link["provenance_id"]
+
+        one = get_graph(client, campaign_id=runs[0])
+        assert {node["id"] for node in one["nodes"]} == {node["id"] for node in complete["nodes"]}
+        assert all(node["campaign_ids"] == [runs[0]] for node in one["nodes"])
+        assert all(edge["campaign_ids"] == [runs[0]] for edge in one["edges"])
+        assert extra["id"] not in {edge["id"] for edge in one["edges"]}
+        first_seed = next(edge for edge in one["edges"] if edge["id"] == direct["id"])
+        assert first_seed["provenance_id"] == first_link["provenance_id"]
+        assert get_graph(client, project_id=project, q=domains[0], node_kinds=["target"])[
+            "nodes"
+        ] == [target]
+
+        page_nodes, page_edges = [], []
+        page = get_graph(client, project_id=project, limit=3)
+        while True:
+            page_nodes.extend(page["nodes"])
+            page_edges.extend(page["edges"])
+            if not page["next_cursor"]:
+                break
+            page = get_graph(client, project_id=project, limit=3, cursor=page["next_cursor"])
+        assert page_nodes == complete["nodes"]
+        assert sorted(page_edges, key=lambda edge: edge["id"]) == complete["edges"]
+
+        response = client.get(
+            f"{PATH}/paths",
+            params={"campaign_id": [runs[0], runs[-1]], "to": direct["to"]},
+            headers=support.auth(),
+        )
+        assert response.status_code == 200, response.text
+        result = response.json()
+        validation.validate(SCHEMA + "#/$defs/GraphPaths", result)
+        assert len(result["paths"]) == 2
+        for path, run, link, version in zip(
+            result["paths"], [runs[0], runs[-1]], [first_link, last_link], [1, 2], strict=True
+        ):
+            assert path["nodes"][0]["id"] == target["id"]
+            assert path["nodes"][0]["project_target_versions"] == [version]
+            assert path["nodes"][0]["campaign_ids"] == [run]
+            assert path["edges"][0]["id"] == direct["id"]
+            assert path["edges"][0]["campaign_ids"] == [run]
+            assert path["edges"][0]["provenance_id"] == link["provenance_id"]
+        assert len({path["nodes"][0]["target_id"] for path in result["paths"]}) == 2
+
+
+@requires_postgres
+def test_target_identity_normalizes_keywords_and_cidr_without_asset_keys() -> None:
+    with migrated_database() as dsn, connect(dsn) as db:
+        rows = db.execute(
+            "SELECT " + graph_view.TARGET_VALUE + " AS value "
+            "FROM (VALUES "
+            "('keyword', E'  Multi\\tWORD  ', NULL::text), "
+            "('keyword', 'multi word', NULL), "
+            "('cidr', '192.0.2.129/24', NULL), "
+            "('cidr', '192.0.2.0/24', NULL), "
+            "('cidr', '2001:0DB8:0::42/64', NULL), "
+            "('cidr', '  legacy invalid  ', NULL), "
+            "('domain', 'EXAMPLE.TEST.', 'dns:example.test')"
+            ") AS t(kind, raw_value, canonical_key)"
+        ).fetchall()
+    assert [row["value"] for row in rows] == [
+        "multi word",
+        "multi word",
+        "192.0.2.0/24",
+        "192.0.2.0/24",
+        "2001:db8::/64",
+        "legacy invalid",
+        "dns:example.test",
+    ]
+
+
+@requires_postgres
 def test_scope_validation_and_search(project_runs: dict[str, Any]) -> None:
     client, project = project_runs["client"], project_runs["project"]
     for params, status in (

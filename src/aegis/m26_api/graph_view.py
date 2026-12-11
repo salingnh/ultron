@@ -127,6 +127,34 @@ scope AS (
 """
 
 
+# A canonical seed key is an asset identity. Targets without one need their own identity.
+# Guard the cast because older declared ranges were stored as unrestricted raw strings.
+TARGET_VALUE = r"""
+CASE WHEN t.canonical_key IS NOT NULL THEN t.canonical_key
+     WHEN t.kind = 'keyword' THEN lower(btrim(regexp_replace(t.raw_value, '\s+', ' ', 'g')))
+     WHEN t.kind = 'cidr' AND pg_input_is_valid(btrim(t.raw_value), 'inet')
+         THEN network(btrim(t.raw_value)::inet)::text
+     ELSE btrim(t.raw_value)
+END
+"""
+
+SCOPED_TARGETS = (
+    """
+scoped_targets AS MATERIALIZED (
+    SELECT t.*, c.campaign_id, c.project_target_version, k.value,
+           encode(sha256(convert_to(jsonb_build_array(c.project_id, t.kind, k.value)::text,
+                                   'UTF8')), 'hex') AS target_key
+      FROM scope JOIN campaign c USING (campaign_id)
+      JOIN campaign_target t USING (scope_id)
+      CROSS JOIN LATERAL (SELECT """
+    + TARGET_VALUE
+    + """ AS value) k
+     WHERE t.created_at <= %(at)s
+)
+"""
+)
+
+
 OVERVIEW = (
     "WITH "
     + SCOPED_CTES
@@ -217,15 +245,33 @@ OVERVIEW = (
         'kev', count(*) FILTER (WHERE kev)
     ) AS counts
       FROM cve_anchors GROUP BY anchor
-), scoped_targets AS MATERIALIZED (
-    SELECT t.*, c.campaign_id
-      FROM scope JOIN campaign c USING (campaign_id)
-      JOIN campaign_target t USING (scope_id)
+)
+, """
+    + SCOPED_TARGETS
+    + """,
+project_target_versions AS (
+    SELECT t.kind, k.value, array_agg(DISTINCT t.version ORDER BY t.version) AS versions
+      FROM project_target t JOIN project_target_version v
+        ON v.project_id = t.project_id AND v.version = t.version
+      CROSS JOIN LATERAL (SELECT """
+    + TARGET_VALUE
+    + """ AS value) k
+     WHERE t.project_id = %(project)s::uuid AND v.created_at <= %(at)s
+     GROUP BY t.kind, k.value
+), merged_targets AS (
+    SELECT t.target_key, t.kind, t.value, min(t.canonical_key) AS canonical_key,
+           (array_agg(t.raw_value ORDER BY t.created_at, t.target_id))[1] AS label,
+           array_agg(DISTINCT t.campaign_id ORDER BY t.campaign_id) AS campaigns,
+           array_agg(DISTINCT t.project_target_version ORDER BY t.project_target_version)
+               AS run_versions,
+           min(t.created_at) AS first_seen
+      FROM scoped_targets t
      WHERE %(asset_ids)s::uuid[] IS NULL AND %(root)s::uuid IS NULL
-       AND %(group_key)s::text IS NULL AND t.created_at <= %(at)s
-       AND %(statuses)s::text[] IS NULL
+       AND %(group_key)s::text IS NULL AND %(statuses)s::text[] IS NULL
        AND %(severity)s::text[] IS NULL AND %(kev)s::boolean IS NULL
-       AND (%(q)s::text IS NULL OR coalesce(t.canonical_key, t.raw_value) ILIKE %(q)s)
+     GROUP BY t.target_key, t.kind, t.value
+    HAVING %(q)s::text IS NULL OR t.value ILIKE %(q)s
+        OR bool_or(t.raw_value ILIKE %(q)s)
 ), node_rows AS (
     SELECT 'asset:' || a.asset_id AS id, a.kind, a.canonical_key AS sort_key, jsonb_strip_nulls(
         jsonb_build_object('type', 'asset', 'kind', a.kind, 'asset_id', a.asset_id,
@@ -236,14 +282,13 @@ OVERVIEW = (
           'finding_counts', coalesce(a.finding_counts, '{}'::jsonb))) AS data
       FROM assets a LEFT JOIN cve_counts g ON g.anchor = a.group_key
     UNION ALL
-    SELECT 'target:' || t.target_id, 'target', coalesce(t.canonical_key, t.raw_value),
+    SELECT 'target:' || t.target_key, 'target', t.value,
            jsonb_strip_nulls(jsonb_build_object(
-             'type','target', 'kind','target', 'label', t.raw_value, 'target_id', t.target_id,
+             'type','target', 'kind','target', 'label', t.label,
              'canonical_key', t.canonical_key, 'target_kind', t.kind,
-             'campaign_ids', array_agg(t.campaign_id ORDER BY t.campaign_id),
-             'first_seen', t.created_at))
-      FROM scoped_targets t
-     GROUP BY t.target_id, t.canonical_key, t.raw_value, t.kind, t.created_at
+             'campaign_ids', t.campaigns, 'first_seen', t.first_seen,
+             'project_target_versions', coalesce(v.versions, t.run_versions)))
+      FROM merged_targets t LEFT JOIN project_target_versions v USING (kind, value)
     UNION ALL
     SELECT 'cve-cluster:' || a.asset_id, 'cve_cluster', a.canonical_key,
            jsonb_build_object('type','cve_cluster', 'kind','cve_cluster',
@@ -337,33 +382,37 @@ OVERVIEW = (
      GROUP BY relationship_id, type, from_asset_id, to_asset_id, valid_from, valid_to
 ), seed_links AS (
     -- Paths also accept explicit target provenance or the declared canonical asset.
-    SELECT t.target_id, a.asset_id, t.campaign_id, t.created_at AS observed_at,
+    SELECT t.target_key, a.asset_id, t.campaign_id, t.created_at AS observed_at,
            NULL::uuid AS provenance_id, NULL::uuid AS source_job_id
       FROM page_assets pa JOIN asset a USING (asset_id)
       JOIN scoped_targets t ON t.canonical_key = a.canonical_key
     UNION ALL
-    SELECT p.from_target_id, p.asset_id, p.campaign_id, p.observed_at,
+    SELECT t.target_key, p.asset_id, p.campaign_id, p.observed_at,
            p.provenance_id, p.source_job_id
       FROM page_assets pa JOIN asset_provenance p USING (asset_id)
       JOIN scoped_targets t ON t.target_id = p.from_target_id AND t.campaign_id = p.campaign_id
      WHERE p.observed_at <= %(at)s
-), page_seeds AS (
-    SELECT s.target_id, s.asset_id,
-           array_agg(DISTINCT s.campaign_id ORDER BY s.campaign_id) AS campaigns,
-           (array_agg(s.observed_at ORDER BY s.provenance_id IS NOT NULL DESC,
-                     s.observed_at DESC, s.provenance_id DESC, s.campaign_id DESC))[1]
-               AS observed_at,
-           (array_agg(s.source_job_id ORDER BY s.provenance_id IS NOT NULL DESC,
-                     s.observed_at DESC, s.provenance_id DESC, s.campaign_id DESC))[1]
-               AS source_job_id
+), ranked_seeds AS (
+    SELECT s.*, row_number() OVER (
+        PARTITION BY s.target_key, s.asset_id
+        ORDER BY s.provenance_id IS NOT NULL DESC, s.observed_at DESC,
+                 s.provenance_id DESC, s.campaign_id DESC
+    ) AS newest
       FROM seed_links s
-      JOIN ordered t ON t.id = 'target:' || s.target_id
+      JOIN ordered t ON t.id = 'target:' || s.target_key
       JOIN page_assets a USING (asset_id)
       JOIN asset_campaign ac ON ac.asset_id = s.asset_id AND ac.campaign_id = s.campaign_id
       CROSS JOIN page_start
      WHERE a.pos <= after_pos + %(limit)s AND ac.first_seen <= %(at)s
        AND (%(types)s::text[] IS NULL OR 'SEED' = ANY(%(types)s))
-     GROUP BY s.target_id, s.asset_id
+), page_seeds AS (
+    SELECT target_key, asset_id,
+           array_agg(DISTINCT campaign_id ORDER BY campaign_id) AS campaigns,
+           max(observed_at) FILTER (WHERE newest = 1) AS observed_at,
+           (array_agg(provenance_id) FILTER (WHERE newest = 1))[1] AS provenance_id,
+           (array_agg(source_job_id) FILTER (WHERE newest = 1))[1] AS source_job_id
+      FROM ranked_seeds
+     GROUP BY target_key, asset_id
 ), page_edges AS (
     SELECT 'rel:' || s.relationship_id AS id,
            jsonb_build_object('type', s.type, 'from', 'asset:' || s.from_asset_id,
@@ -373,10 +422,10 @@ OVERVIEW = (
              AS data
       FROM scoped_edges s
     UNION ALL
-    SELECT 'seed:' || target_id || ':' || asset_id, jsonb_strip_nulls(jsonb_build_object(
-              'type', 'SEED', 'from', 'target:' || target_id, 'to', 'asset:' || asset_id,
+    SELECT 'seed:' || target_key || ':' || asset_id, jsonb_strip_nulls(jsonb_build_object(
+              'type', 'SEED', 'from', 'target:' || target_key, 'to', 'asset:' || asset_id,
               'campaign_ids', campaigns, 'observed_at', observed_at,
-              'source_job_id', source_job_id))
+              'provenance_id', provenance_id, 'source_job_id', source_job_id))
       FROM page_seeds
     UNION ALL
     SELECT 'aggregate:' || b.id, jsonb_build_object(
@@ -493,6 +542,7 @@ def get_graph_view(
                 OVERVIEW,
                 {
                     **filters,
+                    "project": project,
                     "asset_ids": None,
                     "group_key": None,
                     "root": None,
