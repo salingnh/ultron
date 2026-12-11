@@ -176,6 +176,25 @@ describe('Project UI screens & validation', () => {
     );
   });
 
+  it('shows the daily cost as an estimate next to the enforced per-run budget', async () => {
+    vi.spyOn(apiClient, 'getProject').mockResolvedValue({
+      ...SAMPLE_PROJECT,
+      policy: {
+        ...SAMPLE_PROJECT.policy,
+        budget: { max_llm_cost_usd: 2, max_llm_tokens: 100000, idle_cycles_before_pause: 3 },
+      },
+    });
+
+    renderApp(`/projects/${SAMPLE_PROJECT.project_id}/overview`);
+
+    const info = await screen.findByRole('region', { name: 'Thông tin dự án' });
+    expect(info).toHaveTextContent('Giới hạn chi phí mỗi lượt: $2');
+    expect(info).toHaveTextContent('Chi phí ước tính/ngày: $5');
+    expect(info).toHaveTextContent('Giới hạn token mỗi lượt: 100.000');
+    expect(info).toHaveTextContent('Token ước tính/ngày: 300.000');
+    expect(info).not.toHaveTextContent(/Trần/);
+  });
+
   it('project tabs render runs and skipped fires, then preview the schedule in settings', async () => {
     vi.spyOn(apiClient, 'getProject').mockResolvedValue(SAMPLE_PROJECT);
     vi.spyOn(apiClient, 'listProjectCampaigns').mockResolvedValue(SAMPLE_RUNS);

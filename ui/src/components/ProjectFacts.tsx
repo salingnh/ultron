@@ -25,6 +25,7 @@ export const ProjectFacts: React.FC<{ project: Project }> = ({ project }) => {
     .filter(Boolean);
   const labels = Object.entries(project.labels ?? {});
   const authorization = project.policy.authorization;
+  const runCostLimit = project.policy.budget?.max_llm_cost_usd;
 
   return (
     <div className="fact-grid">
@@ -57,9 +58,17 @@ export const ProjectFacts: React.FC<{ project: Project }> = ({ project }) => {
       <Fact label="Chi phí tích lũy">
         <span className="mono tabular">${project.spend_to_date.llm_cost_usd.toFixed(4)}</span>
         <div className="tabular" style={{ fontSize: 'var(--text-xs)', color: 'var(--muted)' }}>
-          {project.max_cost_per_day_usd !== null
-            ? `Trần mỗi ngày: $${project.max_cost_per_day_usd}`
-            : 'Không đặt trần chi phí ngày'}
+          <div>
+            {runCostLimit !== undefined
+              ? `Giới hạn chi phí mỗi lượt: $${runCostLimit}`
+              : 'Không đặt giới hạn chi phí mỗi lượt'}
+          </div>
+          {/* A projection (per-run limit x scheduled runs per day); the API enforces nothing daily. */}
+          <div>
+            {project.max_cost_per_day_usd !== null
+              ? `Chi phí ước tính/ngày: $${project.max_cost_per_day_usd}`
+              : 'Chưa ước tính được chi phí ngày'}
+          </div>
         </div>
       </Fact>
       <Fact label={`Mục tiêu (v${project.target_version}) · ${targetList.length}`}>
