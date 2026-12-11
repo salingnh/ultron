@@ -4,8 +4,8 @@ import fs from 'fs';
 import path from 'path';
 
 const SCREENSHOT_DIR = path.resolve(process.cwd(), 'screenshots');
-const LEADER_DIR =
-  process.env.AEGIS_LEADER_SHOTS_DIR || '/orca/bots/ultron-lead/memory/reports/screenshots/ui-ops';
+// Review copies are written only where the caller asks for them.
+const LEADER_DIR = process.env.AEGIS_LEADER_SHOTS_DIR;
 
 function resolveTestToken(): string {
   if (process.env.AEGIS_TEST_OPERATOR_TOKEN) return process.env.AEGIS_TEST_OPERATOR_TOKEN;
@@ -19,7 +19,7 @@ function resolveTestToken(): string {
 
 test.beforeAll(() => {
   fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
-  fs.mkdirSync(LEADER_DIR, { recursive: true });
+  if (LEADER_DIR) fs.mkdirSync(LEADER_DIR, { recursive: true });
 });
 
 async function captureScreen(page: Page, filename: string) {
@@ -40,7 +40,7 @@ async function captureScreen(page: Page, filename: string) {
 
   // Copy to reports directory for review artifacts only when running real verification
   // or when explicitly enabled, so CI mock tests never overwrite leader review artifacts.
-  if (isRealMode || process.env.COPY_LEADER_SHOTS === 'true') {
+  if (LEADER_DIR && (isRealMode || process.env.COPY_LEADER_SHOTS === 'true')) {
     try {
       fs.copyFileSync(localPath, path.join(LEADER_DIR, filename));
     } catch {

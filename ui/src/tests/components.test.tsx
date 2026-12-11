@@ -412,7 +412,7 @@ describe('Ultron UI Reusable Components', () => {
     renderApp(runUrl(3, 'policy'));
 
     expect(
-      await screen.findByText(/Chiến dịch đã kết thúc \(COMPLETED\) — API chỉ cho phép tạo bản chụp RoE mới/)
+      await screen.findByText(/Lượt chạy đã kết thúc \(COMPLETED\) — API chỉ cho phép tạo bản chụp RoE mới/)
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Tạo bản chụp RoE mới/ })).not.toBeInTheDocument();
   });

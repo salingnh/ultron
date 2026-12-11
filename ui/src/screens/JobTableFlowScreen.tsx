@@ -22,7 +22,7 @@ import { formatResultSummaryLine, getResultSummaryBadges } from '../utils/result
 const waitReasonLabels: Record<string, string> = {
   DEPENDENCY_PENDING: 'Chờ job tiền nhiệm (Pending)',
   DEPENDENCY_FAILED: 'Job tiền nhiệm thất bại (Failed)',
-  CAMPAIGN_PAUSED: 'Chiến dịch đang tạm dừng',
+  CAMPAIGN_PAUSED: 'Lượt chạy đang tạm dừng',
   BUDGET_EXHAUSTED: 'Hết hạn mức ngân sách',
   CONCURRENCY_LIMIT: 'Đạt trần job đồng thời',
   RATE_LIMITED: 'Giới hạn tốc độ yêu cầu',
@@ -285,7 +285,7 @@ export const JobTableFlowScreen: React.FC<{ view: 'table' | 'flow' }> = ({ view:
               {jobs.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="jobs-empty-cell" style={{ textAlign: 'center', padding: 24, color: 'var(--muted)' }}>
-                    Chưa có job nào trong chiến dịch này.
+                    Chưa có job nào trong lượt chạy này.
                   </td>
                 </tr>
               ) : (
