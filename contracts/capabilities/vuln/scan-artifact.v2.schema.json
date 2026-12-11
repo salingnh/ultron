@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://aegis.io/contracts/capabilities/vuln/scan-artifact.v2.schema.json",
   "title": "vuln.scan_artifact v2",
+  "x-aegis-capability": {"id": "vuln.scan_artifact", "stage": "vuln_match"},
   "description": "Phân tích một image theo digest: SBOM/package và CVE mà scanner báo, cùng bằng chứng raw của lần chạy. Image không được chạy và công cụ không ra mạng (DB CVE là dependency offline đã pin). Digest do người vận hành cung cấp làm seed của campaign; M06 chỉ lấy image đã có trong local store, không pull registry. Không có tham số nào chọn template/payload/URL.",
   "type": "object",
   "required": [

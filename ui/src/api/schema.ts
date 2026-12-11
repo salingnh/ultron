@@ -1031,6 +1031,46 @@ export interface components {
          */
         CampaignStatus: "CREATED" | "RUNNING" | "WAITING" | "PAUSED" | "COMPLETED" | "FAILED" | "CANCELLED";
         /**
+         * @description Bước của lần chạy, theo đúng thứ tự hiển thị. Mỗi capability khai báo bước của mình ở `x-aegis-capability.stage` của schema input.
+         * @enum {string}
+         */
+        StageName: "recon" | "port_service" | "fingerprint" | "vuln_match" | "verification" | "report" | "other";
+        StageProgress: {
+            stage: components["schemas"]["StageName"];
+            /**
+             * @description pending: chưa có job nào bắt đầu và lần chạy còn mở. running: còn job chưa kết thúc và đã có job bắt đầu hoặc kết thúc. failed: mọi job đã kết thúc, có ít nhất một job FAILED. done: mọi job đã kết thúc, không job nào FAILED, có ít nhất một job SUCCEEDED. skipped: lần chạy đã kết thúc mà bước không có job nào, hoặc các job của bước chỉ bị hủy / không bao giờ chạy.
+             * @enum {string}
+             */
+            status: "pending" | "running" | "done" | "failed" | "skipped";
+            jobs_total: number;
+            /** @description Số job SUCCEEDED. */
+            jobs_done: number;
+            /** @description Số job FAILED. */
+            jobs_failed: number;
+        };
+        /** @description Mục mới nhất của dòng hoạt động agent (cùng nguồn với GET /campaigns/{id}/activity). */
+        CurrentActivity: {
+            /** @description Chuỗi dựng cố định từ các trường có cấu trúc của mục đó, vd `decision dns.resolve approved`, `blocker STEP_LIMIT_REACHED`. Không chứa văn bản do model sinh. */
+            summary: string;
+            at: components["schemas"]["Timestamp"];
+            /** @description Phiên agent của mục; vắng mặt khi mục không thuộc phiên nào. */
+            session_id?: components["schemas"]["Id"];
+        };
+        Progress: {
+            /** @description Đủ bảy bước, thứ tự cố định theo StageName. */
+            stages: components["schemas"]["StageProgress"][];
+            /** @description Vắng mặt khi lần chạy chưa có hoạt động nào. */
+            current_activity?: components["schemas"]["CurrentActivity"];
+            /** @description Đếm mọi blocker mà lần chạy đã ghi (sổ chiến dịch chỉ ghi thêm, blocker không có trạng thái đã xử lý). */
+            blockers_total: number;
+            /** @description Số quyết định policy bị từ chối của lần chạy. */
+            policy_denied: number;
+            /** @description Số tài sản được phát hiện lần đầu bởi một job của lần chạy này. */
+            new_assets: number;
+            /** @description Số finding xuất hiện lần đầu ở lần chạy này. */
+            new_findings: number;
+        };
+        /**
          * Format: aegis-ip-or-cidr
          * @description Seed IP hoặc CIDR, giữ raw; M07 chuẩn hóa về sau. Không interface scope ID hoặc netmask dạng dotted.
          */
@@ -1154,6 +1194,8 @@ export interface components {
             created_at: components["schemas"]["Timestamp"];
             started_at?: components["schemas"]["Timestamp"];
             ended_at?: components["schemas"]["Timestamp"];
+            /** @description Chỉ có ở mục campaign của GET /api/v2/projects/{project_id}/campaigns. */
+            progress?: components["schemas"]["Progress"];
         };
         /**
          * Dự án v2 (đọc)
@@ -1216,6 +1258,8 @@ export interface components {
                     created_at: components["schemas"]["Timestamp"];
                     started_at?: components["schemas"]["Timestamp"];
                     ended_at?: components["schemas"]["Timestamp"];
+                    /** @description Chỉ có ở mục campaign của GET /api/v2/projects/{project_id}/campaigns. */
+                    progress?: components["schemas"]["Progress"];
                 };
             };
         };
@@ -1393,7 +1437,49 @@ export interface components {
                 agent_sessions?: number;
                 graph_revision?: number;
             };
+            /** @description Tiến độ của lần chạy cho thanh các bước. Có ở GET /api/v2/campaigns/{id} và ở mục campaign của GET /api/v2/projects/{project_id}/campaigns. */
+            progress?: components["schemas"]["Progress"];
             $defs: {
+                /**
+                 * @description Bước của lần chạy, theo đúng thứ tự hiển thị. Mỗi capability khai báo bước của mình ở `x-aegis-capability.stage` của schema input.
+                 * @enum {string}
+                 */
+                StageName: "recon" | "port_service" | "fingerprint" | "vuln_match" | "verification" | "report" | "other";
+                StageProgress: {
+                    stage: components["schemas"]["StageName"];
+                    /**
+                     * @description pending: chưa có job nào bắt đầu và lần chạy còn mở. running: còn job chưa kết thúc và đã có job bắt đầu hoặc kết thúc. failed: mọi job đã kết thúc, có ít nhất một job FAILED. done: mọi job đã kết thúc, không job nào FAILED, có ít nhất một job SUCCEEDED. skipped: lần chạy đã kết thúc mà bước không có job nào, hoặc các job của bước chỉ bị hủy / không bao giờ chạy.
+                     * @enum {string}
+                     */
+                    status: "pending" | "running" | "done" | "failed" | "skipped";
+                    jobs_total: number;
+                    /** @description Số job SUCCEEDED. */
+                    jobs_done: number;
+                    /** @description Số job FAILED. */
+                    jobs_failed: number;
+                };
+                /** @description Mục mới nhất của dòng hoạt động agent (cùng nguồn với GET /campaigns/{id}/activity). */
+                CurrentActivity: {
+                    /** @description Chuỗi dựng cố định từ các trường có cấu trúc của mục đó, vd `decision dns.resolve approved`, `blocker STEP_LIMIT_REACHED`. Không chứa văn bản do model sinh. */
+                    summary: string;
+                    at: components["schemas"]["Timestamp"];
+                    /** @description Phiên agent của mục; vắng mặt khi mục không thuộc phiên nào. */
+                    session_id?: components["schemas"]["Id"];
+                };
+                Progress: {
+                    /** @description Đủ bảy bước, thứ tự cố định theo StageName. */
+                    stages: components["schemas"]["StageProgress"][];
+                    /** @description Vắng mặt khi lần chạy chưa có hoạt động nào. */
+                    current_activity?: components["schemas"]["CurrentActivity"];
+                    /** @description Đếm mọi blocker mà lần chạy đã ghi (sổ chiến dịch chỉ ghi thêm, blocker không có trạng thái đã xử lý). */
+                    blockers_total: number;
+                    /** @description Số quyết định policy bị từ chối của lần chạy. */
+                    policy_denied: number;
+                    /** @description Số tài sản được phát hiện lần đầu bởi một job của lần chạy này. */
+                    new_assets: number;
+                    /** @description Số finding xuất hiện lần đầu ở lần chạy này. */
+                    new_findings: number;
+                };
                 /**
                  * @description Trạng thái M02.
                  * @enum {string}

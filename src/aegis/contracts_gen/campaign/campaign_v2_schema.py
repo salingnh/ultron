@@ -4,7 +4,7 @@
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, confloat, conint
+from pydantic import BaseModel, ConfigDict, Field, confloat, conint, constr
 
 from ..common import ids_v2_schema
 from . import campaign_create_v2_schema, roe_policy_v2_schema
@@ -83,6 +83,38 @@ class Counters(BaseModel):
     graph_revision: int | None = None
 
 
+class StageName(StrEnum):
+    recon = "recon"
+    port_service = "port_service"
+    fingerprint = "fingerprint"
+    vuln_match = "vuln_match"
+    verification = "verification"
+    report = "report"
+    other = "other"
+
+
+class Status(StrEnum):
+    pending = "pending"
+    running = "running"
+    done = "done"
+    failed = "failed"
+    skipped = "skipped"
+
+
+class StageProgress(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    stage: StageName
+    status: Status = Field(
+        ...,
+        description="pending: chưa có job nào bắt đầu và lần chạy còn mở. running: còn job chưa kết thúc và đã có job bắt đầu hoặc kết thúc. failed: mọi job đã kết thúc, có ít nhất một job FAILED. done: mọi job đã kết thúc, không job nào FAILED, có ít nhất một job SUCCEEDED. skipped: lần chạy đã kết thúc mà bước không có job nào, hoặc các job của bước chỉ bị hủy / không bao giờ chạy.",
+    )
+    jobs_total: conint(ge=0)
+    jobs_done: conint(ge=0) = Field(..., description="Số job SUCCEEDED.")
+    jobs_failed: conint(ge=0) = Field(..., description="Số job FAILED.")
+
+
 class CampaignStatus(StrEnum):
     CREATED = "CREATED"
     RUNNING = "RUNNING"
@@ -106,6 +138,49 @@ class StatusLimit(BaseModel):
         ..., description="Số prefix phân biệt (/24 IPv4, /48 IPv6)."
     )
     max_prefixes: conint(ge=1)
+
+
+class CurrentActivity(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    summary: constr(min_length=1, max_length=300) = Field(
+        ...,
+        description="Chuỗi dựng cố định từ các trường có cấu trúc của mục đó, vd `decision dns.resolve approved`, `blocker STEP_LIMIT_REACHED`. Không chứa văn bản do model sinh.",
+    )
+    at: ids_v2_schema.Timestamp
+    session_id: ids_v2_schema.Id | None = Field(
+        None, description="Phiên agent của mục; vắng mặt khi mục không thuộc phiên nào."
+    )
+
+
+class Progress(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    stages: list[StageProgress] = Field(
+        ...,
+        description="Đủ bảy bước, thứ tự cố định theo StageName.",
+        max_length=7,
+        min_length=7,
+    )
+    current_activity: CurrentActivity | None = Field(
+        None, description="Vắng mặt khi lần chạy chưa có hoạt động nào."
+    )
+    blockers_total: conint(ge=0) = Field(
+        ...,
+        description="Đếm mọi blocker mà lần chạy đã ghi (sổ chiến dịch chỉ ghi thêm, blocker không có trạng thái đã xử lý).",
+    )
+    policy_denied: conint(ge=0) = Field(
+        ..., description="Số quyết định policy bị từ chối của lần chạy."
+    )
+    new_assets: conint(ge=0) = Field(
+        ...,
+        description="Số tài sản được phát hiện lần đầu bởi một job của lần chạy này.",
+    )
+    new_findings: conint(ge=0) = Field(
+        ..., description="Số finding xuất hiện lần đầu ở lần chạy này."
+    )
 
 
 class Campaign(BaseModel):
@@ -138,3 +213,7 @@ class Campaign(BaseModel):
     budget: Budget | None = None
     budget_remaining: BudgetRemaining | None = None
     counters: Counters | None = None
+    progress: Progress | None = Field(
+        None,
+        description="Tiến độ của lần chạy cho thanh các bước. Có ở GET /api/v2/campaigns/{id} và ở mục campaign của GET /api/v2/projects/{project_id}/campaigns.",
+    )

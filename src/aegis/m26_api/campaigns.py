@@ -50,6 +50,7 @@ from aegis.m26_api.db import ConnectionDep
 from aegis.m26_api.errors import INPUT_INVALID, ApiError
 from aegis.m26_api.idempotency import IdempotencyConflict, lock_key, replay, request_hash, store
 from aegis.m26_api.operator import Principal, require_principal
+from aegis.m26_api.progress import campaign_progress
 from aegis.m26_api.registry import RouterEntry, RouterRegistry
 from aegis.m26_api.tracing import TRACEPARENT_HEADER, current_trace_id, traceparent
 
@@ -287,6 +288,8 @@ def get_campaign_route(
     campaign = get_campaign(db, campaign_id) if _is_id(campaign_id) else None
     if campaign is None:
         raise _not_found(campaign_id)
+    cid = campaign["campaign_id"]
+    campaign["progress"] = campaign_progress(db, {cid: campaign["status"]})[cid]
     return _contract_response(campaign)
 
 

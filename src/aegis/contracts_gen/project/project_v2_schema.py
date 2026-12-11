@@ -70,6 +70,10 @@ class CampaignSummary(BaseModel):
     created_at: ids_v2_schema.Timestamp
     started_at: ids_v2_schema.Timestamp | None = None
     ended_at: ids_v2_schema.Timestamp | None = None
+    progress: campaign_v2_schema.Progress | None = Field(
+        None,
+        description="Chỉ có ở mục campaign của GET /api/v2/projects/{project_id}/campaigns.",
+    )
 
 
 class Project(BaseModel):

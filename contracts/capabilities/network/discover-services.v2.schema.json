@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://aegis.io/contracts/capabilities/network/discover-services.v2.schema.json",
   "title": "network.discover_services v2",
+  "x-aegis-capability": {"id": "network.discover_services", "stage": "port_service"},
   "description": "Nhận diện dịch vụ trên cổng đã biết mở. Không chạy script NSE nhóm intrusive/exploit/brute/dos.",
   "type": "object",
   "required": [

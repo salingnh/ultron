@@ -9,7 +9,8 @@ via
    `aegis.validation` (structural rules alone are not enough - the contract says so);
 3. every rule the contract states outside JSON Schema, i.e. the ones the conformance reference
    (`contracts/tests/validate_contracts.py::check_manifest`) enforces:
-   * `inputSchemaRef` resolves to a capability schema in `contracts/capabilities/`;
+   * `inputSchemaRef` resolves to a capability schema in `contracts/capabilities/`, and that schema
+     declares `spec.capability` and its campaign stage (`x-aegis-capability`);
    * no argv element invokes a shell; every placeholder is exactly one `${input.<field>}` occupying
      the whole element; the field exists in the input schema and is a number/boolean/enum/fixed
      array
@@ -33,6 +34,7 @@ from typing import Any
 import yaml
 
 from aegis import validation
+from aegis.m05_registry.stages import ANNOTATION, annotation_problems
 
 __all__ = [
     "ManifestRejected",
@@ -303,6 +305,20 @@ class ManifestRecord:
         }
 
 
+def _check_annotation(spec: Mapping[str, Any], reasons: list[str]) -> None:
+    path = schema_reference_path(str(spec.get("inputSchemaRef") or ""))
+    schema = None if path is None else validation.schemas().get(path)
+    if path is None or schema is None:
+        return  # already reported by `_input_schema_properties`
+    problems = annotation_problems(path, schema)
+    reasons.extend(problems)
+    if not problems and schema[ANNOTATION]["id"] != spec.get("capability"):
+        reasons.append(
+            f"capability {spec.get('capability')!r} does not match contracts/{path}, which defines "
+            f"{schema[ANNOTATION]['id']!r}"
+        )
+
+
 def admit_manifest(raw: bytes) -> ManifestRecord:
     """Admit exact manifest bytes or raise `ManifestRejected` with every reason found."""
     if not raw:
@@ -316,6 +332,7 @@ def admit_manifest(raw: bytes) -> ManifestRecord:
     spec = document.get("spec")
     if isinstance(spec, Mapping):
         properties = _input_schema_properties(spec, reasons)
+        _check_annotation(spec, reasons)
         if properties:
             _check_args(spec, properties, reasons)
         _check_permissions(spec, properties, reasons)
