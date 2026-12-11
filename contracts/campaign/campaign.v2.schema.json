@@ -277,7 +277,7 @@
           "$ref": "#/$defs/StageName"
         },
         "status": {
-          "description": "pending: chưa có job nào bắt đầu và lần chạy còn mở. running: còn job chưa kết thúc và đã có job bắt đầu hoặc kết thúc. failed: mọi job đã kết thúc, có ít nhất một job FAILED. done: mọi job đã kết thúc, không job nào FAILED, có ít nhất một job SUCCEEDED. skipped: lần chạy đã kết thúc mà bước không có job nào, hoặc các job của bước chỉ bị hủy / không bao giờ chạy.",
+          "description": "pending: chưa có job nào bắt đầu và lần chạy còn mở. running: còn job chưa kết thúc và đã có job bắt đầu hoặc kết thúc. failed: mọi job đã kết thúc, có ít nhất một job FAILED (bước vuln_match còn failed khi matcher hoặc engine finding lỗi ở finalize). done: mọi job đã kết thúc, không job nào FAILED, có ít nhất một job SUCCEEDED. skipped: lần chạy đã kết thúc mà bước không có job nào, hoặc các job của bước chỉ bị hủy / không bao giờ chạy. Riêng vuln_match: có `cve_matching` không lỗi thì bước là done dù không có job.",
           "type": "string",
           "enum": [
             "pending",
@@ -300,6 +300,66 @@
           "description": "Số job FAILED.",
           "type": "integer",
           "minimum": 0
+        },
+        "cve_matching": {
+          "description": "Chỉ có ở bước `vuln_match`, và chỉ khi lúc finalize đã ghi lại kết quả đối chiếu CVE của lần chạy. Vắng mặt = chưa có bản ghi (lần chạy kết thúc trước khi có bản ghi, hoặc chưa finalize); khi đó `status` chỉ phản ánh job, không suy đoán từ nơi khác.",
+          "$ref": "#/$defs/CveMatching"
+        }
+      }
+    },
+    "CveMatching": {
+      "description": "Kết quả bước đối chiếu CVE mà M02 chạy lúc finalize (matcher rồi hai engine finding của M20). Bước này không phải job capability nên không có trong jobs_*. Bản ghi hiện hành là bản mới nhất; một lần finalize chạy lại không ghi đè bản ghi không lỗi.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "matching",
+        "findings",
+        "candidates",
+        "retractions",
+        "findings_created"
+      ],
+      "properties": {
+        "matching": {
+          "$ref": "#/$defs/CveStepOutcome"
+        },
+        "findings": {
+          "$ref": "#/$defs/CveStepOutcome"
+        },
+        "candidates": {
+          "description": "Ứng viên khớp CVE mới mà matcher ghi ở lần finalize này.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "retractions": {
+          "description": "Ứng viên mà matcher rút lại ở lần finalize này.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "findings_created": {
+          "description": "Finding mới mà engine finding tạo ở lần finalize này.",
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "CveStepOutcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "succeeded",
+            "failed"
+          ]
+        },
+        "error_code": {
+          "description": "Tên lớp lỗi của lần chạy lỗi (không kèm thông điệp); chỉ có khi status là failed.",
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.]{0,79}$"
         }
       }
     },

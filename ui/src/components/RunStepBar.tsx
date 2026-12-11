@@ -26,6 +26,23 @@ function jobCounts(stage: Stage): string {
   return stage.jobs_failed > 0 ? `${done} · ${stage.jobs_failed} lỗi` : done;
 }
 
+/**
+ * CVE matching is not a capability job: the run records its outcome at finalize. With a record the
+ * stage shows what it did; without one it says so instead of reading as "0 job".
+ */
+function stageDetail(stage: Stage): string {
+  if (stage.stage !== 'vuln_match') return jobCounts(stage);
+  const matching = stage.cve_matching;
+  if (!matching) {
+    return stage.status === 'skipped' ? 'Chưa có bản ghi đối chiếu CVE' : jobCounts(stage);
+  }
+  const parts = [`${matching.candidates} ứng viên`, `${matching.findings_created} finding`];
+  if (matching.matching.status === 'failed') parts.push(`đối chiếu lỗi (${matching.matching.error_code})`);
+  if (matching.findings.status === 'failed') parts.push(`tạo finding lỗi (${matching.findings.error_code})`);
+  if (stage.jobs_total > 0) parts.push(jobCounts(stage));
+  return parts.join(' · ');
+}
+
 /** Where the run stands: its stages, the latest agent activity and the run totals. */
 export const RunStepBar: React.FC<{ progress: CampaignProgress }> = ({ progress }) => {
   const activity = progress.current_activity;
@@ -38,7 +55,7 @@ export const RunStepBar: React.FC<{ progress: CampaignProgress }> = ({ progress 
             <span className={`status-chip ${STATUS_META[stage.status].variant}`}>
               {STATUS_META[stage.status].label}
             </span>
-            <div className="fact-label tabular">{jobCounts(stage)}</div>
+            <div className="fact-label tabular">{stageDetail(stage)}</div>
           </li>
         ))}
       </ol>

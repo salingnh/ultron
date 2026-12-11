@@ -119,6 +119,41 @@ def test_stage_status(by_status: dict[str, int], ended: bool, expected: str) -> 
     assert stage["jobs_failed"] == by_status.get("FAILED", 0)
 
 
+def _record(
+    matching: str | None = None, findings: str | None = None, candidates: int = 7
+) -> dict[str, Any]:
+    def outcome(code: str | None) -> dict[str, Any]:
+        return {"status": "succeeded"} if code is None else {"status": "failed", "error_code": code}
+
+    return {
+        "matching": outcome(matching),
+        "findings": outcome(findings),
+        "candidates": candidates,
+        "retractions": 0,
+        "findings_created": 3,
+    }
+
+
+@pytest.mark.parametrize(
+    ("by_status", "record", "expected"),
+    [
+        ({}, None, "skipped"),
+        ({}, _record(), "done"),
+        ({}, _record(matching="OperationalError"), "failed"),
+        ({}, _record(findings="OperationalError"), "failed"),
+        ({"SUCCEEDED": 1}, _record(), "done"),
+        ({"SUCCEEDED": 1, "FAILED": 1}, _record(), "failed"),
+        ({"RUNNING": 1}, _record(), "running"),
+    ],
+)
+def test_vuln_match_stage_uses_the_finalize_record(
+    by_status: dict[str, int], record: dict[str, Any] | None, expected: str
+) -> None:
+    stage = _stage("vuln_match", by_status, True, record)
+    assert stage["status"] == expected
+    assert stage.get("cve_matching") == record
+
+
 # --------------------------------------------------------------------------- API
 
 
@@ -436,3 +471,81 @@ def test_the_run_list_costs_the_same_queries_for_one_run_or_three(
         campaign_id = started.json()["campaign_id"]
     assert len(_runs(client, project_id)) == 3
     assert cost() == one > 0
+
+
+@requires_postgres
+def test_cve_matching_without_a_job_is_a_done_stage_with_its_counts(
+    dsn: str, client: TestClient
+) -> None:
+    """Item 343: matching runs at finalize, not as a job; the record decides the stage."""
+    project_id, campaign_id = _new_project(client, "cvematch")
+    with psycopg.connect(dsn) as conn:
+        _job(conn, campaign_id, "dns.resolve", "SUCCEEDED")
+        conn.execute(
+            "INSERT INTO aegis.campaign_cve_matching (campaign_id, candidates, retractions,"
+            " findings_created) VALUES (%s, 7, 0, 3)",
+            (campaign_id,),
+        )
+    cancelled = client.post(
+        f"{support.API}/campaigns/{campaign_id}/cancel",
+        json={"reason": "stop"},
+        headers=support.auth(),
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    progress = _progress(client, campaign_id)
+    stage = next(item for item in progress["stages"] if item["stage"] == "vuln_match")
+    assert stage["status"] == "done"
+    assert stage["jobs_total"] == 0
+    assert stage["cve_matching"] == _record()  # the newest row only, no error codes
+    assert "cve_matching" not in progress["stages"][0]
+    assert _runs(client, project_id)[campaign_id]["progress"] == progress
+
+
+@requires_postgres
+def test_a_failed_matching_record_fails_the_stage_and_a_later_clean_one_replaces_it(
+    dsn: str, client: TestClient
+) -> None:
+    _project_id, campaign_id = _new_project(client, "cvefail")
+    with psycopg.connect(dsn) as conn:
+        conn.execute(
+            "INSERT INTO aegis.campaign_cve_matching (campaign_id, matching_error_code,"
+            " candidates, retractions, findings_created) VALUES (%s, 'OperationalError', 0, 0, 0)",
+            (campaign_id,),
+        )
+    stage = next(
+        item for item in _progress(client, campaign_id)["stages"] if item["stage"] == "vuln_match"
+    )
+    assert stage["status"] == "failed"
+    assert stage["cve_matching"]["matching"] == {
+        "status": "failed",
+        "error_code": "OperationalError",
+    }
+    with psycopg.connect(dsn) as conn:
+        conn.execute(
+            "INSERT INTO aegis.campaign_cve_matching (campaign_id, candidates, retractions,"
+            " findings_created) VALUES (%s, 7, 0, 3)",
+            (campaign_id,),
+        )
+    stage = next(
+        item for item in _progress(client, campaign_id)["stages"] if item["stage"] == "vuln_match"
+    )
+    assert stage["cve_matching"] == _record()
+    assert stage["status"] == "done"  # finalize ran, so the stage is settled by its record
+
+
+@requires_postgres
+def test_a_run_with_no_matching_record_says_nothing_about_matching(
+    dsn: str, client: TestClient
+) -> None:
+    _project_id, campaign_id = _new_project(client, "cvenone")
+    cancelled = client.post(
+        f"{support.API}/campaigns/{campaign_id}/cancel",
+        json={"reason": "stop"},
+        headers=support.auth(),
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    stage = next(
+        item for item in _progress(client, campaign_id)["stages"] if item["stage"] == "vuln_match"
+    )
+    assert stage["status"] == "skipped"
+    assert "cve_matching" not in stage

@@ -1071,10 +1071,27 @@ export interface components {
          * @enum {string}
          */
         StageName: "recon" | "port_service" | "fingerprint" | "vuln_match" | "verification" | "other";
+        CveStepOutcome: {
+            /** @enum {string} */
+            status: "succeeded" | "failed";
+            /** @description Tên lớp lỗi của lần chạy lỗi (không kèm thông điệp); chỉ có khi status là failed. */
+            error_code?: string;
+        };
+        /** @description Kết quả bước đối chiếu CVE mà M02 chạy lúc finalize (matcher rồi hai engine finding của M20). Bước này không phải job capability nên không có trong jobs_*. Bản ghi hiện hành là bản mới nhất; một lần finalize chạy lại không ghi đè bản ghi không lỗi. */
+        CveMatching: {
+            matching: components["schemas"]["CveStepOutcome"];
+            findings: components["schemas"]["CveStepOutcome"];
+            /** @description Ứng viên khớp CVE mới mà matcher ghi ở lần finalize này. */
+            candidates: number;
+            /** @description Ứng viên mà matcher rút lại ở lần finalize này. */
+            retractions: number;
+            /** @description Finding mới mà engine finding tạo ở lần finalize này. */
+            findings_created: number;
+        };
         StageProgress: {
             stage: components["schemas"]["StageName"];
             /**
-             * @description pending: chưa có job nào bắt đầu và lần chạy còn mở. running: còn job chưa kết thúc và đã có job bắt đầu hoặc kết thúc. failed: mọi job đã kết thúc, có ít nhất một job FAILED. done: mọi job đã kết thúc, không job nào FAILED, có ít nhất một job SUCCEEDED. skipped: lần chạy đã kết thúc mà bước không có job nào, hoặc các job của bước chỉ bị hủy / không bao giờ chạy.
+             * @description pending: chưa có job nào bắt đầu và lần chạy còn mở. running: còn job chưa kết thúc và đã có job bắt đầu hoặc kết thúc. failed: mọi job đã kết thúc, có ít nhất một job FAILED (bước vuln_match còn failed khi matcher hoặc engine finding lỗi ở finalize). done: mọi job đã kết thúc, không job nào FAILED, có ít nhất một job SUCCEEDED. skipped: lần chạy đã kết thúc mà bước không có job nào, hoặc các job của bước chỉ bị hủy / không bao giờ chạy. Riêng vuln_match: có `cve_matching` không lỗi thì bước là done dù không có job.
              * @enum {string}
              */
             status: "pending" | "running" | "done" | "failed" | "skipped";
@@ -1083,6 +1100,8 @@ export interface components {
             jobs_done: number;
             /** @description Số job FAILED. */
             jobs_failed: number;
+            /** @description Chỉ có ở bước `vuln_match`, và chỉ khi lúc finalize đã ghi lại kết quả đối chiếu CVE của lần chạy. Vắng mặt = chưa có bản ghi (lần chạy kết thúc trước khi có bản ghi, hoặc chưa finalize); khi đó `status` chỉ phản ánh job, không suy đoán từ nơi khác. */
+            cve_matching?: components["schemas"]["CveMatching"];
         };
         /** @description Mục mới nhất của dòng hoạt động agent (cùng nguồn với GET /campaigns/{id}/activity). */
         CurrentActivity: {
@@ -1621,7 +1640,7 @@ export interface components {
                 StageProgress: {
                     stage: components["schemas"]["StageName"];
                     /**
-                     * @description pending: chưa có job nào bắt đầu và lần chạy còn mở. running: còn job chưa kết thúc và đã có job bắt đầu hoặc kết thúc. failed: mọi job đã kết thúc, có ít nhất một job FAILED. done: mọi job đã kết thúc, không job nào FAILED, có ít nhất một job SUCCEEDED. skipped: lần chạy đã kết thúc mà bước không có job nào, hoặc các job của bước chỉ bị hủy / không bao giờ chạy.
+                     * @description pending: chưa có job nào bắt đầu và lần chạy còn mở. running: còn job chưa kết thúc và đã có job bắt đầu hoặc kết thúc. failed: mọi job đã kết thúc, có ít nhất một job FAILED (bước vuln_match còn failed khi matcher hoặc engine finding lỗi ở finalize). done: mọi job đã kết thúc, không job nào FAILED, có ít nhất một job SUCCEEDED. skipped: lần chạy đã kết thúc mà bước không có job nào, hoặc các job của bước chỉ bị hủy / không bao giờ chạy. Riêng vuln_match: có `cve_matching` không lỗi thì bước là done dù không có job.
                      * @enum {string}
                      */
                     status: "pending" | "running" | "done" | "failed" | "skipped";
@@ -1630,6 +1649,25 @@ export interface components {
                     jobs_done: number;
                     /** @description Số job FAILED. */
                     jobs_failed: number;
+                    /** @description Chỉ có ở bước `vuln_match`, và chỉ khi lúc finalize đã ghi lại kết quả đối chiếu CVE của lần chạy. Vắng mặt = chưa có bản ghi (lần chạy kết thúc trước khi có bản ghi, hoặc chưa finalize); khi đó `status` chỉ phản ánh job, không suy đoán từ nơi khác. */
+                    cve_matching?: components["schemas"]["CveMatching"];
+                };
+                /** @description Kết quả bước đối chiếu CVE mà M02 chạy lúc finalize (matcher rồi hai engine finding của M20). Bước này không phải job capability nên không có trong jobs_*. Bản ghi hiện hành là bản mới nhất; một lần finalize chạy lại không ghi đè bản ghi không lỗi. */
+                CveMatching: {
+                    matching: components["schemas"]["CveStepOutcome"];
+                    findings: components["schemas"]["CveStepOutcome"];
+                    /** @description Ứng viên khớp CVE mới mà matcher ghi ở lần finalize này. */
+                    candidates: number;
+                    /** @description Ứng viên mà matcher rút lại ở lần finalize này. */
+                    retractions: number;
+                    /** @description Finding mới mà engine finding tạo ở lần finalize này. */
+                    findings_created: number;
+                };
+                CveStepOutcome: {
+                    /** @enum {string} */
+                    status: "succeeded" | "failed";
+                    /** @description Tên lớp lỗi của lần chạy lỗi (không kèm thông điệp); chỉ có khi status là failed. */
+                    error_code?: string;
                 };
                 /** @description Mục mới nhất của dòng hoạt động agent (cùng nguồn với GET /campaigns/{id}/activity). */
                 CurrentActivity: {

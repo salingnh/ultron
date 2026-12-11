@@ -104,28 +104,6 @@ class StaleAssets(BaseModel):
     stale_after_days: conint(ge=1)
 
 
-class CampaignSummary(BaseModel):
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    campaign_id: ids_v2_schema.Id
-    run_no: conint(ge=1)
-    name: str
-    status: campaign_v2_schema.CampaignStatus
-    status_reason: str | None = None
-    trigger: Trigger | None = None
-    scheduled_for: ids_v2_schema.Timestamp | None = None
-    project_target_version: conint(ge=1) | None = None
-    verdict: str | None = None
-    created_at: ids_v2_schema.Timestamp
-    started_at: ids_v2_schema.Timestamp | None = None
-    ended_at: ids_v2_schema.Timestamp | None = None
-    progress: campaign_v2_schema.Progress | None = Field(
-        None,
-        description="Chỉ có ở mục campaign của GET /api/v2/projects/{project_id}/campaigns.",
-    )
-
-
 class ProjectStats(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -168,6 +146,28 @@ class ProjectStats(BaseModel):
         description="Coverage for the latest COMPLETED run. A target is covered when its canonical key is in a successful job's complete ingestion coverage subjects, the same evidence the project diff uses for base_uncovered. Targets without canonical keys remain uncovered. Null if the project has no completed run or its target snapshot is unavailable.",
     )
     stale_assets: StaleAssets
+
+
+class CampaignSummary(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    campaign_id: ids_v2_schema.Id
+    run_no: conint(ge=1)
+    name: str
+    status: campaign_v2_schema.CampaignStatus
+    status_reason: str | None = None
+    trigger: Trigger | None = None
+    scheduled_for: ids_v2_schema.Timestamp | None = None
+    project_target_version: conint(ge=1) | None = None
+    verdict: str | None = None
+    created_at: ids_v2_schema.Timestamp
+    started_at: ids_v2_schema.Timestamp | None = None
+    ended_at: ids_v2_schema.Timestamp | None = None
+    progress: campaign_v2_schema.Progress | None = Field(
+        None,
+        description="Chỉ có ở mục campaign của GET /api/v2/projects/{project_id}/campaigns.",
+    )
 
 
 class Project(BaseModel):
