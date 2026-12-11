@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Server, ShieldAlert, Network } from 'lucide-react';
+import { Server, ShieldAlert, Network, ChevronDown, ChevronUp } from 'lucide-react';
 import type { ServiceRowData, VulnerabilityCandidate } from '../api/types';
 import { CopyableId } from './CopyableId';
 import {
@@ -26,7 +26,9 @@ interface ServiceTableProps {
   rows: ServiceRowData[];
   selectedAssetId?: string;
   selectedCveId?: string;
-  onSelectVulnerability: (row: ServiceRowData, candidate: VulnerabilityCandidate) => void;
+  sort?: { column: 'product' | 'version'; descending: boolean; onSort: (column: 'product' | 'version') => void };
+  onOpenCandidates?: (row: ServiceRowData) => void;
+  onSelectVulnerability?: (row: ServiceRowData, candidate: VulnerabilityCandidate) => void;
   onFocusInGraph: (assetId: string) => void;
 }
 
@@ -35,6 +37,8 @@ export const ServiceTable: React.FC<ServiceTableProps> = ({
   selectedAssetId,
   selectedCveId,
   onSelectVulnerability,
+  onOpenCandidates,
+  sort,
   onFocusInGraph,
 }) => {
   const [expandedRows, setExpandedRows] = useState<Record<string, boolean>>({});
@@ -43,15 +47,16 @@ export const ServiceTable: React.FC<ServiceTableProps> = ({
     setExpandedRows((prev) => ({ ...prev, [assetId]: !prev[assetId] }));
   };
 
+  const sortedColumn = (column: 'product' | 'version') => sort?.column === column
+    ? (sort.descending ? 'descending' : 'ascending')
+    : undefined;
+
   if (rows.length === 0) {
     return (
       <div className="state-box" style={{ padding: '40px 20px' }}>
         <Server size={36} style={{ color: 'var(--muted)', marginBottom: 8 }} />
         <div className="state-title" style={{ fontSize: 'var(--text-base)' }}>
-          Chưa phát hiện dịch vụ nào khớp bộ lọc trong chiến dịch
-        </div>
-        <div className="state-desc" style={{ fontSize: 'var(--text-xs)' }}>
-          Bảng dịch vụ tổng hợp các tài sản kind=service cùng thông tin protocol, product/version/CPE và ứng viên CVE từ backend API.
+          Không tìm thấy dịch vụ hoặc ứng dụng phù hợp.
         </div>
       </div>
     );
@@ -61,10 +66,10 @@ export const ServiceTable: React.FC<ServiceTableProps> = ({
   const tdStyle: React.CSSProperties = { padding: '10px 8px', verticalAlign: 'top' };
 
   return (
-    <div className="table-container">
+    <div className="table-container" role="region" aria-label="Cuộn bảng dịch vụ" tabIndex={0}>
       <table
         className="data-table"
-        aria-label="Bảng dịch vụ theo chiến dịch"
+        aria-label="Bảng dịch vụ"
         style={{ fontSize: 'var(--text-xs)' }}
       >
         <thead>
@@ -72,8 +77,18 @@ export const ServiceTable: React.FC<ServiceTableProps> = ({
             <th style={thStyle}>Host</th>
             <th style={thStyle}>Port</th>
             <th style={thStyle}>Protocol</th>
-            <th style={thStyle}>Product</th>
-            <th style={thStyle}>Version</th>
+            <th style={thStyle} aria-sort={sortedColumn('product')}>{sort
+              ? <button type="button" className="btn btn-sm" onClick={() => sort.onSort('product')}>
+                  Product {sort.column === 'product' && (sort.descending
+                    ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronUp size={13} aria-hidden="true" />)}
+                </button>
+              : 'Product'}</th>
+            <th style={thStyle} aria-sort={sortedColumn('version')}>{sort
+              ? <button type="button" className="btn btn-sm" onClick={() => sort.onSort('version')}>
+                  Version {sort.column === 'version' && (sort.descending
+                    ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronUp size={13} aria-hidden="true" />)}
+                </button>
+              : 'Version'}</th>
             <th style={thStyle}>CPE</th>
             <th style={thStyle}>#Ứng viên CVE (KEV)</th>
             <th style={{ ...thStyle, textAlign: 'right' }}>Thao tác</th>
@@ -132,7 +147,7 @@ export const ServiceTable: React.FC<ServiceTableProps> = ({
                 key={row.asset.asset_id}
                 onClick={() => {
                   if (firstCandidate) {
-                    onSelectVulnerability(row, firstCandidate);
+                    onSelectVulnerability?.(row, firstCandidate);
                   }
                 }}
                 style={{
@@ -201,7 +216,7 @@ export const ServiceTable: React.FC<ServiceTableProps> = ({
                           }`}
                           onClick={(e) => {
                             e.stopPropagation();
-                            onSelectVulnerability(row, firstCandidate);
+                            onSelectVulnerability?.(row, firstCandidate);
                           }}
                           style={{ cursor: 'pointer' }}
                           title="Mở bảng chi tiết ứng viên CVE"
@@ -211,6 +226,10 @@ export const ServiceTable: React.FC<ServiceTableProps> = ({
                             {row.truncatedCandidates ? '+' : ''} ứng viên
                           </span>
                         </button>
+                      ) : onOpenCandidates && row.candidateCount > 0 ? (
+                        <button type="button" className="status-chip warning" onClick={() => onOpenCandidates(row)}>
+                          {row.candidateCount} ứng viên
+                        </button>
                       ) : (
                         <span className="status-chip neutral">
                           <span className="tabular">
@@ -219,7 +238,7 @@ export const ServiceTable: React.FC<ServiceTableProps> = ({
                           </span>
                         </span>
                       )}
-                      {hasCandidates &&
+                      {(hasCandidates || row.candidateCount > 0) &&
                         summaryBadges.map((badge) =>
                           badge.count > 0 && badge.candidate ? (
                             <button
@@ -228,7 +247,7 @@ export const ServiceTable: React.FC<ServiceTableProps> = ({
                               className={`status-chip ${badge.variant}`}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                onSelectVulnerability(row, badge.candidate!);
+                                onSelectVulnerability?.(row, badge.candidate!);
                               }}
                               style={{ cursor: 'pointer' }}
                               title={badge.title}
@@ -238,9 +257,9 @@ export const ServiceTable: React.FC<ServiceTableProps> = ({
                               </span>
                             </button>
                           ) : (
-                            <span key={badge.key} className="status-chip neutral">
+                            <span key={badge.key} className={'status-chip ' + (badge.count ? badge.variant : 'neutral')}>
                               <span className="tabular">
-                                0 {badge.label}
+                                {badge.count} {badge.label}
                               </span>
                             </span>
                           )
@@ -258,7 +277,7 @@ export const ServiceTable: React.FC<ServiceTableProps> = ({
                               className="btn btn-sm"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                onSelectVulnerability(row, cand);
+                                onSelectVulnerability?.(row, cand);
                               }}
                               style={{
                                 fontFamily: 'var(--font-mono)',

@@ -105,12 +105,8 @@ export const Layout: React.FC = () => {
             <Activity size={16} />
             <span>Hoạt động Agent</span>
           </NavLink>
-          <NavLink to="/graph" className={({ isActive }) => 'nav-item' + (isActive ? ' active' : '')}>
-            <Network size={16} />
-            <span>Đồ thị tri thức</span>
-          </NavLink>
           <NavLink
-            to="/assets"
+            to="/graph"
             className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
           >
             <Network size={16} />

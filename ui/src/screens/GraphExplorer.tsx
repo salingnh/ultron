@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Search, SlidersHorizontal, X } from 'lucide-react';
 import { apiClient, toUiError } from '../api/client';
-import type { CampaignSummary, Project, ScanJob, UiError, VulnerabilityCandidate } from '../api/types';
+import type { CampaignSummary, Project, ScanJob, UiError } from '../api/types';
 import { CopyableId } from '../components/CopyableId';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { GraphCanvas } from '../components/graph/GraphCanvas';
@@ -12,7 +12,7 @@ import { useGraphExpansion } from '../components/graph/useGraphExpansion';
 import { ProvenancePanel } from '../components/ProvenancePanel';
 import { TruncatedBanner } from '../components/TruncatedBanner';
 import { VulnerabilityPanel } from '../components/VulnerabilityPanel';
-import { rankCandidates } from '../utils/cveCandidates';
+import { GraphTables, type TableSort } from './GraphTables';
 import './GraphExplorer.css';
 
 const kinds: Record<string, string> = {
@@ -31,13 +31,18 @@ const filters = [
     'ACCEPTED_RISK', 'FIXED', 'REGRESSED']],
 ] as const;
 
-function GraphDetails({ node, edge, allNodes, historical, onClose, controls }: {
-  node?: GraphNode; edge?: GraphEdge; allNodes: GraphNode[]; historical: boolean; onClose: () => void; controls?: ReactNode;
+function GraphDetails({ node, edge, allNodes, allEdges, expansion, activeCluster, onClose, controls }: {
+  node?: GraphNode; edge?: GraphEdge; allNodes: GraphNode[]; allEdges: GraphEdge[];
+  expansion?: GraphView; activeCluster: string; onClose: () => void; controls?: ReactNode;
 }) {
-  const asset = node?.type === 'cve_cluster'
-    ? allNodes.find((item) => item.id === node.anchor && item.type === 'asset')
-    : undefined;
-  const assetId = !historical && asset?.type === 'asset' ? asset.asset_id : undefined;
+  const matches = node?.type === 'vulnerability'
+    ? allEdges.filter((item) => 'match_id' in item && item.to === node.id) : [];
+  const selectedMatch = edge && 'match_id' in edge ? edge : matches.find((item) => item.from === activeCluster) ?? matches[0];
+  const selectedCandidate = node?.type === 'vulnerability' ? node : allNodes.find(
+    (item) => item.id === selectedMatch?.to && item.type === 'vulnerability'
+  );
+  const cluster = node?.type === 'cve_cluster' ? node : allNodes.find((item) => item.id === selectedMatch?.from);
+  const asset = cluster?.type === 'cve_cluster' ? allNodes.find((item) => item.id === cluster.anchor) : undefined;
   const jobId = edge && 'source_job_id' in edge ? edge.source_job_id : undefined;
   const [job, setJob] = useState<ScanJob>();
   useEffect(() => {
@@ -50,32 +55,15 @@ function GraphDetails({ node, edge, allNodes, historical, onClose, controls }: {
     const item = allNodes.find((candidate) => candidate.id === id);
     return item ? label(item) : id;
   };
-  const [candidatePage, setCandidatePage] = useState<{ items: VulnerabilityCandidate[]; cursor?: string }>();
   const [candidateId, setCandidateId] = useState<string>();
-  const [error, setError] = useState<UiError>();
-  const [loading, setLoading] = useState(false);
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    if (!assetId) return;
-    let active = true;
-    apiClient.listAssetVulnerabilities(assetId, { limit: 200 }).then((page) => {
-      if (active) setCandidatePage({ items: rankCandidates(page.items), cursor: page.next_cursor });
-    }, (err) => { if (active) setError(toUiError(err)); });
-    return () => { active = false; };
-  }, [assetId, retry]);
-  const loadMore = async () => {
-    if (!assetId || !candidatePage?.cursor) return;
-    setLoading(true);
-    try {
-      const page = await apiClient.listAssetVulnerabilities(assetId, { limit: 200, cursor: candidatePage.cursor });
-      setCandidatePage({ items: rankCandidates([...candidatePage.items, ...page.items]), cursor: page.next_cursor });
-    } catch (err) {
-      setError(toUiError(err));
-    } finally {
-      setLoading(false);
-    }
-  };
-  const candidate = candidatePage?.items.find((item) => item.vulnerability_id === candidateId) ?? candidatePage?.items[0];
+  const candidates = (expansion?.nodes ?? []).flatMap((item) => {
+    if (item.type !== 'vulnerability') return [];
+    const match = expansion?.edges.find((candidate) => 'match_id' in candidate && candidate.to === item.id);
+    return [{ ...item, snapshot_id: match && 'match_id' in match ? match.snapshot_id : undefined }];
+  });
+  const candidate = selectedCandidate?.type === 'vulnerability'
+    ? { ...selectedCandidate, snapshot_id: selectedMatch && 'match_id' in selectedMatch ? selectedMatch.snapshot_id : undefined }
+    : candidates.find((item) => item.vulnerability_id === candidateId) ?? candidates[0];
   if (!node && !edge) return <p className="graph-empty-detail">Chọn nút hoặc cạnh để xem chi tiết.</p>;
   return (
     <div className="graph-details">
@@ -90,25 +78,16 @@ function GraphDetails({ node, edge, allNodes, historical, onClose, controls }: {
         <p>Quan sát gần nhất {new Date(node.last_seen).toLocaleString('vi-VN')}</p>
         {Object.entries(node.finding_counts).map(([status, count]) => <p key={status}>{status} · {count}</p>)}
       </>}
-      {node?.type === 'vulnerability' && <>
-        <CopyableId value={node.vulnerability_id} />
-        {node.cvss_base !== undefined && <p>CVSS {node.cvss_base}</p>}
-        {node.epss !== undefined && <p>EPSS {node.epss}</p>}
-        {node.finding_id && <Link to={'/findings/' + encodeURIComponent(node.finding_id)}>Xem finding</Link>}
-      </>}
       {node?.type === 'finding' && <Link to={'/findings/' + encodeURIComponent(node.finding_id)}>Xem finding</Link>}
       {node?.type === 'target' && <CopyableId value={node.canonical_key || node.label} />}
       {node?.type === 'finding_cluster' && Object.entries(node.counts).map(([status, count]) => <p key={status}>{status} · {count}</p>)}
-      {node?.type === 'cve_cluster' && <>
-        <p>{node.counts.critical} Nghiêm trọng · {node.counts.high} Cao · {node.counts.kev} KEV</p>
-        {error && <ErrorDisplay error={error} onRetry={() => { setError(undefined); setRetry(retry + 1); }} />}
-        {assetId && !candidatePage && !error && <p role="status">Đang nạp ứng viên CVE…</p>}
-        {candidate && asset?.type === 'asset' && <VulnerabilityPanel
-          data={{ candidate, assetId: asset.asset_id, assetKey: asset.canonical_key, siblings: candidatePage?.items }}
-          onSelectCandidate={(item) => setCandidateId(item.vulnerability_id)} onClose={onClose}
-        />}
-        {candidatePage?.cursor && <button type="button" className="btn btn-sm" onClick={loadMore} disabled={loading}>Tải thêm ứng viên</button>}
-      </>}
+      {node?.type === 'cve_cluster' &&
+        <p>{node.counts.critical} Nghiêm trọng · {node.counts.high} Cao · {node.counts.kev} KEV</p>}
+      {candidate && asset?.type === 'asset' && <VulnerabilityPanel
+        data={{ candidate, assetId: asset.asset_id, assetKey: asset.canonical_key, siblings: candidates }}
+        onSelectCandidate={(item) => setCandidateId(item.vulnerability_id)} onClose={onClose}
+      />}
+      {candidate?.finding_id && <Link to={'/findings/' + encodeURIComponent(candidate.finding_id)}>Xem finding</Link>}
       {edge && ('source_job_id' in edge
         ? <ProvenancePanel data={{
             jobId: edge.source_job_id, observedAt: edge.observed_at, confidence: 'confidence' in edge ? edge.confidence : undefined,
@@ -126,6 +105,11 @@ export default function GraphExplorer() {
   const projectId = params.get('project_id') ?? '';
   const campaigns = params.getAll('campaign_id');
   const focus = params.get('focus') ?? '';
+  const selectedView = params.get('view');
+  const view = selectedView === 'services' || selectedView === 'assets' ? selectedView : 'graph';
+  const tableSearch = params.get('table_q') ?? '';
+  const tableSort: TableSort = params.get('sort') === 'version' ? 'version' : 'product';
+  const descending = params.get('dir') === 'desc';
   const [projects, setProjects] = useState<Project[]>([]);
   const [runs, setRuns] = useState<CampaignSummary[]>([]);
   const [data, setData] = useState<GraphView>();
@@ -139,7 +123,8 @@ export default function GraphExplorer() {
   const [search, setSearch] = useState(params.get('q') ?? '');
   const activeSearch = params.get('q') ?? '';
   const request = new URLSearchParams(params);
-  for (const field of ['focus', 'layout', 'collapsed', 'path', 'path_index']) request.delete(field);
+  const viewFields = ['view', 'table_q', 'sort', 'dir', 'focus', 'layout', 'collapsed', 'path', 'path_index'];
+  for (const field of viewFields) request.delete(field);
   const requestKey = request.toString();
   const hasScope = Boolean(projectId || campaigns.length);
   const selectedLayout = params.get('layout');
@@ -209,7 +194,7 @@ export default function GraphExplorer() {
     const next = new URLSearchParams(params);
     next.delete(key);
     for (const value of values) if (value) next.append(key, value);
-    if (!['focus', 'layout', 'collapsed', 'path', 'path_index'].includes(key)) {
+    if (!viewFields.includes(key)) {
       for (const field of ['focus', 'collapsed', 'path', 'path_index']) next.delete(field);
     }
     if (key === 'path') next.delete('path_index');
@@ -217,7 +202,7 @@ export default function GraphExplorer() {
       next.delete('campaign_id');
       setRuns([]);
     }
-    setParams(next);
+    setParams(next, { replace: key === 'table_q' });
   };
 
   const { nodes, edges } = useMemo(() => {
@@ -300,6 +285,27 @@ export default function GraphExplorer() {
 
   const limits = data?.limits_applied;
   const closeDetail = () => update('focus', []);
+  const switchView = (nextView: typeof view) => {
+    const next = new URLSearchParams(params);
+    if (nextView === 'graph') next.delete('view');
+    else next.set('view', nextView);
+    next.delete('focus');
+    setParams(next);
+  };
+  const focusFromTable = (id: string, expand?: boolean) => {
+    const next = new URLSearchParams(params);
+    next.delete('view');
+    next.set('focus', id);
+    setParams(next);
+    if (expand && !interactions.pages[id]) void interactions.expand(id);
+  };
+  const sortTable = (column: TableSort) => {
+    const next = new URLSearchParams(params);
+    next.set('sort', column);
+    if (column === tableSort && !descending) next.set('dir', 'desc');
+    else next.delete('dir');
+    setParams(next);
+  };
   const showPath = () => {
     const next = new URLSearchParams(params);
     next.set('path', focus);
@@ -361,20 +367,28 @@ export default function GraphExplorer() {
             <input type="datetime-local" value={params.get('as_of')?.slice(0, 16) ?? ''}
               onChange={(event) => update('as_of', [event.target.value ? event.target.value + ':00Z' : ''])} aria-label="Thời điểm UTC" />
           </label>
-          <form className="graph-search" role="search" onSubmit={(event) => { event.preventDefault(); update('q', [search.trim()]); }}>
+          {view === 'graph' && <form className="graph-search" role="search" onSubmit={(event) => { event.preventDefault(); update('q', [search.trim()]); }}>
             <input aria-label="Tìm tài sản hoặc CVE" value={search} onChange={(e) => setSearch(e.target.value)} maxLength={128}
               placeholder="Tìm tài sản hoặc CVE" />
             <button className="btn btn-sm" type="submit" aria-label="Tìm trên máy chủ"><Search size={16} /></button>
             {found && found.length > 0 && <div className="graph-search-results">{found.map((item) =>
               <button className="btn btn-sm" key={item.id} type="button" onClick={() => { update('focus', [item.id]); setSearch(''); }}>{label(item)}</button>)}</div>}
-          </form>
+          </form>}
           <button type="button" className="btn graph-filter-toggle" aria-expanded={filterOpen} onClick={() => setFilterOpen(!filterOpen)}>
             <SlidersHorizontal size={16} /> Lọc
           </button>
         </div>
+        <div className="graph-view-controls" role="group" aria-label="Chế độ xem tài sản">
+          <button className="btn btn-sm" type="button" aria-pressed={view === 'graph'}
+            onClick={() => switchView('graph')}>Đồ thị</button>
+          <button className="btn btn-sm" type="button" aria-pressed={view === 'services'}
+            onClick={() => switchView('services')}>Bảng Dịch vụ</button>
+          <button className="btn btn-sm" type="button" aria-pressed={view === 'assets'}
+            onClick={() => switchView('assets')}>Bảng Tài sản</button>
+        </div>
       </header>
       {scopeError && <ErrorDisplay error={scopeError} onRetry={() => { setScopeError(undefined); setRetry(retry + 1); }} />}
-      <div className="graph-columns">
+      <div className={'graph-columns' + (view === 'graph' ? '' : ' graph-table-columns')}>
         <aside className={'graph-filters' + (filterOpen ? ' graph-sheet-open' : '')} aria-label="Bộ lọc đồ thị">
           <div className="graph-details-heading"><strong>Bộ lọc</strong>
             <button className="btn btn-sm graph-filter-toggle" type="button" onClick={() => setFilterOpen(false)} aria-label="Đóng bộ lọc"><X size={16} /></button>
@@ -397,21 +411,21 @@ export default function GraphExplorer() {
               </details>
             );
           })}
-          <label> Bố cục
+          {view === 'graph' && <><label> Bố cục
             <select value={layout} onChange={(event) => update('layout', [event.target.value])}>
               <option value="hierarchy">Phân tầng</option>
               <option value="force">Lực hút</option>
               <option value="concentric">Đồng tâm</option>
             </select>
           </label>
-          <label><input type="checkbox" checked={grouping} onChange={(event) => update('group_by', [event.target.checked ? 'host' : 'asset'])} /> Nhóm theo máy chủ</label>
+          <label><input type="checkbox" checked={grouping} onChange={(event) => update('group_by', [event.target.checked ? 'host' : 'asset'])} /> Nhóm theo máy chủ</label></>}
           <label><input type="checkbox" checked={params.get('kev') === 'true'} onChange={(event) => update('kev', event.target.checked ? ['true'] : [])} /> Chỉ KEV</label>
         </aside>
         <div className="graph-main">
           {error && <ErrorDisplay error={error} onRetry={() => setRetry(retry + 1)} />}
-          {interactions.error && <ErrorDisplay error={interactions.error} />}
-          {interactions.pendingPath && <p role="status" className="graph-limits">Đang nạp đường nguồn gốc…</p>}
-          {destination && interactions.paths && <div className="graph-path-controls">
+          {view === 'graph' && interactions.error && <ErrorDisplay error={interactions.error} />}
+          {view === 'graph' && interactions.pendingPath && <p role="status" className="graph-limits">Đang nạp đường nguồn gốc…</p>}
+          {view === 'graph' && destination && interactions.paths && <div className="graph-path-controls">
             {interactions.paths.paths.length > 0
               ? <label>Đường từ seed <select aria-label="Đường từ seed" value={pathIndex}
                   onChange={(event) => update('path_index', [event.target.value])}>
@@ -427,36 +441,53 @@ export default function GraphExplorer() {
             } />}
           </div>}
           {pageError && <ErrorDisplay error={pageError} onRetry={loadPage} />}
-          {allElements.length > elements.length && <TruncatedBanner truncated customMessage={
+          {view === 'graph' && allElements.length > elements.length && <TruncatedBanner truncated customMessage={
             'Khung xem hiển thị tối đa ' + maxNodes + ' nút và ' + maxEdges + ' cạnh.'
           } />}
           {data?.truncated && <TruncatedBanner truncated customMessage={
             (data.truncation_reasons.includes('timeout') ? 'Truy vấn hết thời gian. ' : 'Kết quả được giới hạn. ')
             + (limits ? 'Tối đa ' + limits.max_nodes + ' nút, ' + limits.max_edges + ' cạnh mỗi trang và ' + limits.timeout_ms + ' ms.' : '')
           } />}
-          {!hasScope ? <div className="graph-state">Chọn dự án để mở đồ thị.</div>
-            : loading ? <div className="graph-state graph-skeleton" role="status">Đang nạp đồ thị…</div>
+          {!hasScope ? <div className="graph-state">Chọn dự án để xem tài sản.</div>
+            : loading ? <div className="graph-state graph-skeleton" role="status">Đang nạp dữ liệu…</div>
+            : !error && data && view !== 'graph' ?
+              <div className="graph-table-view">
+                {activeSearch && <div className="graph-actions">
+                  <span>Tìm trên máy chủ: {activeSearch}</span>
+                  <button type="button" className="btn btn-sm"
+                    onClick={() => { setSearch(''); update('q', []); }}>Xóa từ khóa</button>
+                </div>}
+                <label>Lọc dữ liệu đã tải
+                  <input className="input-search" type="search" value={tableSearch}
+                    placeholder={view === 'services' ? 'Host, product, version, CPE' : 'Khóa chuẩn, loại, môi trường'}
+                    onChange={(event) => update('table_q', [event.target.value])} />
+                </label>
+                <GraphTables data={data} view={view} search={tableSearch} sort={tableSort} descending={descending}
+                  onSort={sortTable} onFocus={focusFromTable} />
+                {data.next_cursor && <button className="btn btn-sm" type="button"
+                  disabled={more} onClick={loadPage}>Tải trang tiếp</button>}
+              </div>
             : !error && data && data.nodes.length === 0 && !data.truncated ?
               <div className="graph-state">Chưa có tài sản phù hợp. <Link to="/activity">Xem hoạt động</Link></div>
               : elements.length > 0 && <GraphCanvas key={requestKey} elements={elements} focus={focus || searchFocus || ''}
                 onSelect={(id) => update('focus', [id])} onExpand={expandNode} anchor={interactions.anchor || destination}
                 layout={layout} pathIds={pathIds} />}
-          {data && <div className="graph-legend" aria-label="Chú giải">
+          {view === 'graph' && data && <div className="graph-legend" aria-label="Chú giải">
             <span>{elements.filter((item) => item.group === 'nodes').length} nút · {elements.filter((item) => item.group === 'edges').length} cạnh</span>
             {([...new Set(data.nodes.map((item) => item.kind))]).map((kind) => <span key={kind} data-kind={kind}>{(kinds[kind] ?? kind)}</span>)}
             {data.next_cursor && <button className="btn btn-sm" type="button" disabled={more} onClick={loadPage}>Tải trang tiếp</button>}
           </div>}
           {limits && <small className="graph-limits">Trang {limits.page_size} nút · Trần {limits.max_edges} cạnh · {limits.timeout_ms} ms</small>}
         </div>
-        <aside className={'graph-inspector' + (node || edge || host ? ' graph-sheet-open' : '')} aria-label="Chi tiết đồ thị">
+        {view === 'graph' && <aside className={'graph-inspector' + (node || edge || host ? ' graph-sheet-open' : '')} aria-label="Chi tiết đồ thị">
           {host ? <>
             <div className="graph-details-heading">
               <strong>{host.data.label}</strong>
               <button type="button" className="btn btn-sm" aria-label="Đóng chi tiết" onClick={closeDetail}><X size={16} /></button>
             </div>
             {detailControls}
-          </> : <GraphDetails key={focus} node={node} edge={edge} allNodes={nodes} historical={Boolean(params.get('as_of'))} onClose={closeDetail} controls={detailControls} />}
-        </aside>
+          </> : <GraphDetails key={focus} node={node} edge={edge} allNodes={nodes} allEdges={edges} expansion={expansionPage} activeCluster={interactions.anchor} onClose={closeDetail} controls={detailControls} />}
+        </aside>}
       </div>
     </section>
   );

@@ -7,7 +7,7 @@ import { TruncatedBanner } from '../components/TruncatedBanner';
 import { ProvenancePanel } from '../components/ProvenancePanel';
 import { VulnerabilityPanel } from '../components/VulnerabilityPanel';
 import { ServiceTable } from '../components/ServiceTable';
-import { AssetGraphScreen } from '../screens/AssetGraphScreen';
+import GraphExplorer from '../screens/GraphExplorer';
 import { ErrorDisplay } from '../components/ErrorDisplay';
 import { JobLimitsAndCoverage } from '../components/JobLimitsAndCoverage';
 import { TokenConfigModal } from '../components/TokenConfigModal';
@@ -266,39 +266,32 @@ describe('Ultron UI Reusable Components', () => {
     expect(onSelect).toHaveBeenCalledTimes(1);
   });
 
-  it('renders AssetGraphScreen with IP -> Service -> Application -> Vulnerability chain and opens VulnerabilityPanel on click', async () => {
-    render(
-      <MemoryRouter initialEntries={['/assets?campaign_id=01934f6a-0000-7000-8000-000000000001']}>
-        <Routes>
-          <Route path="/assets" element={<AssetGraphScreen />} />
-        </Routes>
-      </MemoryRouter>
-    );
-
-    expect(await screen.findByText('CVE-2021-41773')).toBeInTheDocument();
-    expect(screen.getAllByText('EXPOSES').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText('SERVES').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText('AFFECTED_BY').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText(/http_server 2\.4\.49/).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText(/Apache HTTP Server:2\.4\.49/).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByRole('alert')).toBeInTheDocument(); // TruncatedBanner
-
-    // Click vulnerability node to open VulnerabilityPanel
-    fireEvent.click(screen.getByRole('button', { name: 'Ứng viên CVE CVE-2021-41773' }));
-    expect(await screen.findByLabelText('Bảng chi tiết ứng viên CVE')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /CVE-2021-41773/ })).toHaveAttribute(
-      'href',
-      'https://nvd.nist.gov/vuln/detail/CVE-2021-41773'
-    );
-
-    // Filter by kind = service
-    fireEvent.change(screen.getByLabelText('Lọc loại tài sản'), { target: { value: 'service' } });
-    expect(screen.queryByRole('button', { name: 'Ứng viên CVE CVE-2021-41773' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Dịch vụ service:203.0.113.10:80/tcp' })).toBeInTheDocument();
-
-    // Switch to Service Table
-    fireEvent.click(screen.getByRole('button', { name: /Bảng Dịch vụ/ }));
-    expect(await screen.findByRole('table', { name: 'Bảng dịch vụ theo chiến dịch' })).toBeInTheDocument();
+  it('renders scoped service product evidence and the asset table without per-row fetches', async () => {
+    const history = vi.spyOn(apiClient, 'getAssetHistory');
+    const candidates = vi.spyOn(apiClient, 'listAssetVulnerabilities');
+    try {
+      render(
+        <MemoryRouter initialEntries={['/graph?view=services&campaign_id=01934f6a-0000-7000-8000-000000000001']}>
+          <GraphExplorer />
+        </MemoryRouter>
+      );
+      expect(await screen.findByRole('table', { name: 'Bảng dịch vụ' })).toBeInTheDocument();
+      expect(screen.getByText('http_server')).toBeInTheDocument();
+      expect(screen.getByText('2.4.49')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Version' }));
+      expect(screen.getByRole('columnheader', { name: 'Version' })).toHaveAttribute('aria-sort', 'ascending');
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: '2.4.49' } });
+      expect(screen.getAllByRole('row')).toHaveLength(2);
+      fireEvent.click(screen.getByRole('button', { name: 'Bảng Tài sản' }));
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'internet' } });
+      expect(screen.getByRole('table', { name: 'Bảng tài sản số' })).toBeInTheDocument();
+      expect(screen.getAllByText('internet').length).toBeGreaterThan(0);
+      expect(history).not.toHaveBeenCalled();
+      expect(candidates).not.toHaveBeenCalled();
+    } finally {
+      history.mockRestore();
+      candidates.mockRestore();
+    }
   });
 
   it('shows first-run token help banner when operator token is not set', () => {
@@ -471,45 +464,25 @@ describe('Ultron UI Reusable Components', () => {
     expect(screen.queryByRole('button', { name: /Tạo bản chụp RoE mới/ })).not.toBeInTheDocument();
   });
 
-  it('scopes AssetGraphScreen graph error to Graph view only and renders HTTP status + path (F1)', async () => {
-    resetMockData();
-    const graphSpy = vi.spyOn(apiClient, 'getAssetGraph').mockRejectedValueOnce(
-      new ApiError(
-        500,
-        {
-          code: 'INTERNAL_ERROR',
-          message: 'the app has no graph driver',
-          next_action: 'CHECK_PROVIDER',
-        },
-        'the app has no graph driver',
-        '/assets/01934f6a-0000-7000-8000-0000000000f3/graph?campaign_id=01934f6a-0000-7000-8000-000000000001'
-      )
+  it('surfaces an overview failure in every graph data view', async () => {
+    const graphSpy = vi.spyOn(apiClient, 'getGraph').mockRejectedValueOnce(
+      new ApiError(500, {
+        code: 'INTERNAL_ERROR', message: 'graph read failed', next_action: 'CHECK_PROVIDER',
+      }, 'graph read failed', '/graph')
     );
-
     try {
       render(
-        <MemoryRouter initialEntries={['/assets?campaign_id=01934f6a-0000-7000-8000-000000000001']}>
-          <Routes>
-            <Route path="/assets" element={<AssetGraphScreen />} />
-          </Routes>
+        <MemoryRouter initialEntries={['/graph?campaign_id=01934f6a-0000-7000-8000-000000000001']}>
+          <GraphExplorer />
         </MemoryRouter>
       );
-
       expect(await screen.findByText('HTTP 500')).toBeInTheDocument();
+      expect(screen.getByText(/Đường dẫn \(path\): \/graph/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Bảng Dịch vụ' }));
       expect(screen.getByText(/Mã lỗi: INTERNAL_ERROR/)).toBeInTheDocument();
-      expect(
-        screen.getByText(/Đường dẫn \(path\): \/assets\/01934f6a-0000-7000-8000-0000000000f3\/graph/)
-      ).toBeInTheDocument();
-
-      // Switch to Bảng Dịch vụ -> graph error banner must NOT appear above service table
-      fireEvent.click(screen.getByRole('button', { name: /Bảng Dịch vụ/ }));
-      expect(await screen.findByRole('table', { name: 'Bảng dịch vụ theo chiến dịch' })).toBeInTheDocument();
-      expect(screen.queryByText(/Mã lỗi: INTERNAL_ERROR/)).not.toBeInTheDocument();
-
-      // Switch to Bảng Tài sản -> graph error banner must NOT appear above asset table
       fireEvent.click(screen.getByRole('button', { name: 'Bảng Tài sản' }));
-      expect(await screen.findByRole('table', { name: 'Bảng tài sản số' })).toBeInTheDocument();
-      expect(screen.queryByText(/Mã lỗi: INTERNAL_ERROR/)).not.toBeInTheDocument();
+      expect(screen.getByText(/Mã lỗi: INTERNAL_ERROR/)).toBeInTheDocument();
+      expect(graphSpy).toHaveBeenCalledTimes(1);
     } finally {
       graphSpy.mockRestore();
     }

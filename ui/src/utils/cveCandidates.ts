@@ -1,5 +1,7 @@
 import type { VulnerabilityCandidate } from '../api/types';
 
+type CandidateScore = Pick<VulnerabilityCandidate, 'kev' | 'epss' | 'cvss_base' | 'vulnerability_id'>;
+
 export type CandidateSortKey = 'rank' | 'epss' | 'cvss' | 'cve_asc' | 'cve_desc';
 
 export interface CandidateCountSummary {
@@ -37,8 +39,8 @@ export function resolveCandidateSeverity(
  * Primary operator priority ranking: KEV first, then EPSS desc, then CVSS desc, then CVE ID asc.
  */
 export function compareCandidatesByRank(
-  a: VulnerabilityCandidate,
-  b: VulnerabilityCandidate
+  a: CandidateScore,
+  b: CandidateScore
 ): number {
   const kevDiff = Number(Boolean(b.kev)) - Number(Boolean(a.kev));
   if (kevDiff !== 0) return kevDiff;
@@ -55,19 +57,17 @@ export function compareCandidatesByRank(
 /**
  * Returns a new candidate array ordered by KEV -> EPSS -> CVSS -> CVE ID.
  */
-export function rankCandidates(
-  candidates: readonly VulnerabilityCandidate[]
-): VulnerabilityCandidate[] {
+export function rankCandidates<T extends CandidateScore>(candidates: readonly T[]): T[] {
   return [...candidates].sort(compareCandidatesByRank);
 }
 
 /**
  * Sorts candidate list according to the selected VulnerabilityPanel sort key.
  */
-export function sortCandidates(
-  candidates: readonly VulnerabilityCandidate[],
+export function sortCandidates<T extends CandidateScore>(
+  candidates: readonly T[],
   sortKey: CandidateSortKey
-): VulnerabilityCandidate[] {
+): T[] {
   if (sortKey === 'rank') {
     return rankCandidates(candidates);
   }

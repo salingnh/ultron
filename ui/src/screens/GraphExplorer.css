@@ -61,3 +61,14 @@
   min-width: 0; max-width: 100%; color: var(--ink); background: var(--surface); border: 1px solid var(--line);
 }
 .graph-layout-status { position: absolute; z-index: 1; inset: 8px 8px auto auto; margin: 0; padding: 5px 8px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+
+.graph-view-controls { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.graph-view-controls button[aria-pressed="true"] { color: var(--accent); background: var(--accent-bg); border-color: var(--accent); }
+.graph-table-columns { grid-template-columns: minmax(150px, 190px) minmax(0, 1fr); }
+.graph-table-view { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 12px; }
+.graph-table-view > label { display: grid; justify-self: start; gap: 4px; max-width: 100%; font-size: var(--text-xs); }
+.graph-table-view > label input { width: min(285px, 100%); min-width: 0; }
+.graph-table-view > button { justify-self: start; }
+.graph-table-view .table-container { min-width: 0; overflow-x: auto; }
+
+.graph-table-view .graph-actions { overflow-wrap: anywhere; font-size: var(--text-xs); }

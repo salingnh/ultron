@@ -123,11 +123,9 @@ describe('ApiClient (Mock & Contract Operations)', () => {
   });
 
   it('retrieves asset graph with truncation and provenance details', async () => {
-    const graph = await apiClient.getAssetGraph('01934f6a-0000-7000-8000-0000000000f1', {
+    const graph = await apiClient.getGraph(new URLSearchParams({
       campaign_id: '01934f6a-0000-7000-8000-000000000001',
-      max_hops: 1,
-      limit: 50,
-    });
+    }));
     expect(graph.truncated).toBe(true);
     expect(graph.nodes.length).toBeGreaterThan(0);
     expect(graph.edges.length).toBeGreaterThan(0);
@@ -320,10 +318,9 @@ describe('ApiClient (Mock & Contract Operations)', () => {
     try {
       let caughtHttp: unknown;
       try {
-        await apiClient.getAssetGraph('01934f6a-0000-7000-8000-0000000000f1', {
+        await apiClient.getGraph(new URLSearchParams({
           campaign_id: '01934f6a-0000-7000-8000-000000000001',
-          max_hops: 2,
-        });
+        }));
       } catch (e) {
         caughtHttp = e;
       }
@@ -331,7 +328,7 @@ describe('ApiClient (Mock & Contract Operations)', () => {
       const httpUiErr = (caughtHttp as ApiError).toUiError();
       expect(httpUiErr.status).toBe(500);
       expect(httpUiErr.code).toBe('INTERNAL_ERROR');
-      expect(httpUiErr.path).toContain('/assets/01934f6a-0000-7000-8000-0000000000f1/graph');
+      expect(httpUiErr.path).toContain('/graph?');
 
       let caughtNet: unknown;
       try {

@@ -86,6 +86,9 @@ export type EffectiveLimits = NonNullable<ScanJob['effective_limits']>;
 
 // Graph & Asset types
 export type Asset = components['schemas']['Asset'];
+type AssetGraphResponse = operations['getAssetGraph']['responses'][200]['content']['application/json'];
+export type AssetGraphNode = AssetGraphResponse['nodes'][number];
+export type AssetGraphEdge = AssetGraphResponse['edges'][number];
 export type AssetKind = components['schemas']['AssetKind'];
 export type AssetExposure = components['schemas']['Asset']['exposure'];
 export type AssetCriticality = components['schemas']['Asset']['criticality'];
@@ -94,9 +97,6 @@ export type CampaignFlow = operations['getCampaignFlow']['responses'][200]['cont
 export type FlowNode = CampaignFlow['nodes'][number];
 export type FlowEdge = CampaignFlow['edges'][number];
 
-export type AssetGraphResponse = operations['getAssetGraph']['responses'][200]['content']['application/json'];
-export type AssetGraphNode = AssetGraphResponse['nodes'][number];
-export type AssetGraphEdge = AssetGraphResponse['edges'][number];
 export type AssetHistoryResponse = operations['getAssetHistory']['responses'][200]['content']['application/json'];
 export type AssetHistoryItem = AssetHistoryResponse['items'][number];
 export type AssetVulnerabilitiesResponse = Omit<
@@ -278,9 +278,12 @@ export interface ServiceRowData {
   truncatedCandidates: boolean;
 }
 
+export type CandidateDetails = Pick<VulnerabilityCandidate, 'vulnerability_id' | 'kev'>
+  & Partial<Omit<VulnerabilityCandidate, 'match_method'>> & { match_method: string };
+
 export interface SelectedVulnerabilityState {
-  candidate: VulnerabilityCandidate;
+  candidate: CandidateDetails;
   assetKey: string;
   assetId: string;
-  siblings?: VulnerabilityCandidate[];
+  siblings?: CandidateDetails[];
 }
