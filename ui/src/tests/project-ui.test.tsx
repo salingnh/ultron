@@ -10,7 +10,7 @@ import { summarizeOperatorError } from '../utils/errorSummary';
 import {
   DEFAULT_SCHEDULE_FORM_VALUES,
   SAFE_LAB_POLICY_DEFAULTS,
-  validateCampaignForm,
+  validateProjectForm,
 } from '../utils/campaignValidation';
 
 const SAMPLE_PROJECT: Project = {
@@ -252,6 +252,43 @@ describe('Project UI screens & validation', () => {
     expect(screen.getByRole('button', { name: /Chạy ngay/ })).toBeDisabled();
   });
 
+  it.each([
+    ['ACTIVE', /Đóng vĩnh viễn/, 'closeProject', 'CLOSED'],
+    ['ACTIVE', /Tạm dừng/, 'pauseProject', 'PAUSED'],
+    ['PAUSED', /Kích hoạt lại/, 'resumeProject', 'ACTIVE'],
+  ] as const)('ProjectDetailScreen on %s refetches project and runs after %s', async (before, button, method, after) => {
+    const openRun = { ...SAMPLE_PROJECT.latest_campaign!, status: 'PAUSED' as const };
+    const getProject = vi
+      .spyOn(apiClient, 'getProject')
+      .mockResolvedValueOnce({ ...SAMPLE_PROJECT, status: before })
+      .mockResolvedValue({ ...SAMPLE_PROJECT, status: after });
+    const listRuns = vi
+      .spyOn(apiClient, 'listProjectCampaigns')
+      .mockResolvedValueOnce({ items: [{ kind: 'campaign', at: openRun.created_at, campaign: openRun }] })
+      .mockResolvedValue({
+        items: [{ kind: 'campaign', at: openRun.created_at, campaign: { ...openRun, status: 'CANCELLED' } }],
+      });
+    vi.spyOn(apiClient, 'listCapabilities').mockResolvedValue({ items: [] });
+    vi.spyOn(apiClient, 'getPlatformLimits').mockRejectedValue(new Error('skip'));
+    vi.spyOn(apiClient, method).mockResolvedValue({ ...SAMPLE_PROJECT, status: after });
+
+    render(
+      <MemoryRouter initialEntries={[`/projects/${SAMPLE_PROJECT.project_id}`]}>
+        <Routes>
+          <Route path="/projects/:id" element={<ProjectDetailScreen />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: button }));
+    fireEvent.click(screen.getByRole('button', { name: /Xác nhận/ }));
+
+    expect(await screen.findByText('Đã hủy (Cancelled)')).toBeInTheDocument();
+    expect(screen.getByText(`Đã cập nhật trạng thái dự án thành ${after}.`)).toBeInTheDocument();
+    expect(getProject).toHaveBeenCalledTimes(2);
+    expect(listRuns).toHaveBeenCalledTimes(2);
+  });
+
   it('ProjectDiffScreen renders coverage, target_version, and truncated warning', async () => {
     vi.spyOn(apiClient, 'listProjectCampaigns').mockResolvedValue(SAMPLE_RUNS);
     vi.spyOn(apiClient, 'diffProjectCampaigns').mockResolvedValue(SAMPLE_DIFF);
@@ -302,8 +339,8 @@ describe('Project UI screens & validation', () => {
     expect(summarizeOperatorError({ code: 'POLICY_DENIED', message: 'raw', rule: 'authorization_expired' }).summary).toContain('valid_until');
   });
 
-  it('validateCampaignForm builds schedule, on_expiry, start_now, and valid_until', () => {
-    const res = validateCampaignForm({
+  it('validateProjectForm builds schedule, on_expiry, start_now, and valid_until', () => {
+    const res = validateProjectForm({
       ...SAFE_LAB_POLICY_DEFAULTS,
       ...DEFAULT_SCHEDULE_FORM_VALUES,
       networkProfile: 'internet',

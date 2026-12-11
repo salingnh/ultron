@@ -1,4 +1,4 @@
-import type { CreateCampaignRequest, ProjectSchedule, RoEPolicy, Targets } from '../api/types';
+import type { CreateProjectRequest, ProjectSchedule, RoEPolicy, Targets } from '../api/types';
 
 export interface FieldValidationResult {
   errors: Record<string, string>;
@@ -520,24 +520,24 @@ export function validateScheduleForm(values: ScheduleFormValues): {
   };
 }
 
-export function validateCampaignForm(values: CampaignFormValues): {
+export function validateProjectForm(values: CampaignFormValues): {
   errors: Record<string, string>;
-  payload?: CreateCampaignRequest;
+  payload?: CreateProjectRequest;
 } {
   const errors: Record<string, string> = {};
 
   const name = values.name.trim();
   if (!name) {
-    errors.name = 'Tên chiến dịch là bắt buộc.';
+    errors.name = 'Tên dự án là bắt buộc.';
   } else if (name.length > 200) {
-    errors.name = 'Tên chiến dịch tối đa 200 ký tự.';
+    errors.name = 'Tên dự án tối đa 200 ký tự.';
   }
 
   const objective = values.objective.trim();
   if (!objective) {
-    errors.objective = 'Mục tiêu chiến dịch là bắt buộc.';
+    errors.objective = 'Mục tiêu dự án là bắt buộc.';
   } else if (objective.length > 4000) {
-    errors.objective = 'Mục tiêu chiến dịch tối đa 4.000 ký tự.';
+    errors.objective = 'Mục tiêu dự án tối đa 4.000 ký tự.';
   }
 
   const authLabel = values.authorizationLabel.trim();
@@ -610,7 +610,7 @@ export function validateCampaignForm(values: CampaignFormValues): {
   if (ips.length > 0) targetsObj.ips = ips;
   if (keywords.length > 0) targetsObj.keywords = keywords;
 
-  const payload: CreateCampaignRequest = {
+  const payload: CreateProjectRequest = {
     name,
     objective,
     targets: targetsObj as Targets,

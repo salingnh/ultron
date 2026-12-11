@@ -21,6 +21,6 @@ export const TARGET_AUTH_RULE_VI: Record<TargetAuthorizationRule, string> = {
 
 export function describeEnforcedAt(enforcedAt: ('create' | 'job')[]): string {
   return enforcedAt
-    .map((stage) => (stage === 'create' ? 'Kiểm tra khi tạo chiến dịch' : 'Kiểm tra khi thực thi job'))
+    .map((stage) => (stage === 'create' ? 'Kiểm tra khi tạo dự án' : 'Kiểm tra khi thực thi job'))
     .join(', ');
 }

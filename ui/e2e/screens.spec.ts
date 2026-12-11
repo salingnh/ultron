@@ -396,7 +396,7 @@ test.describe('Ultron Operations UI - 390px Responsive Verification', () => {
 test.describe('Ultron Operations UI - Create & Live Flows', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('Campaign create form, internet confirmation, validation error, policy adopt, and first-run token help', async ({
+  test('Project create form, internet confirmation, validation error, policy adopt, and first-run token help', async ({
     page,
   }) => {
     if (process.env.AEGIS_WATCH_CAMPAIGN_COMPLETE === 'true') {
@@ -439,9 +439,11 @@ test.describe('Ultron Operations UI - Create & Live Flows', () => {
       await captureScreen(page, `01-campaign-list-real-${theme}.png`);
     }
 
-    // Navigate to Campaign Create via button (no alert)
-    await page.getByRole('link', { name: /Tạo chiến dịch/ }).click();
-    await expect(page.getByText('Tạo chiến dịch mới (Create Campaign)')).toBeVisible();
+    // Creating work goes through projects only (no alert)
+    await expect(page.getByRole('link', { name: /Tạo chiến dịch/ })).toHaveCount(0);
+    await page.getByRole('link', { name: 'Dự án', exact: true }).click();
+    await page.getByRole('link', { name: 'Tạo dự án', exact: true }).click();
+    await expect(page.getByText('Tạo dự án mới (Create Project)')).toBeVisible();
     await expect(page.getByLabel(/lab \(Mặc định an toàn\)/)).toBeChecked();
     if (isRealMode) {
       await expect(page.getByText('REAL API')).toBeVisible();
@@ -450,14 +452,14 @@ test.describe('Ultron Operations UI - Create & Live Flows', () => {
 
     // Validation error inline check
     await page.getByLabel(/Tên miền \(targets\.domains/).fill('https://invalid domain!');
-    await page.getByRole('button', { name: /Tạo chiến dịch/ }).click();
-    await expect(page.getByText('Tên chiến dịch là bắt buộc.')).toBeVisible();
+    await page.getByRole('button', { name: /Tạo dự án/ }).click();
+    await expect(page.getByText('Tên dự án là bắt buộc.')).toBeVisible();
     await expect(page.getByText(/không hợp lệ/)).toBeVisible();
     await captureScreen(page, `01c-campaign-create-validation-error-${theme}.png`);
 
     // Fill valid fields and trigger internet confirmation step
     const uniqueSuffix = Date.now().toString(36);
-    await page.getByLabel(/Tên chiến dịch/).fill(`UI Ops Lab Scan ${uniqueSuffix}`);
+    await page.getByLabel(/Tên dự án/).fill(`UI Ops Lab Scan ${uniqueSuffix}`);
     await page.getByLabel(/Mục tiêu tác chiến/).fill('Khảo sát vùng lab nội bộ từ UI');
     await page.getByLabel(/Tham chiếu ủy quyền/).fill('owner, item 63, 2026-11-25');
     await page.getByLabel(/Tên miền \(targets\.domains/).fill('lab.aegis.test');
@@ -477,10 +479,15 @@ test.describe('Ultron Operations UI - Create & Live Flows', () => {
     // Cancel internet confirmation, switch back to safe lab profile and submit
     await page.getByRole('button', { name: /Quay lại chỉnh sửa/ }).click();
     await page.getByLabel(/lab \(Mặc định an toàn\)/).click();
-    await page.getByRole('button', { name: /Tạo chiến dịch/ }).click();
+    await page.getByRole('button', { name: /Tạo dự án/ }).click();
 
+    await page.waitForURL(/\/projects\/[0-9a-f-]+$/);
+    await expect(page.getByRole('heading', { name: `UI Ops Lab Scan ${uniqueSuffix}` })).toBeVisible();
+
+    // Open the first run from the project's run history
+    await page.locator('a[href^="/campaigns/"]', { hasText: `UI Ops Lab Scan ${uniqueSuffix}` }).first().click();
     await page.waitForURL(/\/campaigns\/[0-9a-f-]+$/);
-    await expect(page.getByText(`UI Ops Lab Scan ${uniqueSuffix}`)).toBeVisible();
+    await expect(page.getByText(`UI Ops Lab Scan ${uniqueSuffix}`).first()).toBeVisible();
     await expect(page.getByText('Chính sách Thực thi RoE (Policy)')).toBeVisible();
 
     // Adopt a new RoE snapshot while campaign is active (CREATED/RUNNING/WAITING)

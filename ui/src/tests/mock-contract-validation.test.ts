@@ -15,7 +15,7 @@ import {
 import { mockHandlers, resetMockData } from '../mock/handlers';
 import {
   SAFE_LAB_POLICY_DEFAULTS,
-  validateCampaignForm,
+  validateProjectForm,
 } from '../utils/campaignValidation';
 
 describe('Mock Fixtures Contract Validation against OpenAPI v2 Schema', () => {
@@ -289,9 +289,9 @@ describe('Mock Fixtures Contract Validation against OpenAPI v2 Schema', () => {
     expect(valid).toBe(true);
   });
 
-  it('validates CampaignCreateScreen safe-default payload and mockHandlers.createProject()', async () => {
+  it('validates ProjectCreateScreen safe-default payload and mockHandlers.createProject()', async () => {
     resetMockData();
-    const { errors, payload } = validateCampaignForm({
+    const { errors, payload } = validateProjectForm({
       ...SAFE_LAB_POLICY_DEFAULTS,
       name: 'Contract check lab campaign',
       objective: 'Verify campaign-create.v2 contract conformance from UI defaults',

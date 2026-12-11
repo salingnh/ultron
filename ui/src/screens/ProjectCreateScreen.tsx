@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { CalendarClock, ChevronLeft, Plus, Shield, Info, Target } from 'lucide-react';
 import { ApiError, apiClient, generateIdempotencyKey, toUiError } from '../api/client';
-import type { AppError, CapabilityItem, CreateCampaignRequest, PlatformLimits, UiError } from '../api/types';
+import type { AppError, CapabilityItem, CreateProjectRequest, PlatformLimits, UiError } from '../api/types';
 import { ErrorDisplay, InlineFieldError } from '../components/ErrorDisplay';
 import { RoEPolicyFields } from '../components/RoEPolicyFields';
 import { ScheduleFields } from '../components/ScheduleFields';
@@ -11,7 +11,7 @@ import {
   DEFAULT_SCHEDULE_FORM_VALUES,
   SAFE_LAB_POLICY_DEFAULTS,
   mapServerFieldToKey,
-  validateCampaignForm,
+  validateProjectForm,
   type CampaignFormValues,
 } from '../utils/campaignValidation';
 
@@ -28,10 +28,8 @@ const INITIAL_VALUES: CampaignFormValues = {
   startNow: true,
 };
 
-export const CampaignCreateScreen: React.FC = () => {
+export const ProjectCreateScreen: React.FC = () => {
   const navigate = useNavigate();
-  const location = useLocation();
-  const isProjectRoute = location.pathname.startsWith('/projects');
   const [values, setValues] = useState<CampaignFormValues>(INITIAL_VALUES);
   const [capabilities, setCapabilities] = useState<CapabilityItem[]>([]);
   const [limits, setLimits] = useState<PlatformLimits | null>(null);
@@ -40,7 +38,7 @@ export const CampaignCreateScreen: React.FC = () => {
   const [topError, setTopError] = useState<UiError | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState<string>(() => generateIdempotencyKey());
   const [submitting, setSubmitting] = useState(false);
-  const [pendingInternetPayload, setPendingInternetPayload] = useState<CreateCampaignRequest | null>(
+  const [pendingInternetPayload, setPendingInternetPayload] = useState<CreateProjectRequest | null>(
     null
   );
 
@@ -104,19 +102,14 @@ export const CampaignCreateScreen: React.FC = () => {
     });
   };
 
-  const executeSubmit = async (payload: CreateCampaignRequest) => {
+  const executeSubmit = async (payload: CreateProjectRequest) => {
     try {
       setSubmitting(true);
       setTopError(null);
       setServerErrors({});
       const created = await apiClient.createProject(payload, { idempotencyKey });
       setPendingInternetPayload(null);
-      if (isProjectRoute || payload.start_now === false) {
-        navigate(`/projects/${created.project_id}`);
-      } else {
-        const campaignId = created.open_campaign?.campaign_id || created.latest_campaign?.campaign_id;
-        navigate(campaignId ? `/campaigns/${campaignId}` : `/projects/${created.project_id}`);
-      }
+      navigate(`/projects/${created.project_id}`);
     } catch (err: unknown) {
       setPendingInternetPayload(null);
       setTopError(toUiError(err, '/projects'));
@@ -133,7 +126,7 @@ export const CampaignCreateScreen: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const { errors, payload } = validateCampaignForm(values);
+    const { errors, payload } = validateProjectForm(values);
     setClientErrors(errors);
     setServerErrors({});
     setTopError(null);
@@ -156,15 +149,15 @@ export const CampaignCreateScreen: React.FC = () => {
         <div>
           <div style={{ marginBottom: 8 }}>
             <Link
-              to={isProjectRoute ? '/projects' : '/campaigns'}
+              to="/projects"
               className="btn btn-sm"
               style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
             >
-              <ChevronLeft size={14} /> {isProjectRoute ? 'Quay lại danh sách dự án' : 'Quay lại danh sách chiến dịch'}
+              <ChevronLeft size={14} /> Quay lại danh sách dự án
             </Link>
           </div>
           <h1 style={{ fontSize: 'var(--text-xl)', fontWeight: 700, color: 'var(--ink)' }}>
-            {isProjectRoute ? 'Tạo dự án mới (Create Project)' : 'Tạo chiến dịch mới (Create Campaign)'}
+            Tạo dự án mới (Create Project)
           </h1>
           <p style={{ fontSize: 'var(--text-sm)', color: 'var(--muted)', marginTop: 2 }}>
             Gửi yêu cầu <code className="mono">POST /api/v2/projects</code> kèm{' '}
@@ -194,12 +187,12 @@ export const CampaignCreateScreen: React.FC = () => {
             <div className="card">
               <div className="card-title" style={{ marginBottom: 12 }}>
                 <Info size={18} style={{ color: 'var(--accent)' }} />
-                <span>Thông tin chiến dịch</span>
+                <span>Thông tin dự án</span>
               </div>
 
               <div className="form-field">
                 <label className="form-label" htmlFor="campaign-name">
-                  Tên chiến dịch (name) *
+                  Tên dự án (name) *
                 </label>
                 <input
                   id="campaign-name"
@@ -254,10 +247,9 @@ export const CampaignCreateScreen: React.FC = () => {
                   onChange={(e) => updateValues({ authorizationLabel: e.target.value })}
                 />
                 <span className="form-help">
-                  Hợp đồng <code className="mono">campaign-create.v2</code> chưa có trường{' '}
+                  Hợp đồng <code className="mono">project-create.v2</code> chưa có trường{' '}
                   <code className="mono">authorization_reference</code> riêng; giá trị được ghi vào{' '}
-                  <code className="mono">labels.authorization</code> để M01/M06 lưu nhật ký kiểm toán
-                  (không hiển thị lại trên <code className="mono">GET /campaigns/&#123;id&#125;</code>).
+                  <code className="mono">labels.authorization</code> để M01/M06 lưu nhật ký kiểm toán.
                 </span>
                 <InlineFieldError
                   clientError={clientErrors.authorizationLabel}
@@ -367,7 +359,7 @@ export const CampaignCreateScreen: React.FC = () => {
                   }
                 >
                   <option value="skip_new_runs">Bỏ qua lượt chạy mới (skip_new_runs)</option>
-                  <option value="cancel_active">Hủy cả chiến dịch đang mở (cancel_active)</option>
+                  <option value="cancel_active">Hủy cả lượt chạy đang mở (cancel_active)</option>
                 </select>
               </div>
 
@@ -387,7 +379,7 @@ export const CampaignCreateScreen: React.FC = () => {
                   disabled={submitting}
                   onChange={(e) => updateValues({ startNow: e.target.checked })}
                 />
-                <span>Chạy chiến dịch đầu tiên ngay sau khi tạo (start_now)</span>
+                <span>Chạy lượt đầu tiên ngay sau khi tạo (start_now)</span>
               </label>
             </div>
           </div>
@@ -476,7 +468,7 @@ export const CampaignCreateScreen: React.FC = () => {
             Mặc định an toàn: <code className="mono">network_profile=lab</code>, giới hạn tốc độ &amp; ngân sách thấp.
           </div>
           <div style={{ display: 'flex', gap: 10 }}>
-            <Link to={isProjectRoute ? '/projects' : '/campaigns'} className="btn">
+            <Link to="/projects" className="btn">
               Hủy
             </Link>
             <button type="submit" className="btn btn-primary" disabled={submitting}>
@@ -485,9 +477,7 @@ export const CampaignCreateScreen: React.FC = () => {
                 ? 'Đang tạo...'
                 : values.networkProfile === 'internet'
                 ? 'Kiểm tra & Xác nhận Internet'
-                : isProjectRoute
-                ? 'Tạo dự án'
-                : 'Tạo chiến dịch'}
+                : 'Tạo dự án'}
             </button>
           </div>
         </div>

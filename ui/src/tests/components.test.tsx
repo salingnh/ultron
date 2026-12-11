@@ -12,8 +12,9 @@ import { ErrorDisplay } from '../components/ErrorDisplay';
 import { JobLimitsAndCoverage } from '../components/JobLimitsAndCoverage';
 import { TokenConfigModal } from '../components/TokenConfigModal';
 import { Layout } from '../components/Layout';
+import { App } from '../App';
 import { CampaignListScreen } from '../screens/CampaignListScreen';
-import { CampaignCreateScreen } from '../screens/CampaignCreateScreen';
+import { ProjectCreateScreen } from '../screens/ProjectCreateScreen';
 import { CampaignDetailScreen } from '../screens/CampaignDetailScreen';
 import { ActivityScreen } from '../screens/ActivityScreen';
 import { JobTableFlowScreen } from '../screens/JobTableFlowScreen';
@@ -320,33 +321,50 @@ describe('Ultron UI Reusable Components', () => {
     expect(screen.getByText('Cấu hình Operator Bearer Token')).toBeInTheDocument();
   });
 
-  it('navigates from CampaignListScreen Create button without alert()', async () => {
+  it('offers no campaign creation: no button on the list, and /campaigns/new is an unknown campaign', async () => {
     resetMockData();
-    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
-    render(
+    const list = render(
       <MemoryRouter initialEntries={['/campaigns']}>
-        <Routes>
-          <Route path="/campaigns" element={<CampaignListScreen />} />
-          <Route path="/campaigns/new" element={<div>Create Page Marker</div>} />
-        </Routes>
+        <App />
       </MemoryRouter>
     );
+    expect(await screen.findByRole('table', { name: 'Bảng danh sách chiến dịch' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Tạo chiến dịch/ })).not.toBeInTheDocument();
+    list.unmount();
 
-    const createLink = await screen.findByRole('link', { name: /Tạo chiến dịch/ });
-    expect(createLink).toHaveAttribute('href', '/campaigns/new');
-    fireEvent.click(createLink);
-    expect(await screen.findByText('Create Page Marker')).toBeInTheDocument();
-    expect(alertSpy).not.toHaveBeenCalled();
-    alertSpy.mockRestore();
-  });
-
-  it('validates CampaignCreateScreen inputs, requires internet confirmation, and maps server error.v2 inline', async () => {
-    resetMockData();
     render(
       <MemoryRouter initialEntries={['/campaigns/new']}>
+        <App />
+      </MemoryRouter>
+    );
+    expect(await screen.findByRole('link', { name: /Quay lại danh sách/ })).toBeInTheDocument();
+    expect(screen.getByText(/không tồn tại \(404\)/)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Tạo/ })).not.toBeInTheDocument();
+  });
+
+  it('uses project wording throughout the project create form', async () => {
+    resetMockData();
+    const { container } = render(
+      <MemoryRouter initialEntries={['/projects/new']}>
+        <App />
+      </MemoryRouter>
+    );
+    // Capability-derived hints render after the mock catalogue loads
+    expect(await screen.findByText(/Chuỗi 4 capability đang bật cần tối thiểu/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Số phiên agent tối đa/), { target: { value: '4' } });
+    fireEvent.click(screen.getByRole('button', { name: /Tạo dự án/ }));
+    expect(await screen.findByText('Tên dự án là bắt buộc.')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Tên dự án \(name\)/)).toBeInTheDocument();
+    expect(container.querySelector('main')?.textContent).not.toMatch(/chiến dịch|campaign-create/i);
+  });
+
+  it('validates ProjectCreateScreen inputs, requires internet confirmation, and maps server error.v2 inline', async () => {
+    resetMockData();
+    render(
+      <MemoryRouter initialEntries={['/projects/new']}>
         <Routes>
-          <Route path="/campaigns/new" element={<CampaignCreateScreen />} />
-          <Route path="/campaigns/:id" element={<div>Created Detail Screen</div>} />
+          <Route path="/projects/new" element={<ProjectCreateScreen />} />
+          <Route path="/projects/:id" element={<div>Created Detail Screen</div>} />
         </Routes>
       </MemoryRouter>
     );
@@ -356,15 +374,15 @@ describe('Ultron UI Reusable Components', () => {
     expect(labRadio.checked).toBe(true);
 
     // Submit empty -> client-side inline errors
-    fireEvent.click(screen.getByRole('button', { name: /Tạo chiến dịch/ }));
-    expect(await screen.findByText('Tên chiến dịch là bắt buộc.')).toBeInTheDocument();
-    expect(screen.getByText('Mục tiêu chiến dịch là bắt buộc.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Tạo dự án/ }));
+    expect(await screen.findByText('Tên dự án là bắt buộc.')).toBeInTheDocument();
+    expect(screen.getByText('Mục tiêu dự án là bắt buộc.')).toBeInTheDocument();
     expect(
       screen.getByText('Cần ít nhất một mục tiêu hợp lệ (domain, IP/CIDR hoặc từ khóa).')
     ).toBeInTheDocument();
 
     // Fill valid fields, switch to internet -> confirmation modal required
-    fireEvent.change(screen.getByLabelText(/Tên chiến dịch/), { target: { value: 'UI Test Scan' } });
+    fireEvent.change(screen.getByLabelText(/Tên dự án/), { target: { value: 'UI Test Scan' } });
     fireEvent.change(screen.getByLabelText(/Mục tiêu tác chiến/), {
       target: { value: 'Verify form flow' },
     });
@@ -404,12 +422,12 @@ describe('Ultron UI Reusable Components', () => {
         field: '/targets/domains/0',
       })
     );
-    fireEvent.click(screen.getByRole('button', { name: /Tạo chiến dịch/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Tạo dự án/ }));
     expect(await screen.findAllByText(/\/targets\/domains\/0/)).not.toHaveLength(0);
     expect(screen.getAllByText(/INPUT_INVALID/).length).toBeGreaterThanOrEqual(1);
 
     // Retry succeeds and navigates
-    fireEvent.click(screen.getByRole('button', { name: /Tạo chiến dịch/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Tạo dự án/ }));
     expect(await screen.findByText('Created Detail Screen')).toBeInTheDocument();
   });
 
@@ -804,10 +822,10 @@ describe('Ultron UI Reusable Components', () => {
 
     try {
       render(
-        <MemoryRouter initialEntries={['/campaigns/new']}>
+        <MemoryRouter initialEntries={['/projects/new']}>
           <Routes>
-            <Route path="/campaigns/new" element={<CampaignCreateScreen />} />
-            <Route path="/campaigns/:id" element={<div>Created Detail Screen</div>} />
+            <Route path="/projects/new" element={<ProjectCreateScreen />} />
+            <Route path="/projects/:id" element={<div>Created Detail Screen</div>} />
           </Routes>
         </MemoryRouter>
       );
@@ -828,13 +846,13 @@ describe('Ultron UI Reusable Components', () => {
 
       // Clear back to blank -> payload omits max_agent_sessions so API default applies
       fireEvent.change(sessionsInput, { target: { value: '' } });
-      fireEvent.change(screen.getByLabelText(/Tên chiến dịch/), { target: { value: 'Default Session Cap' } });
+      fireEvent.change(screen.getByLabelText(/Tên dự án/), { target: { value: 'Default Session Cap' } });
       fireEvent.change(screen.getByLabelText(/Mục tiêu tác chiến/), { target: { value: 'Run full chain' } });
       fireEvent.change(screen.getByLabelText(/Tên miền \(targets\.domains/), {
         target: { value: 'lab.aegis.test' },
       });
 
-      fireEvent.click(screen.getByRole('button', { name: /Tạo chiến dịch/ }));
+      fireEvent.click(screen.getByRole('button', { name: /Tạo dự án/ }));
       expect(await screen.findByText('Created Detail Screen')).toBeInTheDocument();
 
       expect(createSpy).toHaveBeenCalledTimes(1);
@@ -2087,10 +2105,10 @@ describe('Ultron UI Reusable Components', () => {
     ).toBeInTheDocument();
   });
 
-  it('renders platform limits and internet authorization rules on CampaignCreateScreen', async () => {
+  it('renders platform limits and internet authorization rules on ProjectCreateScreen', async () => {
     render(
       <MemoryRouter>
-        <CampaignCreateScreen />
+        <ProjectCreateScreen />
       </MemoryRouter>
     );
 

@@ -2,7 +2,7 @@ import React from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { CampaignListScreen } from './screens/CampaignListScreen';
-import { CampaignCreateScreen } from './screens/CampaignCreateScreen';
+import { ProjectCreateScreen } from './screens/ProjectCreateScreen';
 import { CampaignDetailScreen } from './screens/CampaignDetailScreen';
 import { ProjectListScreen } from './screens/ProjectListScreen';
 import { ProjectDetailScreen } from './screens/ProjectDetailScreen';
@@ -19,11 +19,10 @@ export const App: React.FC = () => {
       <Route path="/" element={<Layout />}>
         <Route index element={<Navigate to="/campaigns" replace />} />
         <Route path="projects" element={<ProjectListScreen />} />
-        <Route path="projects/new" element={<CampaignCreateScreen />} />
+        <Route path="projects/new" element={<ProjectCreateScreen />} />
         <Route path="projects/:id" element={<ProjectDetailScreen />} />
         <Route path="projects/:id/diff" element={<ProjectDiffScreen />} />
         <Route path="campaigns" element={<CampaignListScreen />} />
-        <Route path="campaigns/new" element={<CampaignCreateScreen />} />
         <Route path="campaigns/:id" element={<CampaignDetailScreen />} />
         <Route path="jobs" element={<JobTableFlowScreen />} />
         <Route path="activity" element={<ActivityScreen />} />
