@@ -45,6 +45,7 @@ from psycopg.types.json import Jsonb
 
 from aegis import validation
 from aegis.common.ports import Ingestion
+from aegis.common.scope_exclusions import TARGET_EXCLUDED, ScopeExclusions
 from aegis.contracts_gen.ingestion.ingest_receipt_v2_schema import (
     Gate,
     IngestReceipt,
@@ -708,6 +709,18 @@ class IngestionService(Ingestion):
         event_id = _text(envelope.event_id)
         campaign_id = _text(envelope.campaign_id)
         job_id = _text(envelope.job_id)
+        if not entries:
+            return
+        snapshot = connection.execute(
+            "SELECT p.policy_version, p.policy FROM campaign c"
+            " JOIN policy_snapshot p ON p.policy_version = c.current_policy_version"
+            " WHERE c.campaign_id = %s",
+            (campaign_id,),
+        ).fetchone()
+        if snapshot is None:
+            raise RuntimeError("cannot classify discovered assets without the campaign policy")
+        policy_version, policy = snapshot
+        exclusions = ScopeExclusions.from_policy(cast(Mapping[str, Any], policy))
         for key, entry in list(entries.items()):
             stored = connection.execute(
                 "SELECT kind FROM asset WHERE canonical_key = %s", (key,)
@@ -764,6 +777,13 @@ class IngestionService(Ingestion):
                 (entry.asset_id, campaign_id, seen_at, job_id),
             ).fetchone()
             entry.new_in_campaign = membership is not None
+            if exclusions.excludes(key, kind=entry.normalized.kind):
+                connection.execute(
+                    "INSERT INTO asset_scope_exclusion"
+                    " (asset_id, campaign_id, policy_version, job_id, reason)"
+                    " VALUES (%s, %s, %s, %s, %s) ON CONFLICT DO NOTHING",
+                    (entry.asset_id, campaign_id, policy_version, job_id, TARGET_EXCLUDED),
+                )
 
     def _write_asset_details(
         self,

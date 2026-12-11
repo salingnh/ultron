@@ -271,7 +271,7 @@ export function buildExecutionFlowModel(
     } else {
       let title = 'Phiên lập kế hoạch';
       if (s.decision === 'stop') {
-        title = (s.stopReason && STOP_REASON_SHORT_VI[s.stopReason]) || 'Dừng chiến dịch';
+        title = (s.stopReason && STOP_REASON_SHORT_VI[s.stopReason]) || 'Dừng lượt chạy';
       } else if (s.decision === 'wait') {
         title = s.idleCycle !== undefined ? `Chờ job (chu kỳ rỗi ${s.idleCycle})` : 'Chờ job đang chạy';
       } else if (s.status === 'RUNNING') {

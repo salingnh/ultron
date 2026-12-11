@@ -69,8 +69,12 @@ class ResolvedTargets:
         return [ref["canonical_key"] for ref in self.refs if "canonical_key" in ref]
 
 
-def _matches_seed(text: str, candidate: str, raw_value: str, canonical_key: str | None) -> bool:
+def _matches_seed(
+    text: str, candidate: str, kind: str, raw_value: str, canonical_key: str | None
+) -> bool:
     """A value names a seed when it is its raw form, its canonical key, or that key minus `dns:`."""
+    if kind == "url":
+        return text == raw_value or text == canonical_key
     raw = (raw_value or "").lower().rstrip(".")
     key = (canonical_key or "").lower()
     if key and text == key:
@@ -112,9 +116,15 @@ def resolve_targets(
     pending: list[tuple[int, str, str]] = []  # (index, normalized text, bare candidate)
 
     for index, value in enumerate(values):
-        text = str(value).strip().lower().rstrip(".")
+        raw = str(value).strip()
+        lowered = raw.lower()
+        text = raw if lowered.startswith(("url:", "http://", "https://")) else lowered.rstrip(".")
         candidate = text[4:] if text.startswith("dns:") else text
-        matches = [seed for seed in seeds if _matches_seed(text, candidate, str(seed[2]), seed[3])]
+        matches = [
+            seed
+            for seed in seeds
+            if _matches_seed(text, candidate, str(seed[1]), str(seed[2]), seed[3])
+        ]
         if len(matches) > 1:
             raise M05Error.input_invalid(
                 f"target {value!r} matches {len(matches)} campaign seeds",

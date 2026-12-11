@@ -28,6 +28,46 @@
       "uniqueItems": true,
       "maxItems": 10000
     },
+    "scope_exclusions": {
+      "description": "Phạm vi loại trừ tùy chọn trong snapshot: host chính xác, tên miền con wildcard, IP/CIDR, hoặc tiền tố đường dẫn HTTP theo host hay toàn cục.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "hosts": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 1000,
+          "items": {
+            "type": "string",
+            "maxLength": 255,
+            "format": "aegis-excluded-host"
+          }
+        },
+        "url_paths": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 1000,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["prefix"],
+            "properties": {
+              "prefix": {
+                "type": "string",
+                "maxLength": 2048,
+                "pattern": "^/[^?#\\s\\\\]*$",
+                "format": "aegis-path-prefix"
+              },
+              "host": {
+                "type": "string",
+                "maxLength": 253,
+                "format": "aegis-excluded-path-host"
+              }
+            }
+          }
+        }
+      }
+    },
     "max_parallel_jobs": {
       "type": "integer",
       "minimum": 1,

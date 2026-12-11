@@ -7,7 +7,7 @@ rows itself, so the tests build them explicitly and only exercise the ingestion 
 
 from __future__ import annotations
 
-import uuid
+import hashlib
 from collections.abc import Sequence
 from typing import Any
 
@@ -180,7 +180,7 @@ def seed_job(
             IMAGE_DIGEST,
             "b" * 64,
             str(uuid7()),
-            uuid.uuid5(uuid.NAMESPACE_URL, f"fingerprint:{key}").hex,
+            hashlib.sha256(f"fingerprint:{key}".encode()).hexdigest(),
             POLICY_VERSION,
             SCOPE_ID,
             input_json,
