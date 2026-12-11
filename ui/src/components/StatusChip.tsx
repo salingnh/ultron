@@ -31,6 +31,10 @@ const statusConfig: Record<string, { label: string; variant: 'success' | 'warnin
   COMPLETED: { label: 'Hoàn thành (Completed)', variant: 'success' },
   WAITING: { label: 'Đang chờ duyệt (Waiting)', variant: 'warning' },
 
+  // ProjectStatus (project.v2.schema.json: ACTIVE, PAUSED, CLOSED)
+  ACTIVE: { label: 'Đang hoạt động (Active)', variant: 'success' },
+  CLOSED: { label: 'Đã đóng (Closed)', variant: 'neutral' },
+
   // Flow Decision status
   approved: { label: 'Đã duyệt (Approved)', variant: 'success' },
   rejected: { label: 'Từ chối (Rejected)', variant: 'danger' },

@@ -12,6 +12,7 @@ import {
   Key,
   Activity,
   ShieldAlert,
+  FolderKanban,
 } from 'lucide-react';
 import { apiClient, getOperatorToken } from '../api/client';
 import { TokenConfigModal } from './TokenConfigModal';
@@ -76,6 +77,13 @@ export const Layout: React.FC = () => {
         </div>
 
         <nav className="nav-links" aria-label="Điều hướng chính">
+          <NavLink
+            to="/projects"
+            className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+          >
+            <FolderKanban size={16} />
+            <span>Dự án</span>
+          </NavLink>
           <NavLink
             to="/campaigns"
             className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}

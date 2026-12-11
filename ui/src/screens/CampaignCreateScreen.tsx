@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { ChevronLeft, Plus, Shield, Target, Info } from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { CalendarClock, ChevronLeft, Plus, Shield, Info, Target } from 'lucide-react';
 import { ApiError, apiClient, generateIdempotencyKey, toUiError } from '../api/client';
 import type { AppError, CapabilityItem, CreateCampaignRequest, PlatformLimits, UiError } from '../api/types';
 import { ErrorDisplay, InlineFieldError } from '../components/ErrorDisplay';
 import { RoEPolicyFields } from '../components/RoEPolicyFields';
+import { ScheduleFields } from '../components/ScheduleFields';
 import { InternetConfirmModal } from '../components/InternetConfirmModal';
 import {
+  DEFAULT_SCHEDULE_FORM_VALUES,
   SAFE_LAB_POLICY_DEFAULTS,
   mapServerFieldToKey,
   validateCampaignForm,
@@ -15,16 +17,21 @@ import {
 
 const INITIAL_VALUES: CampaignFormValues = {
   ...SAFE_LAB_POLICY_DEFAULTS,
+  ...DEFAULT_SCHEDULE_FORM_VALUES,
   name: '',
   objective: '',
   authorizationLabel: '',
   domainsText: '',
   ipsText: '',
   keywordsText: '',
+  onExpiry: 'skip_new_runs',
+  startNow: true,
 };
 
 export const CampaignCreateScreen: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const isProjectRoute = location.pathname.startsWith('/projects');
   const [values, setValues] = useState<CampaignFormValues>(INITIAL_VALUES);
   const [capabilities, setCapabilities] = useState<CapabilityItem[]>([]);
   const [limits, setLimits] = useState<PlatformLimits | null>(null);
@@ -102,13 +109,14 @@ export const CampaignCreateScreen: React.FC = () => {
       setSubmitting(true);
       setTopError(null);
       setServerErrors({});
-      const created = await apiClient.createProject(
-        { ...payload, start_now: true },
-        { idempotencyKey }
-      );
+      const created = await apiClient.createProject(payload, { idempotencyKey });
       setPendingInternetPayload(null);
-      const campaignId = created.open_campaign?.campaign_id || created.latest_campaign?.campaign_id;
-      navigate(campaignId ? `/campaigns/${campaignId}` : '/campaigns');
+      if (isProjectRoute || payload.start_now === false) {
+        navigate(`/projects/${created.project_id}`);
+      } else {
+        const campaignId = created.open_campaign?.campaign_id || created.latest_campaign?.campaign_id;
+        navigate(campaignId ? `/campaigns/${campaignId}` : `/projects/${created.project_id}`);
+      }
     } catch (err: unknown) {
       setPendingInternetPayload(null);
       setTopError(toUiError(err, '/projects'));
@@ -148,20 +156,20 @@ export const CampaignCreateScreen: React.FC = () => {
         <div>
           <div style={{ marginBottom: 8 }}>
             <Link
-              to="/campaigns"
+              to={isProjectRoute ? '/projects' : '/campaigns'}
               className="btn btn-sm"
               style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
             >
-              <ChevronLeft size={14} /> Quay lại danh sách chiến dịch
+              <ChevronLeft size={14} /> {isProjectRoute ? 'Quay lại danh sách dự án' : 'Quay lại danh sách chiến dịch'}
             </Link>
           </div>
           <h1 style={{ fontSize: 'var(--text-xl)', fontWeight: 700, color: 'var(--ink)' }}>
-            Tạo chiến dịch mới (Create Campaign)
+            {isProjectRoute ? 'Tạo dự án mới (Create Project)' : 'Tạo chiến dịch mới (Create Campaign)'}
           </h1>
           <p style={{ fontSize: 'var(--text-sm)', color: 'var(--muted)', marginTop: 2 }}>
-            Gửi yêu cầu <code className="mono">POST /api/v2/campaigns</code> kèm{' '}
+            Gửi yêu cầu <code className="mono">POST /api/v2/projects</code> kèm{' '}
             <code className="mono">Idempotency-Key</code> và bản chụp RoE theo hợp đồng{' '}
-            <code className="mono">campaign-create.v2</code>.
+            <code className="mono">project-create.v2</code>.
           </p>
         </div>
 
@@ -323,6 +331,65 @@ export const CampaignCreateScreen: React.FC = () => {
                 />
               </div>
             </div>
+
+            <div className="card" style={{ marginTop: 16 }}>
+              <div className="card-title" style={{ marginBottom: 12 }}>
+                <CalendarClock size={18} style={{ color: 'var(--accent)' }} />
+                <span>Lịch chạy định kỳ &amp; Chính sách hết hạn</span>
+              </div>
+
+              <ScheduleFields
+                idPrefix="create-schedule"
+                values={{
+                  scheduleKind: values.scheduleKind ?? 'none',
+                  scheduleTimezone: values.scheduleTimezone ?? 'Asia/Ho_Chi_Minh',
+                  scheduleEveryMinutes: values.scheduleEveryMinutes ?? '60',
+                  scheduleAt: values.scheduleAt ?? '02:00',
+                  scheduleDaysOfWeek: values.scheduleDaysOfWeek ?? [1],
+                }}
+                onChange={(patch) => updateValues(patch)}
+                clientErrors={clientErrors}
+                serverErrors={serverErrors}
+                disabled={submitting}
+              />
+
+              <div className="form-field">
+                <label className="form-label" htmlFor="project-on-expiry">
+                  Xử lý khi ủy quyền hết hạn (on_expiry)
+                </label>
+                <select
+                  id="project-on-expiry"
+                  className="form-select"
+                  value={values.onExpiry ?? 'skip_new_runs'}
+                  disabled={submitting}
+                  onChange={(e) =>
+                    updateValues({ onExpiry: e.target.value as 'skip_new_runs' | 'cancel_active' })
+                  }
+                >
+                  <option value="skip_new_runs">Bỏ qua lượt chạy mới (skip_new_runs)</option>
+                  <option value="cancel_active">Hủy cả chiến dịch đang mở (cancel_active)</option>
+                </select>
+              </div>
+
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  fontSize: 'var(--text-sm)',
+                  color: 'var(--ink)',
+                  cursor: submitting ? 'not-allowed' : 'pointer',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={values.startNow ?? true}
+                  disabled={submitting}
+                  onChange={(e) => updateValues({ startNow: e.target.checked })}
+                />
+                <span>Chạy chiến dịch đầu tiên ngay sau khi tạo (start_now)</span>
+              </label>
+            </div>
           </div>
 
           {/* Right column: RoE Policy */}
@@ -409,15 +476,17 @@ export const CampaignCreateScreen: React.FC = () => {
             Mặc định an toàn: <code className="mono">network_profile=lab</code>, giới hạn tốc độ &amp; ngân sách thấp.
           </div>
           <div style={{ display: 'flex', gap: 10 }}>
-            <Link to="/campaigns" className="btn">
+            <Link to={isProjectRoute ? '/projects' : '/campaigns'} className="btn">
               Hủy
             </Link>
             <button type="submit" className="btn btn-primary" disabled={submitting}>
               <Plus size={15} />
               {submitting
-                ? 'Đang tạo chiến dịch...'
+                ? 'Đang tạo...'
                 : values.networkProfile === 'internet'
                 ? 'Kiểm tra & Xác nhận Internet'
+                : isProjectRoute
+                ? 'Tạo dự án'
                 : 'Tạo chiến dịch'}
             </button>
           </div>

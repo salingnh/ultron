@@ -366,9 +366,14 @@ export const CampaignDetailScreen: React.FC = () => {
             <p style={{ color: 'var(--muted)', marginTop: 4, fontSize: 'var(--text-sm)' }}>
               {campaign.objective || 'Chưa thiết lập mục tiêu'}
             </p>
-            <div style={{ display: 'flex', gap: 12, marginTop: 8, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: 12, marginTop: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <CopyableId value={campaign.campaign_id} prefix="Campaign ID" />
               {campaign.scope_id && <CopyableId value={campaign.scope_id} prefix="Scope ID" />}
+              {campaign.project_id && (
+                <Link to={`/projects/${campaign.project_id}`} className="btn btn-sm">
+                  Xem dự án{campaign.run_no ? ` (Lượt #${campaign.run_no})` : ''}
+                </Link>
+              )}
             </div>
           </div>
 
