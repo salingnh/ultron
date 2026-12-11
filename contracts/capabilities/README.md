@@ -52,6 +52,10 @@ Vượt trần là POLICY_DENIED kèm giá trị vi phạm; adapter không tự 
 | Manifest đã pin không còn trong registry | DEPENDENCY_MISSING | không resolve latest |
 | Job bị huỷ trước khi có envelope | EVIDENCE_INCOMPLETE | không dựng envelope từ bằng chứng dở dang |
 
+## Bước của lượt chạy
+
+Mỗi schema input trong thư mục này khai báo `x-aegis-capability: {"id": "<CapabilityId>", "stage": "<recon|port_service|fingerprint|vuln_match|verification|other>"}` theo [capability-annotation.v2](../capability/capability-annotation.v2.schema.json). M05 không nhận manifest nếu thiếu khai báo, `stage` nằm ngoài enum hoặc `id` khác `spec.capability`. API dùng trường này để tính `Campaign.progress.stages` (thanh bước của lượt chạy); trường không xuất hiện trong schema tool gửi cho model. Chưa có bước báo cáo vì chưa có capability nào tạo báo cáo.
+
 ## Kiểm conformance
 
 [test_conformance.py](../tests/test_conformance.py) chạy [harness.py](../tests/conformance/harness.py) trên fixture Subfinder và DNSx: bảy handler (describe không side effect, validate từ chối trước khi chạy, start idempotent theo key, status có `retry_after`, cancel có audit, collect raw/hash/coverage/provenance, health nêu tool version/phụ thuộc), envelope dựng lại đúng fixture `result-envelope.*.json`, parser tất định và replay giữ `payload_hash`, cộng các negative fixture cấp registry trong [conformance/fixtures/policy](../tests/conformance/fixtures/policy). Adapter mới phải qua cùng bộ kiểm này; đây là kiểm contract tham chiếu, chưa phải runtime sản phẩm.
