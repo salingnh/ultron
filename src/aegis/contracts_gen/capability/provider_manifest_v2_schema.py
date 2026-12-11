@@ -272,7 +272,7 @@ class Spec(BaseModel):
     acceptsTargetKinds: list[ids_v2_schema.AssetKind] | None = Field(None, min_length=1)
     permissions: Permissions = Field(
         ...,
-        description="Quyền thực thi của provider. Egress chỉ đi qua broker L7 của nền tảng (kết quả G0.2): provider khai đích nó cần, nền tảng giữ tập luôn chặn. Tập luôn chặn (loopback, link-local/metadata, multicast, unspecified, mạng control/data, target_denylist của campaign) là hằng của nền tảng, không phải dữ liệu provider: permissions không có trường nào để khai báo hay nới nó, và additionalProperties=false khiến trường như vậy bị từ chối.",
+        description="Quyền thực thi của provider. Egress chỉ đi qua broker L7 của nền tảng (kết quả G0.2): provider khai đích nó cần, nền tảng giữ tập luôn chặn. Tập luôn chặn (loopback, link-local/metadata, multicast, unspecified, mạng control/data, phạm vi loại trừ của campaign) là hằng của nền tảng, không phải dữ liệu provider: permissions không có trường nào để khai báo hay nới nó, và additionalProperties=false khiến trường như vậy bị từ chối.",
     )
     budget: Budget
     handlers: list[Handler] = Field(..., max_length=7, min_length=7)

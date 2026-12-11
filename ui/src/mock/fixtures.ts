@@ -66,7 +66,7 @@ export const mockCampaigns: Campaign[] = [
         packets_per_second: 100,
         jobs_per_minute: 20,
       },
-      target_denylist: ['production-vault.internal.example'],
+      scope_exclusions: { hosts: ['production-vault.internal.example', '*.production-vault.internal.example'] },
     },
     budget: {
       limits: {

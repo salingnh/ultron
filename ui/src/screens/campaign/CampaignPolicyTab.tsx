@@ -273,18 +273,6 @@ export const CampaignPolicyTab: React.FC = () => {
             <div style={{ color: 'var(--muted)', fontSize: 'var(--text-sm)' }}>Không có seed đầu vào</div>
           )}
 
-          {campaign.policy?.target_denylist?.length ? (
-            <div style={{ marginTop: 12 }}>
-              <div style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--danger)', marginBottom: 4 }}>
-                Danh sách mục tiêu loại trừ (Denylist):
-              </div>
-              {campaign.policy.target_denylist.map((item, idx) => (
-                <span key={idx} className="mono" style={{ fontSize: '11.5px', color: 'var(--danger)', display: 'block' }}>
-                  • {item}
-                </span>
-              ))}
-            </div>
-          ) : null}
         </div>
 
         {/* RoE Policy Rules */}
@@ -411,10 +399,10 @@ export const CampaignPolicyTab: React.FC = () => {
                   </span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, borderBottom: campaign.policy.authorization ? '1px solid var(--line)' : undefined, paddingBottom: campaign.policy.authorization ? 6 : 0 }}>
-                  <span style={{ color: 'var(--muted)' }}>Mục tiêu loại trừ:</span>
+                  <span style={{ color: 'var(--muted)' }}>Host ngoài phạm vi:</span>
                   <span className="mono" style={{ textAlign: 'right' }}>
-                    {campaign.policy.target_denylist?.length
-                      ? campaign.policy.target_denylist.join(', ')
+                    {campaign.policy.scope_exclusions?.hosts?.length
+                      ? campaign.policy.scope_exclusions.hosts.join(', ')
                       : 'Không có'}
                   </span>
                 </div>

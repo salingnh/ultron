@@ -1176,8 +1176,8 @@ export interface components {
              * @enum {string}
              */
             network_profile?: "lab" | "internet";
-            /** @description Danh sách mục tiêu bị loại bổ sung. Sandbox luôn cách ly hạ tầng điều khiển/dữ liệu; kiểm tra cấu hình này áp dụng cho mọi job. */
-            target_denylist?: string[];
+            /** @description Danh sách mục tiêu loại trừ trong lịch sử RoE. API chỉ trả lại trường này khi đọc snapshot cũ. */
+            readonly target_denylist?: string[];
             /** @description Phạm vi loại trừ tùy chọn trong snapshot: host chính xác, tên miền con wildcard, IP/CIDR, hoặc tiền tố đường dẫn HTTP theo host hay toàn cục. */
             scope_exclusions?: {
                 hosts?: string[];
@@ -1269,6 +1269,7 @@ export interface components {
         };
         /** @enum {string} */
         Severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO" | "UNRATED";
+        /** @description findings_open_by_severity, kev_open, confirmed_cves, corroborated_cves and confirmed_findings apply the project's inclusive severity_min_report floor. A null or UNRATED floor includes UNRATED findings. An INFO or higher floor excludes UNRATED findings. */
         ProjectStats: {
             as_of: components["schemas"]["Timestamp"];
             /** @description Number of entries in the saved current target arrays returned by this response. */
@@ -1279,12 +1280,17 @@ export interface components {
             };
             /** @description Service assets whose latest recorded port state is open. */
             exposed_services: number;
-            /** @description Current open findings at each severity, including UNRATED findings. */
+            /** @description Current open findings at each severity within the project reporting floor. */
             findings_open_by_severity: components["schemas"]["FindingSeverityCounts"];
             /** @description Distinct vulnerability IDs on VERIFIED findings. */
             confirmed_cves: number;
             /** @description Distinct vulnerability IDs on CORROBORATED findings. */
             corroborated_cves: number;
+            /** @description Open findings in CONFIRMED grouped by confirmed_by on their latest CONFIRMED transition, in transition sequence order. */
+            confirmed_findings: {
+                operator: number;
+                ai: number;
+            };
             /** @description Open findings with at least one current KEV entry. */
             kev_open: number;
             /** @description Finding diff of the latest two COMPLETED runs. New counts first_time and returned counts returned tags in new and base_uncovered, plus regressed. Resolved counts fixed. Null with fewer than two completed runs. */
@@ -1365,6 +1371,7 @@ export interface components {
                     /** @description Chỉ có ở mục campaign của GET /api/v2/projects/{project_id}/campaigns. */
                     progress?: components["schemas"]["Progress"];
                 };
+                /** @description findings_open_by_severity, kev_open, confirmed_cves, corroborated_cves and confirmed_findings apply the project's inclusive severity_min_report floor. A null or UNRATED floor includes UNRATED findings. An INFO or higher floor excludes UNRATED findings. */
                 ProjectStats: {
                     as_of: components["schemas"]["Timestamp"];
                     /** @description Number of entries in the saved current target arrays returned by this response. */
@@ -1375,12 +1382,17 @@ export interface components {
                     };
                     /** @description Service assets whose latest recorded port state is open. */
                     exposed_services: number;
-                    /** @description Current open findings at each severity, including UNRATED findings. */
+                    /** @description Current open findings at each severity within the project reporting floor. */
                     findings_open_by_severity: components["schemas"]["FindingSeverityCounts"];
                     /** @description Distinct vulnerability IDs on VERIFIED findings. */
                     confirmed_cves: number;
                     /** @description Distinct vulnerability IDs on CORROBORATED findings. */
                     corroborated_cves: number;
+                    /** @description Open findings in CONFIRMED grouped by confirmed_by on their latest CONFIRMED transition, in transition sequence order. */
+                    confirmed_findings: {
+                        operator: number;
+                        ai: number;
+                    };
                     /** @description Open findings with at least one current KEV entry. */
                     kev_open: number;
                     /** @description Finding diff of the latest two COMPLETED runs. New counts first_time and returned counts returned tags in new and base_uncovered, plus regressed. Resolved counts fixed. Null with fewer than two completed runs. */
@@ -1471,6 +1483,10 @@ export interface components {
                 ProjectRule: "project_run_active" | "project_not_active" | "project_closed" | "authorization_expired";
             };
         };
+        /** Writable campaign execution settings v2 */
+        "roe-policy-write.v2.schema": {
+            target_denylist?: never;
+        } & components["schemas"]["roe-policy.v2.schema"];
         /**
          * Yêu cầu tạo dự án v2
          * @description Body của POST /api/v2/projects. Bắt buộc header Idempotency-Key. Server gán created_by từ principal đã xác minh.
@@ -1479,7 +1495,7 @@ export interface components {
             name: string;
             objective: string;
             targets: components["schemas"]["Targets"];
-            policy: components["schemas"]["roe-policy.v2.schema"];
+            policy: components["schemas"]["roe-policy-write.v2.schema"];
             schedule?: components["schemas"]["project-schedule.v2.schema"] | null;
             /**
              * @description Hành động khi ủy quyền (authorization.valid_until) hết hạn.
@@ -3910,7 +3926,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    policy: components["schemas"]["roe-policy.v2.schema"];
+                    policy: components["schemas"]["roe-policy-write.v2.schema"];
                     /** @default true */
                     apply_to_open_campaign?: boolean;
                 };
@@ -4178,7 +4194,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    policy: components["schemas"]["roe-policy.v2.schema"];
+                    policy: components["schemas"]["roe-policy-write.v2.schema"];
                     reason: string;
                 };
             };

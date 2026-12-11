@@ -55,6 +55,14 @@ class Trigger(StrEnum):
     schedule = "schedule"
 
 
+class ConfirmedFindings(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    operator: conint(ge=0)
+    ai: conint(ge=0)
+
+
 class FindingSeverityCounts(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -136,13 +144,17 @@ class ProjectStats(BaseModel):
     )
     findings_open_by_severity: FindingSeverityCounts = Field(
         ...,
-        description="Current open findings at each severity, including UNRATED findings.",
+        description="Current open findings at each severity within the project reporting floor.",
     )
     confirmed_cves: conint(ge=0) = Field(
         ..., description="Distinct vulnerability IDs on VERIFIED findings."
     )
     corroborated_cves: conint(ge=0) = Field(
         ..., description="Distinct vulnerability IDs on CORROBORATED findings."
+    )
+    confirmed_findings: ConfirmedFindings = Field(
+        ...,
+        description="Open findings in CONFIRMED grouped by confirmed_by on their latest CONFIRMED transition, in transition sequence order.",
     )
     kev_open: conint(ge=0) = Field(
         ..., description="Open findings with at least one current KEV entry."

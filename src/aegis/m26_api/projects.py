@@ -50,7 +50,7 @@ PROJECT_READ = "project/project.v2.schema.json"
 PROJECT_SCHEDULE = "project/project-schedule.v2.schema.json"
 PROJECT_DIFF = "project/project-diff.v2.schema.json"
 CAMPAIGN_READ = "campaign/campaign.v2.schema.json"
-ROE_POLICY = "campaign/roe-policy.v2.schema.json"
+ROE_POLICY = "campaign/roe-policy-write.v2.schema.json"
 TARGETS_REF = "campaign/campaign-create.v2.schema.json#/$defs/Targets"
 ID_REFERENCE = "common/ids.v2.schema.json#/$defs/Id"
 

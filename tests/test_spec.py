@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 import yaml
 
+from aegis.common.scope_exclusions import ScopeExclusions
 from aegis.contracts_gen.capability.provider_manifest_v2_schema import ProviderManifest
 from aegis.m05_registry.signing import KeyRing
 from aegis.m06_runner import netpolicy, spec
@@ -156,7 +157,7 @@ def _build(manifest: ProviderManifest, raw: bytes, **kwargs: Any) -> Any:
     task = m06_support.task_for_manifest(manifest, raw, **task_overrides)
     values = kwargs.pop("input", _input())
     platform = kwargs.pop("platform_cidrs", ("10.88.0.0/16",))
-    denylist = kwargs.pop("target_denylist", ())
+    exclusions = kwargs.pop("scope_exclusions", ScopeExclusions())
     kwargs.setdefault("per_host_rps", 5.0)
     kwargs.setdefault("per_host_max_connections", 2)
     kwargs.setdefault("authorization", m06_support.AUTHORIZATION)
@@ -169,7 +170,7 @@ def _build(manifest: ProviderManifest, raw: bytes, **kwargs: Any) -> Any:
         key_ring=m06_support.ANY_RING,
         broker_proxy="http://10.97.0.2:3128",
         platform_cidrs=platform,
-        target_denylist=denylist,
+        scope_exclusions=exclusions,
         manifest_bytes=raw,
         **kwargs,
     )
@@ -486,7 +487,9 @@ def test_policy_includes_platform_cidrs_and_campaign_denylist() -> None:
         task_body=m06_support.body_of(task),
         key_ring=m06_support.ANY_RING,
         platform_cidrs=("10.88.0.0/16",),
-        target_denylist=("10.50.0.0/16", "denied.example"),
+        scope_exclusions=ScopeExclusions.from_policy(
+            {"scope_exclusions": {"hosts": ["10.50.0.0/16", "denied.example"]}}
+        ),
     )
     assert policy.mode == "egress"
     assert ipaddress.ip_network("10.88.0.0/16") in policy.platform_cidrs
@@ -497,6 +500,11 @@ def test_policy_includes_platform_cidrs_and_campaign_denylist() -> None:
         policy, "crt.sh", 443, resolver=_StubResolver({"crt.sh": ["93.184.216.34"]})
     )
     assert decision.allowed
+    rejected = netpolicy.decide(
+        policy, "crt.sh", 443, resolver=_StubResolver({"crt.sh": ["10.50.1.2"]})
+    )
+    assert not rejected.allowed
+    assert rejected.reason == netpolicy.Reason.DENY_TARGET_DENYLIST
 
 
 def test_spec_job_id_is_the_container_name() -> None:

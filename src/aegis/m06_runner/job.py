@@ -33,6 +33,7 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from aegis.common.ports import ContainerSpec, EvidenceObject, EvidenceStore, RunState
+from aegis.common.scope_exclusions import ScopeExclusions
 from aegis.contracts_gen.capability.approved_task_v2_schema import ApprovedTask
 from aegis.contracts_gen.capability.provider_manifest_v2_schema import ProviderManifest
 from aegis.contracts_gen.common.ids_v2_schema import Classification
@@ -106,7 +107,8 @@ class JobPlan:
     input: Mapping[str, Any]
     manifest_bytes: bytes | None = None
     task_body: Mapping[str, Any] | None = None
-    target_denylist: tuple[str, ...] = ()
+    scope_exclusions: ScopeExclusions = ScopeExclusions()
+    legacy_denylist: tuple[str, ...] = ()
     platform_cidrs: tuple[str, ...] = ()
     #: The campaign's RoE safety caps, read from the snapshot the task was signed against. The
     #: internet profile refuses a job without both (see `specs.build_policy`); a lab job ignores
@@ -264,7 +266,8 @@ class JobRunner:
                 task_body=body,
                 key_ring=self.key_ring,
                 platform_cidrs=plan.platform_cidrs,
-                target_denylist=plan.target_denylist,
+                scope_exclusions=plan.scope_exclusions,
+                legacy_denylist=plan.legacy_denylist,
                 authorization=plan.authorization,
                 per_host_rps=plan.per_host_rps,
                 per_host_max_connections=plan.per_host_max_connections,
@@ -298,7 +301,8 @@ class JobRunner:
                 key_ring=self.key_ring,
                 broker_proxy=proxy,
                 platform_cidrs=plan.platform_cidrs,
-                target_denylist=plan.target_denylist,
+                scope_exclusions=plan.scope_exclusions,
+                legacy_denylist=plan.legacy_denylist,
                 manifest_bytes=plan.manifest_bytes,
                 authorization=plan.authorization,
                 per_host_rps=plan.per_host_rps,

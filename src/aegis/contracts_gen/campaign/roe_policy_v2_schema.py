@@ -96,7 +96,7 @@ class RoePolicy(BaseModel):
     )
     target_denylist: list[TargetDenylistItem] | None = Field(
         None,
-        description="Danh sách mục tiêu bị loại bổ sung. Sandbox luôn cách ly hạ tầng điều khiển/dữ liệu; kiểm tra cấu hình này áp dụng cho mọi job.",
+        description="Danh sách mục tiêu loại trừ trong lịch sử RoE. API chỉ trả lại trường này khi đọc snapshot cũ.",
         max_length=10000,
     )
     scope_exclusions: ScopeExclusions | None = Field(

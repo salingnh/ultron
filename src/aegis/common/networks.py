@@ -1,7 +1,7 @@
 """Address ranges the internet profile always denies (R4, item #61).
 
 A campaign's RoE can name a *seed* CIDR the owner is authorized to assess; every other private
-address is not reachable from an internet job, whatever an operator-supplied `target_denylist`
+address is not reachable from an internet job, whatever an operator-supplied scope exclusion
 says and whatever a discovered name happens to resolve to. The list is a platform constant (the
 same role `contracts/validation.py::EGRESS_DENY_NETWORKS` has for the always-deny set), shared by
 M05 (which refuses to sign a private target outside an authorized private seed) and M06 (which
