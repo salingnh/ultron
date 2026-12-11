@@ -44,6 +44,32 @@ describe('ProjectStatsBlock', () => {
     expect(fact('Tài sản không thấy lại quá 30 ngày')).toHaveTextContent('15');
   });
 
+  it('renders every ProjectStats field', () => {
+    // A new ProjectStats field makes this Record fail to compile until its rendered text is listed here.
+    const rendered: Record<keyof ProjectStats, string[]> = {
+      as_of: ['2026'],
+      targets_total: ['Mục tiêu đã lưu'],
+      assets_by_kind: ['domain: 12'],
+      exposed_services: ['Dịch vụ đang mở cổng'],
+      findings_open_by_severity: ['CRITICAL 1'],
+      confirmed_cves: ['CVE đã xác minh (VERIFIED)'],
+      corroborated_cves: ['CVE đã đối chứng (CORROBORATED)'],
+      confirmed_findings: ['Finding đã xác nhận (CONFIRMED)', 'Người vận hành 2 · AI 3'],
+      kev_open: ['Finding KEV đang mở'],
+      last_run_delta: ['Mới 11'],
+      coverage_last_run: ['3/4 mục tiêu'],
+      stale_assets: ['Tài sản không thấy lại quá 30 ngày'],
+    };
+    expect(Object.keys(rendered).sort()).toEqual(Object.keys(STATS).sort());
+
+    const { container } = render(<ProjectStatsBlock stats={STATS} />);
+    for (const [field, texts] of Object.entries(rendered)) {
+      for (const text of texts) {
+        expect(container.textContent, `${field}: ${text}`).toContain(text);
+      }
+    }
+  });
+
   it('says why a null value is missing instead of showing 0', () => {
     render(
       <ProjectStatsBlock stats={{ ...STATS, targets_total: null, last_run_delta: null, coverage_last_run: null }} />

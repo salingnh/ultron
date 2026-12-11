@@ -53,6 +53,11 @@ export const ProjectStatsBlock: React.FC<{ stats?: ProjectStats | null }> = ({ s
         <Fact label="CVE đã đối chứng (CORROBORATED)">
           <Count value={stats.corroborated_cves} />
         </Fact>
+        <Fact label="Finding đã xác nhận (CONFIRMED)">
+          <span className="tabular">
+            Người vận hành {stats.confirmed_findings.operator} · AI {stats.confirmed_findings.ai}
+          </span>
+        </Fact>
         <Fact label="Finding KEV đang mở">
           <Count value={stats.kev_open} />
         </Fact>
