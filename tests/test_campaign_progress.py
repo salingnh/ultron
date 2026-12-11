@@ -343,7 +343,6 @@ def test_a_run_reports_its_stages_counts_and_latest_activity(dsn: str, client: T
         "fingerprint": ("running", 1, 0, 0),
         "vuln_match": ("pending", 1, 0, 0),
         "verification": ("pending", 0, 0, 0),
-        "report": ("pending", 0, 0, 0),
         "other": ("pending", 0, 0, 0),
     }
     assert progress["blockers_total"] == 2
@@ -398,7 +397,7 @@ def test_a_cancelled_run_skips_what_never_ran(dsn: str, client: TestClient) -> N
     )
     assert cancelled.status_code == 200, cancelled.text
     progress = _progress(client, campaign_id)
-    assert [stage["status"] for stage in progress["stages"]] == ["done"] + ["skipped"] * 6
+    assert [stage["status"] for stage in progress["stages"]] == ["done"] + ["skipped"] * 5
     assert _runs(client, project_id)[campaign_id]["progress"] == progress
 
 

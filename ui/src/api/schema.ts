@@ -1040,7 +1040,7 @@ export interface components {
          * @description Bước của lần chạy, theo đúng thứ tự hiển thị. Mỗi capability khai báo bước của mình ở `x-aegis-capability.stage` của schema input.
          * @enum {string}
          */
-        StageName: "recon" | "port_service" | "fingerprint" | "vuln_match" | "verification" | "report" | "other";
+        StageName: "recon" | "port_service" | "fingerprint" | "vuln_match" | "verification" | "other";
         StageProgress: {
             stage: components["schemas"]["StageName"];
             /**
@@ -1063,7 +1063,7 @@ export interface components {
             session_id?: components["schemas"]["Id"];
         };
         Progress: {
-            /** @description Đủ bảy bước, thứ tự cố định theo StageName. */
+            /** @description Đủ sáu bước, thứ tự cố định theo StageName. */
             stages: components["schemas"]["StageProgress"][];
             /** @description Vắng mặt khi lần chạy chưa có hoạt động nào. */
             current_activity?: components["schemas"]["CurrentActivity"];
@@ -1450,7 +1450,7 @@ export interface components {
                  * @description Bước của lần chạy, theo đúng thứ tự hiển thị. Mỗi capability khai báo bước của mình ở `x-aegis-capability.stage` của schema input.
                  * @enum {string}
                  */
-                StageName: "recon" | "port_service" | "fingerprint" | "vuln_match" | "verification" | "report" | "other";
+                StageName: "recon" | "port_service" | "fingerprint" | "vuln_match" | "verification" | "other";
                 StageProgress: {
                     stage: components["schemas"]["StageName"];
                     /**
@@ -1473,7 +1473,7 @@ export interface components {
                     session_id?: components["schemas"]["Id"];
                 };
                 Progress: {
-                    /** @description Đủ bảy bước, thứ tự cố định theo StageName. */
+                    /** @description Đủ sáu bước, thứ tự cố định theo StageName. */
                     stages: components["schemas"]["StageProgress"][];
                     /** @description Vắng mặt khi lần chạy chưa có hoạt động nào. */
                     current_activity?: components["schemas"]["CurrentActivity"];

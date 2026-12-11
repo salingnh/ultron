@@ -259,7 +259,6 @@
         "fingerprint",
         "vuln_match",
         "verification",
-        "report",
         "other"
       ]
     },
@@ -340,13 +339,13 @@
       ],
       "properties": {
         "stages": {
-          "description": "Đủ bảy bước, thứ tự cố định theo StageName.",
+          "description": "Đủ sáu bước, thứ tự cố định theo StageName.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/StageProgress"
           },
-          "minItems": 7,
-          "maxItems": 7
+          "minItems": 6,
+          "maxItems": 6
         },
         "current_activity": {
           "description": "Vắng mặt khi lần chạy chưa có hoạt động nào.",

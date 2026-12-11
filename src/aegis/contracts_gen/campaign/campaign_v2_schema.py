@@ -89,7 +89,6 @@ class StageName(StrEnum):
     fingerprint = "fingerprint"
     vuln_match = "vuln_match"
     verification = "verification"
-    report = "report"
     other = "other"
 
 
@@ -160,9 +159,9 @@ class Progress(BaseModel):
     )
     stages: list[StageProgress] = Field(
         ...,
-        description="Đủ bảy bước, thứ tự cố định theo StageName.",
-        max_length=7,
-        min_length=7,
+        description="Đủ sáu bước, thứ tự cố định theo StageName.",
+        max_length=6,
+        min_length=6,
     )
     current_activity: CurrentActivity | None = Field(
         None, description="Vắng mặt khi lần chạy chưa có hoạt động nào."
