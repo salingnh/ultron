@@ -4,8 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { apiClient } from '../api/client';
 import type { Project, ProjectDiff, ProjectRunPage } from '../api/types';
 import { ProjectListScreen } from '../screens/ProjectListScreen';
-import { ProjectDetailScreen } from '../screens/ProjectDetailScreen';
-import { ProjectDiffScreen } from '../screens/ProjectDiffScreen';
+import { App } from '../App';
 import { summarizeOperatorError } from '../utils/errorSummary';
 import {
   DEFAULT_SCHEDULE_FORM_VALUES,
@@ -146,6 +145,13 @@ const SAMPLE_DIFF: ProjectDiff = {
   limits_applied: { bucket_items: 200 },
 };
 
+const renderApp = (path: string) =>
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <App />
+    </MemoryRouter>
+  );
+
 describe('Project UI screens & validation', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -163,7 +169,7 @@ describe('Project UI screens & validation', () => {
     );
 
     expect(await screen.findByText('Lab Perimeter Monitor')).toBeInTheDocument();
-    expect(screen.getByText('Mục tiêu v2')).toBeInTheDocument();
+    expect(screen.getByText(/Mục tiêu \(v2\)/)).toBeInTheDocument();
     expect(screen.getByText('RoE v1')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /So sánh lượt/ })).toHaveAttribute(
       'href',
@@ -171,7 +177,26 @@ describe('Project UI screens & validation', () => {
     );
   });
 
-  it('ProjectDetailScreen renders runs, skipped fires, and previews schedule', async () => {
+  it('shows the daily cost as an estimate next to the enforced per-run budget', async () => {
+    vi.spyOn(apiClient, 'getProject').mockResolvedValue({
+      ...SAMPLE_PROJECT,
+      policy: {
+        ...SAMPLE_PROJECT.policy,
+        budget: { max_llm_cost_usd: 2, max_llm_tokens: 100000, idle_cycles_before_pause: 3 },
+      },
+    });
+
+    renderApp(`/projects/${SAMPLE_PROJECT.project_id}/overview`);
+
+    const info = await screen.findByRole('region', { name: 'Thông tin dự án' });
+    expect(info).toHaveTextContent('Giới hạn chi phí mỗi lượt: $2');
+    expect(info).toHaveTextContent('Chi phí ước tính/ngày: $5');
+    expect(info).toHaveTextContent('Giới hạn token mỗi lượt: 100.000');
+    expect(info).toHaveTextContent('Token ước tính/ngày: 300.000');
+    expect(info).not.toHaveTextContent(/Trần/);
+  });
+
+  it('project tabs render runs and skipped fires, then preview the schedule in settings', async () => {
     vi.spyOn(apiClient, 'getProject').mockResolvedValue(SAMPLE_PROJECT);
     vi.spyOn(apiClient, 'listProjectCampaigns').mockResolvedValue(SAMPLE_RUNS);
     vi.spyOn(apiClient, 'listCapabilities').mockResolvedValue({ items: [] });
@@ -180,18 +205,13 @@ describe('Project UI screens & validation', () => {
       .spyOn(apiClient, 'previewProjectSchedule')
       .mockResolvedValue({ next_fires: ['2026-12-11T02:00:00Z', '2026-12-12T02:00:00Z'] });
 
-    render(
-      <MemoryRouter initialEntries={[`/projects/${SAMPLE_PROJECT.project_id}`]}>
-        <Routes>
-          <Route path="/projects/:id" element={<ProjectDetailScreen />} />
-        </Routes>
-      </MemoryRouter>
-    );
+    renderApp(`/projects/${SAMPLE_PROJECT.project_id}/campaigns`);
 
     expect(await screen.findByRole('heading', { name: 'Lab Perimeter Monitor' })).toBeInTheDocument();
-    expect(screen.getByText(/Bỏ qua vì còn chiến dịch trước đang mở/)).toBeInTheDocument();
+    expect(await screen.findByText(/Bỏ qua vì còn chiến dịch trước đang mở/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Xem 5 lượt kế/ }));
+    fireEvent.click(screen.getByRole('link', { name: 'Cài đặt' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Xem 5 lượt kế/ }));
     await waitFor(() => expect(previewSpy).toHaveBeenCalledTimes(1));
     expect(await screen.findByText('5 lượt dự kiến:')).toBeInTheDocument();
   });
@@ -199,7 +219,7 @@ describe('Project UI screens & validation', () => {
   it.each([
     ['ACTIVE', /Hệ thống tự thử lại/],
     ['PAUSED', /Dự án đang tạm dừng nên hệ thống không thử lại/],
-  ] as const)('ProjectDetailScreen warns about a failing schedule (%s)', async (status, advice) => {
+  ] as const)('project header warns about a failing schedule (%s)', async (status, advice) => {
     vi.spyOn(apiClient, 'getProject').mockResolvedValue({
       ...SAMPLE_PROJECT,
       status,
@@ -214,13 +234,7 @@ describe('Project UI screens & validation', () => {
     vi.spyOn(apiClient, 'listCapabilities').mockResolvedValue({ items: [] });
     vi.spyOn(apiClient, 'getPlatformLimits').mockRejectedValue(new Error('skip'));
 
-    render(
-      <MemoryRouter initialEntries={[`/projects/${SAMPLE_PROJECT.project_id}`]}>
-        <Routes>
-          <Route path="/projects/:id" element={<ProjectDetailScreen />} />
-        </Routes>
-      </MemoryRouter>
-    );
+    renderApp(`/projects/${SAMPLE_PROJECT.project_id}/overview`);
 
     const warning = await screen.findByRole('alert');
     expect(warning).toHaveTextContent('Lịch chạy của dự án đang bị lỗi');
@@ -229,7 +243,7 @@ describe('Project UI screens & validation', () => {
     expect(warning).toHaveTextContent(advice);
   });
 
-  it('ProjectDetailScreen locks edit controls when CLOSED', async () => {
+  it('project settings lock edit controls when CLOSED', async () => {
     const closedProject: Project = {
       ...SAMPLE_PROJECT,
       status: 'CLOSED',
@@ -240,13 +254,7 @@ describe('Project UI screens & validation', () => {
     vi.spyOn(apiClient, 'listCapabilities').mockResolvedValue({ items: [] });
     vi.spyOn(apiClient, 'getPlatformLimits').mockRejectedValue(new Error('skip'));
 
-    render(
-      <MemoryRouter initialEntries={[`/projects/${closedProject.project_id}`]}>
-        <Routes>
-          <Route path="/projects/:id" element={<ProjectDetailScreen />} />
-        </Routes>
-      </MemoryRouter>
-    );
+    renderApp(`/projects/${closedProject.project_id}/settings`);
 
     expect(await screen.findByText(/Dự án đã đóng vĩnh viễn/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Sửa mục tiêu/ })).not.toBeInTheDocument();
@@ -257,12 +265,9 @@ describe('Project UI screens & validation', () => {
     ['ACTIVE', /Đóng vĩnh viễn/, 'closeProject', 'CLOSED'],
     ['ACTIVE', /Tạm dừng/, 'pauseProject', 'PAUSED'],
     ['PAUSED', /Kích hoạt lại/, 'resumeProject', 'ACTIVE'],
-  ] as const)('ProjectDetailScreen on %s refetches project and runs after %s', async (before, button, method, after) => {
+  ] as const)('on %s, %s updates the header and the runs tab refetches', async (before, button, method, after) => {
     const openRun = { ...SAMPLE_PROJECT.latest_campaign!, status: 'PAUSED' as const };
-    const getProject = vi
-      .spyOn(apiClient, 'getProject')
-      .mockResolvedValueOnce({ ...SAMPLE_PROJECT, status: before })
-      .mockResolvedValue({ ...SAMPLE_PROJECT, status: after });
+    vi.spyOn(apiClient, 'getProject').mockResolvedValue({ ...SAMPLE_PROJECT, status: before });
     const listRuns = vi
       .spyOn(apiClient, 'listProjectCampaigns')
       .mockResolvedValueOnce({ items: [{ kind: 'campaign', at: openRun.created_at, campaign: openRun }] })
@@ -273,34 +278,25 @@ describe('Project UI screens & validation', () => {
     vi.spyOn(apiClient, 'getPlatformLimits').mockRejectedValue(new Error('skip'));
     vi.spyOn(apiClient, method).mockResolvedValue({ ...SAMPLE_PROJECT, status: after });
 
-    render(
-      <MemoryRouter initialEntries={[`/projects/${SAMPLE_PROJECT.project_id}`]}>
-        <Routes>
-          <Route path="/projects/:id" element={<ProjectDetailScreen />} />
-        </Routes>
-      </MemoryRouter>
-    );
+    renderApp(`/projects/${SAMPLE_PROJECT.project_id}/campaigns`);
 
+    await waitFor(() => expect(listRuns).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('link', { name: 'Cài đặt' }));
     fireEvent.click(await screen.findByRole('button', { name: button }));
     fireEvent.click(screen.getByRole('button', { name: /Xác nhận/ }));
 
+    expect(await screen.findByText(`Đã cập nhật trạng thái dự án thành ${after}.`)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'Lượt chạy' }));
     expect(await screen.findByText('Đã hủy (Cancelled)')).toBeInTheDocument();
-    expect(screen.getByText(`Đã cập nhật trạng thái dự án thành ${after}.`)).toBeInTheDocument();
-    expect(getProject).toHaveBeenCalledTimes(2);
     expect(listRuns).toHaveBeenCalledTimes(2);
   });
 
   it('ProjectDiffScreen renders coverage, target_version, and truncated warning', async () => {
+    vi.spyOn(apiClient, 'getProject').mockResolvedValue(SAMPLE_PROJECT);
     vi.spyOn(apiClient, 'listProjectCampaigns').mockResolvedValue(SAMPLE_RUNS);
     vi.spyOn(apiClient, 'diffProjectCampaigns').mockResolvedValue(SAMPLE_DIFF);
 
-    render(
-      <MemoryRouter initialEntries={[`/projects/${SAMPLE_PROJECT.project_id}/diff`]}>
-        <Routes>
-          <Route path="/projects/:id/diff" element={<ProjectDiffScreen />} />
-        </Routes>
-      </MemoryRouter>
-    );
+    renderApp(`/projects/${SAMPLE_PROJECT.project_id}/diff`);
 
     expect(await screen.findByText(/Lượt đang xem: #2/)).toBeInTheDocument();
     expect(screen.getByText(/Lượt gốc \(Base\): #1/)).toBeInTheDocument();
@@ -316,16 +312,11 @@ describe('Project UI screens & validation', () => {
     ['versions', [/Đổi: 0 · Chưa phủ ở lượt gốc: 1/, /\[Chưa phủ ở lượt gốc\] dns:version\.test/]],
     ['findings', ['Chưa phủ ở lượt gốc: 1', 'Chưa phủ ở lượt gốc (Base uncovered)']],
   ])('ProjectDiffScreen attributes %s base_uncovered to the base run', async (_bucket, labels) => {
+    vi.spyOn(apiClient, 'getProject').mockResolvedValue(SAMPLE_PROJECT);
     vi.spyOn(apiClient, 'listProjectCampaigns').mockResolvedValue(SAMPLE_RUNS);
     vi.spyOn(apiClient, 'diffProjectCampaigns').mockResolvedValue(SAMPLE_DIFF);
 
-    render(
-      <MemoryRouter initialEntries={[`/projects/${SAMPLE_PROJECT.project_id}/diff`]}>
-        <Routes>
-          <Route path="/projects/:id/diff" element={<ProjectDiffScreen />} />
-        </Routes>
-      </MemoryRouter>
-    );
+    renderApp(`/projects/${SAMPLE_PROJECT.project_id}/diff`);
 
     await screen.findByText(/Lượt đang xem: #2/);
     for (const label of labels) {

@@ -14,6 +14,8 @@ import {
   mockFindings,
   mockFindingCampaignMap,
   mockFindingHistoryMap,
+  mockProjectFixtures,
+  mockIntelStatus,
 } from './fixtures';
 import type {
   Campaign,
@@ -53,13 +55,14 @@ import type {
   VerificationRequest,
   ListVerificationsParams,
   VerificationRun,
+  IntelStatus,
 } from '../api/types';
 import { ApiError } from '../api/client';
 import { buildBudgetFromPolicy } from '../utils/campaignStats';
 
 // In-memory clones for state mutation during interactive testing
 let campaigns: Campaign[] = JSON.parse(JSON.stringify(mockCampaigns));
-let mockProjects: Project[] = [];
+let mockProjects: Project[] = JSON.parse(JSON.stringify(mockProjectFixtures));
 let jobs: ScanJob[] = JSON.parse(JSON.stringify(mockJobs));
 const flow: CampaignFlow = JSON.parse(JSON.stringify(mockCampaignFlow));
 let findings: Finding[] = JSON.parse(JSON.stringify(mockFindings));
@@ -101,6 +104,7 @@ function makeError(
 }
 
 export function resetMockData() {
+  mockProjects = JSON.parse(JSON.stringify(mockProjectFixtures));
   campaigns = JSON.parse(JSON.stringify(mockCampaigns));
   jobs = JSON.parse(JSON.stringify(mockJobs));
   findings = JSON.parse(JSON.stringify(mockFindings));
@@ -678,12 +682,22 @@ export const mockHandlers = {
     };
   },
 
+  async getIntelStatus(): Promise<IntelStatus> {
+    return mockIntelStatus;
+  },
+
   async getProvenance(targetId: string): Promise<ProvenanceDetail | null> {
     return mockProvenanceMap[targetId] || null;
   },
 
   async listFindings(params?: ListFindingsParams): Promise<FindingListResponse> {
     let result = [...findings];
+    if (params?.project_id) {
+      const ids = new Set(
+        campaigns.filter((c) => c.project_id === params.project_id).map((c) => c.campaign_id),
+      );
+      result = result.filter((f) => ids.has(mockFindingCampaignMap[f.finding_id]));
+    }
     if (params?.campaign_id) {
       result = result.filter((f) => mockFindingCampaignMap[f.finding_id] === params.campaign_id);
     }

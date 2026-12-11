@@ -621,7 +621,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Tìm tài sản theo chiến dịch, kind hoặc tiền tố khóa (điểm vào màn hình đồ thị) */
+        /**
+         * Tìm tài sản theo dự án, chiến dịch, kind hoặc tiền tố khóa
+         * @description Các bộ lọc không bắt buộc. Nếu truyền cả campaign_id và project_id, tài sản phải thuộc chiến dịch đó trong dự án đã chọn. Phân trang theo asset_id tăng dần.
+         */
         get: operations["listAssets"];
         put?: never;
         post?: never;
@@ -720,7 +723,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Lọc và xuất findings */
+        /**
+         * Lọc và xuất findings
+         * @description Các bộ lọc không bắt buộc. Lọc theo chiến dịch hoặc dự án dựa trên tài sản của finding. Nếu truyền cả hai, chiến dịch phải thuộc dự án đã chọn.
+         */
         get: operations["listFindings"];
         put?: never;
         post?: never;
@@ -908,7 +914,7 @@ export interface paths {
         /**
          * Báo cáo JSON của finding tại một thời điểm
          * @description Ảnh chụp đọc từ dữ liệu đã lưu: mỗi finding lấy trạng thái theo `finding_transition` và mức nghiêm trọng theo `severity_assessment` có `created_at` không muộn hơn `as_of`, kèm evidence và sha256 của lần quan sát không muộn hơn `as_of`. `first_seen` là lúc M20 tạo hàng; `last_seen` trong ảnh là lần quan sát gần nhất không muộn hơn `as_of` (rơi về `first_seen` khi chưa có). `assets` là các tài sản có ít nhất một finding mở tại `as_of` (không FIXED/FALSE_POSITIVE/ACCEPTED_RISK): đó là tồn kho phơi nhiễm mà báo cáo delta so sánh. Cột của `asset` là bộ đệm hiện hành; lịch sử nằm ở finding/transition.
-         *     `counts` tổng hợp theo trạng thái và mức nghiêm trọng của chính ảnh chụp. Không phân trang: đây là bản xuất, không phải màn hình danh sách. Cần operator token.
+         *     `counts` tổng hợp theo trạng thái và mức nghiêm trọng của chính ảnh chụp. Không phân trang: đây là bản xuất, không phải màn hình danh sách. Lọc theo chiến dịch hoặc dự án dựa trên tài sản của finding. Nếu truyền cả hai, chiến dịch phải thuộc dự án đã chọn. Cần operator token.
          */
         get: operations["getSnapshotReport"];
         put?: never;
@@ -928,7 +934,7 @@ export interface paths {
         };
         /**
          * Báo cáo thay đổi giữa hai thời điểm
-         * @description So sánh hai ảnh chụp của `/reports/snapshot` (cùng `campaign_id`), nên mọi danh sách là một phép so sánh tập hợp từ dữ liệu đã lưu, không phải một truy vấn khác nhau cho từng mục. Mỗi finding nằm trong đúng một danh sách: `findings_fixed` khi trạng thái tại `to` là FIXED và tại `from` chưa FIXED; `findings_regressed` khi REGRESSED và trước đó chưa REGRESSED; nếu không, `findings_new` khi chưa có tại `from` và `findings_changed` khi có ở cả hai mà trạng thái (ngoài hai ca trên) hoặc mức nghiêm trọng khác. Thứ tự ưu tiên fixed/regressed trước new: một finding vừa xuất hiện vừa được đóng trong cùng cửa sổ nằm ở `findings_fixed` và không lặp lại. `assets_new`/`assets_gone` là thay đổi của tồn kho tài sản đang phơi nhiễm (asset có finding mở), nên cũng không trùng nhau. `from` phải trước `to`. Cần operator token.
+         * @description So sánh hai ảnh chụp của /reports/snapshot với cùng bộ lọc chiến dịch và dự án, nên mọi danh sách là một phép so sánh tập hợp từ dữ liệu đã lưu, không phải một truy vấn khác nhau cho từng mục. Mỗi finding nằm trong đúng một danh sách: `findings_fixed` khi trạng thái tại `to` là FIXED và tại `from` chưa FIXED; `findings_regressed` khi REGRESSED và trước đó chưa REGRESSED; nếu không, `findings_new` khi chưa có tại `from` và `findings_changed` khi có ở cả hai mà trạng thái (ngoài hai ca trên) hoặc mức nghiêm trọng khác. Thứ tự ưu tiên fixed/regressed trước new: một finding vừa xuất hiện vừa được đóng trong cùng cửa sổ nằm ở `findings_fixed` và không lặp lại. `assets_new`/`assets_gone` là thay đổi của tồn kho tài sản đang phơi nhiễm (asset có finding mở), nên cũng không trùng nhau. `from` phải trước `to`. Cần operator token.
          */
         get: operations["getDeltaReport"];
         put?: never;
@@ -4517,6 +4523,8 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
         };
     };
     getAssetGraph: {

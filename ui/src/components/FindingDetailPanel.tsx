@@ -36,6 +36,7 @@ import {
   isSafeHttpUrl,
   resolveSourceRefLink,
 } from '../utils/findings';
+import { projectPath } from '../utils/routes';
 import { CopyableId } from './CopyableId';
 import { ErrorDisplay, InlineFieldError } from './ErrorDisplay';
 import { SeverityChip, StatusChip } from './StatusChip';
@@ -55,7 +56,8 @@ interface FindingDetailPanelProps {
   verificationRuns?: VerificationRun[];
   verificationRunsLoading?: boolean;
   verificationRunsError?: UiError | null;
-  campaignId?: string;
+  /** Project whose graph the finding's asset is shown in; absent on the cross-project queue. */
+  projectId?: string;
   onRetryHistory: () => void;
   onRefreshFinding: () => void;
   onTransitionSuccess: (updated: Finding) => void;
@@ -97,7 +99,7 @@ export const FindingDetailPanel: React.FC<FindingDetailPanelProps> = ({
   verificationRuns = [],
   verificationRunsLoading = false,
   verificationRunsError = null,
-  campaignId,
+  projectId,
   onRetryHistory,
   onRefreshFinding,
   onTransitionSuccess,
@@ -742,16 +744,17 @@ export const FindingDetailPanel: React.FC<FindingDetailPanelProps> = ({
             <ShieldCheck size={13} style={{ color: 'var(--accent)' }} />
             Nguồn gốc (Provenance)
           </span>
-          <Link
-            to={'/graph?' + new URLSearchParams({
-              ...(campaignId ? { campaign_id: campaignId } : {}),
-              q: Array.from(finding.asset_key).slice(0, 128).join(''),
-              focus: 'asset:' + finding.asset_id,
-            })}
-            style={{ fontSize: 'var(--text-xs)' }}
-          >
-            Xem trên đồ thị
-          </Link>
+          {projectId && (
+            <Link
+              to={projectPath(projectId, 'graph') + '?' + new URLSearchParams({
+                q: Array.from(finding.asset_key).slice(0, 128).join(''),
+                focus: 'asset:' + finding.asset_id,
+              })}
+              style={{ fontSize: 'var(--text-xs)' }}
+            >
+              Xem trên đồ thị
+            </Link>
+          )}
         </div>
 
         <CopyableId value={finding.asset_key} prefix="Asset Key" truncate={false} />

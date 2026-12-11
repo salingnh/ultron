@@ -1,10 +1,7 @@
-"""OpenAPI conformance and live responses of the asset graph REST (G1.4b).
+"""OpenAPI conformance for the asset router and live responses of its graph reads.
 
-`GET /assets/{id}/graph` and `GET /assets/{id}/history` are the two graph operations the contract
-locks. These tests compare the app's operations and parameters with the contract, then validate the
-live bodies against the contract's own schemas: the neighbours document is the MCP query output
-(`get_asset_neighbors.properties.output`), and the history body is checked against the inline
-`Asset` component and the `items` fields the contract requires.
+These tests compare the mounted operations and parameters with the contract. The graph response
+follows the MCP neighbour schema and the history response uses the inline Asset component.
 """
 
 from __future__ import annotations
@@ -36,6 +33,7 @@ from tests.m23_support import (
 pytestmark = requires_pipeline
 
 CONTRACT_PATHS = (
+    "/assets",
     "/assets/{asset_id}/graph",
     "/assets/{asset_id}/history",
     "/assets/{asset_id}/evidence-history",
@@ -111,13 +109,6 @@ def test_app_implements_exactly_the_locked_graph_operations(client: TestClient) 
     for operation_id, (method, path, operation) in contract.items():
         assert app[operation_id][:2] == (method, path), operation_id
         assert operation.get("x-aegis-status", "locked") == "locked", operation_id
-
-
-def test_list_assets_stays_deferred_and_is_not_implemented(client: TestClient) -> None:
-    contract = _contract()
-    list_assets = contract["paths"]["/assets"]["get"]
-    assert list_assets["x-aegis-status"] == "deferred"
-    assert "/assets" not in app_spec(client)["paths"]
 
 
 def test_parameters_match_the_contract(client: TestClient) -> None:
@@ -423,6 +414,7 @@ def test_both_operations_require_an_operator_token(
 
 def test_the_module_exports_its_operation_ids() -> None:
     assert ASSET_OPERATIONS == (
+        "listAssets",
         "getAssetGraph",
         "getAssetHistory",
         "getOperatorAssetEvidenceHistory",

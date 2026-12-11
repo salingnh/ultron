@@ -531,6 +531,27 @@ describe('ApiClient (Mock & Contract Operations)', () => {
     }
   });
 
+  it('forwards project_id to GET /assets and surfaces a 404 instead of an empty list', async () => {
+    apiClient.setMock(false);
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify({ items: [] }), { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ code: 'NOT_FOUND', message: 'missing', next_action: 'FIX_INPUT' }), {
+          status: 404,
+        })
+      );
+
+    try {
+      await apiClient.listAssets({ project_id: '019b0000-0000-7000-8000-000000000001' });
+      expect(String(fetchSpy.mock.calls[0][0])).toContain('/assets?project_id=019b0000-0000-7000-8000-000000000001');
+      await expect(apiClient.listAssets()).rejects.toMatchObject({ status: 404 });
+    } finally {
+      fetchSpy.mockRestore();
+      apiClient.setMock(null);
+    }
+  });
+
   it('retrieves finding history with no-longer-seen run and enforces expected_seq on transitionFinding', async () => {
     const findingId = '01934f6a-0000-7000-8000-00000000f101';
     const history = await apiClient.getFindingHistory(findingId);
