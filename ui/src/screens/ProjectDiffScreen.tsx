@@ -297,8 +297,8 @@ const BucketCard: React.FC<BucketCardProps> = ({ title, bucket }) => {
   const sections = [
     { key: 'new', label: `Mới (${bucket.counts.new})`, items: bucket.new },
     { key: 'gone', label: `Không còn thấy (${bucket.counts.gone})`, items: bucket.gone },
-    { key: 'base_uncovered', label: `Chưa phủ ở lượt mới (${bucket.counts.base_uncovered})`, items: bucket.base_uncovered },
-    { key: 'uncovered', label: `Chưa phủ ở lượt gốc (${bucket.counts.uncovered})`, items: bucket.uncovered },
+    { key: 'base_uncovered', label: `Chưa phủ ở lượt gốc (${bucket.counts.base_uncovered})`, items: bucket.base_uncovered },
+    { key: 'uncovered', label: `Chưa phủ ở lượt mới (${bucket.counts.uncovered})`, items: bucket.uncovered },
   ];
 
   return (

@@ -96,10 +96,13 @@ const SAMPLE_DIFF: ProjectDiff = {
   },
   assets: {
     new: [{ canonical_key: 'https://api.lab.aegis.test', kind: 'url', tag: 'first_time' }],
-    base_uncovered: [],
+    base_uncovered: [
+      { canonical_key: 'dns:base-unchecked.test', kind: 'domain' },
+      { canonical_key: 'dns:also-base-unchecked.test', kind: 'domain' },
+    ],
     gone: [],
-    uncovered: [],
-    counts: { new: 1, base_uncovered: 0, gone: 0, uncovered: 0 },
+    uncovered: [{ canonical_key: 'dns:current-unchecked.test', kind: 'domain' }],
+    counts: { new: 1, base_uncovered: 2, gone: 0, uncovered: 1 },
   },
   services: {
     new: [],
@@ -216,6 +219,8 @@ describe('Project UI screens & validation', () => {
     expect(await screen.findByText(/Lượt đang xem: #2/)).toBeInTheDocument();
     expect(screen.getByText(/Lượt gốc \(Base\): #1/)).toBeInTheDocument();
     expect(screen.getByText(/https:\/\/api\.lab\.aegis\.test/)).toBeInTheDocument();
+    expect(screen.getByText('Chưa phủ ở lượt gốc (2)')).toBeInTheDocument();
+    expect(screen.getByText('Chưa phủ ở lượt mới (1)')).toBeInTheDocument();
     expect(screen.getByText(/Kết quả đã bị cắt bớt/)).toBeInTheDocument();
   });
 
