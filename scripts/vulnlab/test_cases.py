@@ -111,14 +111,15 @@ def campaign_body(case: Case, profile: str, catalog: Catalog) -> dict[str, Any]:
 def create_campaign(case: Case, profile: str, catalog: Catalog) -> str:
     created = support.api(
         "POST",
-        "/api/v2/campaigns",
-        payload=campaign_body(case, profile, catalog),
+        "/api/v2/projects",
+        payload={**campaign_body(case, profile, catalog), "start_now": True},
         token=support.operator_token(),
         headers={"Idempotency-Key": f"vulnlab-{uuid.uuid4()}"},
     )
-    if not isinstance(created, dict) or "campaign_id" not in created:
-        raise RunnerError(f"POST /campaigns answered {created!r}")
-    return str(created["campaign_id"])
+    open_c = created.get("open_campaign") if isinstance(created, dict) else None
+    if not isinstance(open_c, dict) or "campaign_id" not in open_c:
+        raise RunnerError(f"POST /projects answered {created!r}")
+    return str(open_c["campaign_id"])
 
 
 def _open_services(connection: Any, campaign_id: str) -> dict[str, ServiceFinding]:

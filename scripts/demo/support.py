@@ -176,14 +176,15 @@ def create_campaign(
 ) -> str:
     created = api(
         "POST",
-        "/api/v2/campaigns",
-        payload=campaign_body(name, objective, targets=targets),
+        "/api/v2/projects",
+        payload={**campaign_body(name, objective, targets=targets), "start_now": True},
         token=operator_token(),
         headers={"Idempotency-Key": f"demo-{uuid.uuid4()}"},
     )
-    if not isinstance(created, dict) or "campaign_id" not in created:
-        raise DemoError(f"POST /campaigns answered {created!r}")
-    return str(created["campaign_id"])
+    open_c = created.get("open_campaign") if isinstance(created, dict) else None
+    if not isinstance(open_c, dict) or "campaign_id" not in open_c:
+        raise DemoError(f"POST /projects answered {created!r}")
+    return str(open_c["campaign_id"])
 
 
 def campaign(campaign_id: str) -> dict[str, Any]:
