@@ -185,7 +185,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Đóng vĩnh viễn dự án và hủy lần chạy đang mở (nếu có) */
+        /**
+         * Đóng vĩnh viễn dự án và hủy lần chạy đang mở (nếu có)
+         * @description Đóng vĩnh viễn dự án (CLOSED) và hủy chiến dịch đang mở với lý do `project_closed`. Gọi lặp lại trên dự án đã CLOSED trả về 200 (idempotent, không ghi dòng lịch sử mới).
+         */
         post: operations["closeProject"];
         delete?: never;
         options?: never;
@@ -1241,10 +1244,10 @@ export interface components {
         "campaign.v2.schema": {
             campaign_id: components["schemas"]["Id"];
             project_id: components["schemas"]["Id"];
-            project_target_version?: number;
-            run_no?: number;
+            project_target_version: number;
+            run_no: number;
             /** @enum {string} */
-            trigger?: "manual" | "schedule";
+            trigger: "manual" | "schedule";
             scheduled_for?: components["schemas"]["Timestamp"];
             name: string;
             objective?: string;

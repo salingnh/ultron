@@ -26,7 +26,7 @@ from tests.http_support import serve
 pytestmark = requires_postgres
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/dev/seed-demo.py"
-CAMPAIGN_CREATE = "campaign/campaign-create.v2.schema.json"
+CAMPAIGN_CREATE = "project/project-create.v2.schema.json"
 
 
 @pytest.fixture(scope="module")

@@ -201,37 +201,15 @@ def count(dsn: str, table: str) -> int:
     return int(row["n"])
 
 
-class _CompatCreatedCampaignResponse:
-    """Wrap POST /projects 201 into the legacy 202 campaign-create shape for existing tests."""
-
-    def __init__(self, client: TestClient, raw: Any) -> None:
-        self._client = client
-        self._raw = raw
-        self.status_code = 202
-        self.headers = raw.headers
-        self.text = raw.text
-        self._cached: dict[str, Any] | None = None
-
-    def json(self) -> dict[str, Any]:
-        if self._cached is None:
-            project = self._raw.json()
-            cid = str(project["open_campaign"]["campaign_id"])
-            campaign = self._client.get(f"{API}/campaigns/{cid}", headers=auth()).json()
-            self._cached = {
-                "campaign_id": cid,
-                "status": "CREATED",
-                "policy_version": campaign["policy_version"],
-                "scope_id": campaign["scope_id"],
-            }
-        return self._cached
-
-
 def create_campaign(client: TestClient, *, key: str, body: dict[str, Any]) -> Any:
-    raw = client.post(
+    return client.post(
         f"{API}/projects",
         json={**body, "start_now": True},
         headers={**auth(), "Idempotency-Key": key},
     )
-    if raw.status_code == 201:
-        return _CompatCreatedCampaignResponse(client, raw)
-    return raw
+
+
+def open_campaign_from_project(client: TestClient, response: Any) -> dict[str, Any]:
+    cid = str(response.json()["open_campaign"]["campaign_id"])
+    camp: dict[str, Any] = client.get(f"{API}/campaigns/{cid}", headers=auth()).json()
+    return camp
