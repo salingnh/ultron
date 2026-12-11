@@ -4,9 +4,9 @@ Operations console for Ultron security orchestration, implementing Item #51 (Car
 
 ## Features & Screens
 
-1. **Campaign Management (`/`, `/campaigns/new`, `/campaigns/:id`)**
+1. **Campaign Management (`/campaigns`, `/campaigns/:id`)**: mỗi campaign là một lượt chạy của một dự án; không tạo campaign trực tiếp.
    - Filterable campaigns table (CREATED, RUNNING, WAITING, PAUSED, COMPLETED, FAILED, CANCELLED) with budget (`budget.limits/used/remaining`) and counters (`counters.jobs_by_status`, `counters.assets_by_kind`) from the API; absent fields are shown as absent, never fabricated.
-   - Create form (`/campaigns/new`, `POST /campaigns` + `Idempotency-Key`): targets, RoE (`network_profile` lab|internet, rate/connection caps, budget), structured authorization (owner, reference, date, authorized suffixes) required for internet, confirmation before an internet campaign. `max_agent_sessions` is omitted unless the operator sets it (API default); the form shows the minimum for the chosen capabilities.
+   - Create form (`/projects/new`, `POST /projects` + `Idempotency-Key`): targets, RoE (`network_profile` lab|internet, rate/connection caps, budget), structured authorization (owner, reference, date, authorized suffixes) required for internet, confirmation before an internet project. `max_agent_sessions` is omitted unless the operator sets it (API default); the form shows the minimum for the chosen capabilities.
    - Campaign detail: target seeds, RoE policy panel with snapshot adoption (`POST /campaigns/{id}/policy`, non-terminal campaigns only), budget/counter panel, links to jobs, activity and asset graph.
    - Operations controls: Tạm dừng (Pause), Tiếp tục (Resume), Hủy (Cancel) with confirmation modal and idempotent requests.
    - First-run help when no operator token is configured; the token modal closes on Escape and traps focus.
@@ -159,7 +159,7 @@ From an isolated checkout, run `scripts/ci/local-verify.sh` at the repository ro
   ```bash
   npm run codegen
   ```
-- **End-to-End Tests & Screenshots**: Run Playwright suite to verify routes (incl. `/campaigns/new`, `/activity`) and generate screenshots at 1440px and 390px in light and dark mode (mock by default; `VITE_USE_MOCK=false` + a real backend for real-API shots):
+- **End-to-End Tests & Screenshots**: Run Playwright suite to verify routes (incl. `/projects/new`, `/activity`) and generate screenshots at 1440px and 390px in light and dark mode (mock by default; `VITE_USE_MOCK=false` + a real backend for real-API shots):
   ```bash
   npm run test:e2e
   ```
