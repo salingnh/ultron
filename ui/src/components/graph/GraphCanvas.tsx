@@ -159,6 +159,11 @@ export function GraphCanvas({ elements, focus, onSelect, onExpand, anchor, expan
       if (compact !== nextCompact) {
         compact = nextCompact;
         restyle();
+        // Compact styles change the space each member needs, so repack at the breakpoint.
+        if (cy.nodes('.grouped-overview').nonempty()) {
+          placeGroupedOverview(cy, 42);
+          return;
+        }
       }
       if (cy.nodes().length) cy.fit(undefined, 42);
     });
